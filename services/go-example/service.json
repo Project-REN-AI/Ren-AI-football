@@ -1,1 +1,1 @@
-{ "language": "go", "dependsOn": [] }
+{ "language": "go", "dependsOn": ["contracts/problem"] }

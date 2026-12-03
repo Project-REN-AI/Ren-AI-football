@@ -15,6 +15,7 @@ import (
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/telemetry"
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/domain"
 )
 
 const (
@@ -36,7 +37,7 @@ func newService(ctx context.Context, stdout io.Writer) (*service, error) {
 	}
 
 	return &service{
-		handler:  signals.Instrument(httpapi.NewHandler(), httpapi.HealthPaths()...),
+		handler:  signals.Instrument(httpapi.NewHandler(domain.Greet, signals.Logger()), httpapi.HealthPaths()...),
 		logger:   signals.Logger(),
 		shutdown: signals.Shutdown,
 	}, nil

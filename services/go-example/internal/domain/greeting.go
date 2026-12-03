@@ -2,17 +2,16 @@
 
 package domain
 
-import (
-	"errors"
-	"strings"
-)
+import "strings"
 
-var ErrBlankName = errors.New("name is blank")
+const BlankNameCode ProblemCode = "example.blank-name"
+
+var errBlankName = NewDomainError(BlankNameCode, "name is blank")
 
 func Greet(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
-		return "", ErrBlankName
+		return "", errBlankName
 	}
 
 	return "Hello, " + trimmed + "!", nil

@@ -19,6 +19,8 @@ components:
     in: internal/domain/**
   adapter:
     in: internal/adapter/**
+  problem:
+    in: internal/adapter/httpapi/problem
   main:
     in: cmd/**
 
@@ -26,8 +28,15 @@ deps:
   adapter:
     mayDependOn:
       - domain
+      - problem
+    canUse:
+      - otel
+  problem:
+    mayDependOn:
+      - domain
     canUse:
       - otel
   main:
     mayDependOn:
       - adapter
+      - domain

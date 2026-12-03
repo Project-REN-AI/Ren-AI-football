@@ -22,11 +22,17 @@ func TestGreetAddressesTheName(t *testing.T) {
 	}
 }
 
-func TestGreetRejectsABlankName(t *testing.T) {
+func TestGreetRejectsABlankNameWithItsProblemCode(t *testing.T) {
 	t.Parallel()
 
 	_, err := domain.Greet("  ")
-	if !errors.Is(err, domain.ErrBlankName) {
-		t.Errorf("Greet(%q) error = %v, want %v", "  ", err, domain.ErrBlankName)
+
+	var domainErr *domain.DomainError
+	if !errors.As(err, &domainErr) {
+		t.Fatalf("Greet(%q) error = %v, want a *DomainError", "  ", err)
+	}
+
+	if domainErr.Code() != "example.blank-name" {
+		t.Errorf("Code() = %q, want %q", domainErr.Code(), "example.blank-name")
 	}
 }

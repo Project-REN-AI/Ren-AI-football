@@ -9,11 +9,22 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi/problem"
 )
 
+const (
+	livenessPath  = "/livez"
+	readinessPath = "/readyz"
+)
+
+// HealthPaths returns the paths of the liveness and readiness probes that
+// NewHandler serves.
+func HealthPaths() []string {
+	return []string{livenessPath, readinessPath}
+}
+
 // Greeter greets name or returns why it cannot, as domain.Greet does.
 type Greeter func(name string) (string, error)
 
-// NewHandler routes GET /greetings to greet and answers every error with a
-// Problem, logging the causes it hides to logger.
+// NewHandler routes GET /greetings to greet, serves the health probes and
+// answers every error with a Problem, logging the causes it hides to logger.
 func NewHandler(greet Greeter, logger *slog.Logger) http.Handler {
 	problems := problem.NewWriter(logger)
 
@@ -29,6 +40,12 @@ func NewHandler(greet Greeter, logger *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(greeting))
 	})
+	mux.HandleFunc("GET "+livenessPath, healthy)
+	mux.HandleFunc("GET "+readinessPath, healthy)
 
 	return mux
+}
+
+func healthy(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
 }

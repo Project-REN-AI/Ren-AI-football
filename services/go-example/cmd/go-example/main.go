@@ -37,7 +37,7 @@ func newService(ctx context.Context, stdout io.Writer) (*service, error) {
 	}
 
 	return &service{
-		handler:  signals.Instrument(httpapi.NewHandler(domain.Greet, signals.Logger())),
+		handler:  signals.Instrument(httpapi.NewHandler(domain.Greet, signals.Logger()), httpapi.HealthPaths()...),
 		logger:   signals.Logger(),
 		shutdown: signals.Shutdown,
 	}, nil

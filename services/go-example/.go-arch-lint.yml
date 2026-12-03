@@ -9,6 +9,11 @@ allow:
   depOnAnyVendor: false
   deepScan: true
 
+vendors:
+  otel:
+    in:
+      - go.opentelemetry.io/**
+
 components:
   domain:
     in: internal/domain/**
@@ -21,6 +26,8 @@ deps:
   adapter:
     mayDependOn:
       - domain
+    canUse:
+      - otel
   main:
     mayDependOn:
       - adapter

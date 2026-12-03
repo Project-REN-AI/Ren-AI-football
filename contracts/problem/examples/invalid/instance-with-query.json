@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.not-found.md",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "No resource matches /nowhere.",
+  "code": "common.not-found",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/nowhere?token=secret"
+}

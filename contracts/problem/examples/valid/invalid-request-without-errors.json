@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.invalid-request.md",
+  "title": "Invalid Request",
+  "status": 400,
+  "detail": "The request body is not valid JSON.",
+  "code": "common.invalid-request",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings"
+}

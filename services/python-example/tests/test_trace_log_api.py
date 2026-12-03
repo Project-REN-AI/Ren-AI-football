@@ -26,7 +26,7 @@ def access_log_lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]
 def test_access_log_line_carries_the_trace_id_of_the_received_traceparent(
     client: TestClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    client.get("/greetings/Scout", headers={"traceparent": TRACEPARENT})
+    client.get("/greetings?name=Scout", headers={"traceparent": TRACEPARENT})
 
     [line] = access_log_lines(capsys)
     assert line["trace_id"] == TRACE_ID
@@ -36,12 +36,12 @@ def test_access_log_line_carries_the_trace_id_of_the_received_traceparent(
     assert line["level"] == "INFO"
     assert RFC3339_UTC.fullmatch(line["timestamp"])
     assert line["http.request.method"] == "GET"
-    assert line["url.path"] == "/greetings/Scout"
+    assert line["url.path"] == "/greetings"
     assert line["http.response.status_code"] == 200
 
 
 def test_request_without_traceparent_starts_a_new_trace(client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:
-    client.get("/greetings/Scout")
+    client.get("/greetings?name=Scout")
 
     [line] = access_log_lines(capsys)
     assert re.fullmatch(r"[0-9a-f]{32}", line["trace_id"])
@@ -53,7 +53,7 @@ def test_service_name_comes_from_otel_service_name(
 ) -> None:
     monkeypatch.setenv("OTEL_SERVICE_NAME", "renamed-example")
 
-    TestClient(create_app()).get("/greetings/Scout")
+    TestClient(create_app()).get("/greetings?name=Scout")
 
     [line] = access_log_lines(capsys)
     assert line["service"] == "renamed-example"
@@ -63,7 +63,7 @@ def test_never_logs_the_request_body_or_the_authorization_header(
     client: TestClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
     client.request(
-        "GET", "/greetings/Scout", headers={"Authorization": "Bearer top-secret-token"}, content="secret-body"
+        "GET", "/greetings?name=Scout", headers={"Authorization": "Bearer top-secret-token"}, content="secret-body"
     )
 
     output = capsys.readouterr().out

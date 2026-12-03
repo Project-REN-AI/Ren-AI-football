@@ -2,6 +2,7 @@
 import ast
 import re
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 
 import python_example
@@ -10,7 +11,8 @@ PACKAGE_ROOT = Path(python_example.__file__).parent
 MAPPER_MODULE = "api/problem.py"
 WEB_FRAMEWORKS = frozenset({"fastapi", "starlette"})
 HTTP_EXCEPTION = "HTTPException"
-JSON_RESPONSE = "JSONResponse"
+RESPONSE_CLASS_SUFFIX = "Response"
+STATUS_CODE = "status_code"
 FIRST_ERROR_STATUS = 400
 STATUS_CONSTANT = re.compile(r"HTTP_(\d{3})_\w+")
 
@@ -27,59 +29,85 @@ def find_error_responses_outside_mapper(package_root: Path) -> list[ErrorRespons
     for path in sorted(package_root.rglob("*.py")):
         relative_path = path.relative_to(package_root).as_posix()
         if relative_path != MAPPER_MODULE:
-            violations += [
-                ErrorResponseOutsideMapper(relative_path, line, construct)
-                for line, construct in _error_responses(ast.parse(path.read_text()))
-            ]
+            violations += _error_responses(relative_path, ast.parse(path.read_text()))
     return violations
 
 
-def _error_responses(module: ast.Module) -> list[tuple[int, str]]:
-    json_response_names = {
-        alias.asname or alias.name
-        for node in ast.walk(module)
-        if isinstance(node, ast.ImportFrom) and _is_web_framework(node.module)
-        for alias in node.names
-        if alias.name == JSON_RESPONSE
-    }
+def _error_responses(file: str, module: ast.Module) -> list[ErrorResponseOutsideMapper]:
+    framework_imports = _framework_imports(module)
     found = []
     for node in ast.walk(module):
         if isinstance(node, ast.ImportFrom) and _is_web_framework(node.module):
-            found += [(node.lineno, HTTP_EXCEPTION) for alias in node.names if alias.name == HTTP_EXCEPTION]
-        elif isinstance(node, ast.Attribute) and node.attr == HTTP_EXCEPTION:
-            found.append((node.lineno, HTTP_EXCEPTION))
-        elif (
-            isinstance(node, ast.Call)
-            and _called_name(node.func) in {JSON_RESPONSE, *json_response_names}
-            and not _has_success_status(node)
-        ):
-            found.append((node.lineno, JSON_RESPONSE))
+            found += [
+                ErrorResponseOutsideMapper(file, node.lineno, a.name) for a in node.names if a.name == HTTP_EXCEPTION
+            ]
+        elif isinstance(node, ast.Attribute) and node.attr == HTTP_EXCEPTION and _root_name(node) in framework_imports:
+            found.append(ErrorResponseOutsideMapper(file, node.lineno, HTTP_EXCEPTION))
+        elif isinstance(node, ast.Call) and (response_class := _response_class(node.func, framework_imports)):
+            if not _has_success_status(node):
+                found.append(ErrorResponseOutsideMapper(file, node.lineno, response_class))
+        elif isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Attribute) and t.attr == STATUS_CODE for t in targets) and not (
+                isinstance(node, ast.Assign | ast.AnnAssign) and node.value and _is_success_status(node.value)
+            ):
+                found.append(ErrorResponseOutsideMapper(file, node.lineno, STATUS_CODE))
     return found
+
+
+def _framework_imports(module: ast.Module) -> dict[str, str]:
+    imported: dict[str, str] = {}
+    for node in ast.walk(module):
+        if isinstance(node, ast.Import):
+            imported |= {
+                alias.asname or alias.name.split(".")[0]: alias.name
+                for alias in node.names
+                if _is_web_framework(alias.name)
+            }
+        elif isinstance(node, ast.ImportFrom) and _is_web_framework(node.module):
+            imported |= {alias.asname or alias.name: alias.name for alias in node.names}
+    return imported
 
 
 def _is_web_framework(module: str | None) -> bool:
     return module is not None and module.split(".")[0] in WEB_FRAMEWORKS
 
 
-def _called_name(function: ast.expr) -> str | None:
+def _root_name(expression: ast.expr) -> str | None:
+    while isinstance(expression, ast.Attribute):
+        expression = expression.value
+    return expression.id if isinstance(expression, ast.Name) else None
+
+
+def _response_class(function: ast.expr, framework_imports: dict[str, str]) -> str | None:
     if isinstance(function, ast.Name):
-        return function.id
-    if isinstance(function, ast.Attribute) and function.attr == JSON_RESPONSE:
-        return function.attr
-    return None
+        response_class = framework_imports.get(function.id)
+    elif isinstance(function, ast.Attribute) and _root_name(function) in framework_imports:
+        response_class = function.attr
+    else:
+        return None
+    return response_class if response_class and response_class.endswith(RESPONSE_CLASS_SUFFIX) else None
 
 
 def _has_success_status(call: ast.Call) -> bool:
-    status_codes = [keyword.value for keyword in call.keywords if keyword.arg == "status_code"] + call.args[1:2]
+    if any(isinstance(argument, ast.Starred) for argument in call.args[:2]):
+        return False
+    status_codes = [keyword.value for keyword in call.keywords if keyword.arg == STATUS_CODE] + call.args[1:2]
     if not status_codes:
         return all(keyword.arg is not None for keyword in call.keywords)
-    status_code = _literal_status(status_codes[0])
+    return _is_success_status(status_codes[0])
+
+
+def _is_success_status(expression: ast.expr) -> bool:
+    status_code = _literal_status(expression)
     return status_code is not None and status_code < FIRST_ERROR_STATUS
 
 
 def _literal_status(expression: ast.expr) -> int | None:
     if isinstance(expression, ast.Constant) and type(expression.value) is int:
         return expression.value
+    if isinstance(expression, ast.Attribute) and _root_name(expression) == "HTTPStatus":
+        return HTTPStatus[expression.attr].value if expression.attr in HTTPStatus.__members__ else None
     if isinstance(expression, ast.Attribute | ast.Name):
         named_status = STATUS_CONSTANT.fullmatch(
             expression.attr if isinstance(expression, ast.Attribute) else expression.id
@@ -199,3 +227,69 @@ def test_accepts_error_responses_inside_the_mapper(tmp_path: Path) -> None:
 
 def test_service_builds_error_responses_only_in_the_mapper() -> None:
     assert find_error_responses_outside_mapper(PACKAGE_ROOT) == []
+
+
+def test_rejects_any_framework_response_with_an_error_status(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path,
+        {
+            "api/app.py": (
+                "from fastapi import Response\n"
+                "from fastapi.responses import ORJSONResponse, PlainTextResponse\n"
+                "import fastapi.responses as responses\n"
+                "\n"
+                "Response(status_code=503)\n"
+                "PlainTextResponse('gone', 410)\n"
+                "ORJSONResponse(*arguments)\n"
+                "responses.HTMLResponse('', status_code=500)\n"
+            ),
+        },
+    )
+
+    assert find_error_responses_outside_mapper(package) == [
+        ErrorResponseOutsideMapper("api/app.py", 5, "Response"),
+        ErrorResponseOutsideMapper("api/app.py", 6, "PlainTextResponse"),
+        ErrorResponseOutsideMapper("api/app.py", 7, "ORJSONResponse"),
+        ErrorResponseOutsideMapper("api/app.py", 8, "HTMLResponse"),
+    ]
+
+
+def test_rejects_an_error_status_set_on_a_response_after_it_is_built(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path,
+        {
+            "api/app.py": (
+                "from fastapi import Response\n"
+                "\n"
+                "def read(response: Response) -> None:\n"
+                "    response.status_code = 404\n"
+                "    response.status_code = 204\n"
+            ),
+        },
+    )
+
+    assert find_error_responses_outside_mapper(package) == [
+        ErrorResponseOutsideMapper("api/app.py", 4, "status_code"),
+    ]
+
+
+def test_accepts_success_responses_and_names_that_are_not_from_the_framework(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path,
+        {
+            "api/app.py": (
+                "import http.client\n"
+                "from http import HTTPStatus\n"
+                "from fastapi import Response\n"
+                "\n"
+                "Response(status_code=HTTPStatus.NO_CONTENT)\n"
+                "GreetingResponse(message='hi', status_code=404)\n"
+                "try:\n"
+                "    pass\n"
+                "except http.client.HTTPException:\n"
+                "    pass\n"
+            ),
+        },
+    )
+
+    assert find_error_responses_outside_mapper(package) == []

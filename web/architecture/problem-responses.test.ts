@@ -16,37 +16,39 @@ function sourceFixture(files: Record<string, string>): string {
   return root;
 }
 
-const wrappedRoute = `import { withProblemHandling } from "../../http/problem-response";
-export const GET = withProblemHandling("/greetings", async () => Response.json({ greeting: "Olá" }));
+const METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+const HELPER_IMPORT = 'import { problemRoute } from "../../http/problem-response";\n';
+const wrappedRoute = `${HELPER_IMPORT}export const { ${METHODS} } = problemRoute("/greetings", {
+  GET: async () => Response.json({ greeting: "Olá" }),
+  POST: async () => new Response(null, { status: 204 }),
+});
 `;
 
 describe("findErrorResponsesOutsideProblemHelper", () => {
-  it("accepts route handlers wrapped by withProblemHandling and error statuses inside the helper", () => {
+  it("accepts route handlers exported from problemRoute, success statuses and error statuses inside the helper", () => {
     const src = sourceFixture({
       "app/greetings/route.ts": wrappedRoute,
       "http/problem-response.ts":
-        'export const respond = () => new Response("{}", { status: 500, headers: { "content-type": "application/problem+json" } });\n',
+        'export const respond = (status: number) => new Response("{}", { status, headers: { "content-type": "application/problem+json" } });\n',
     });
 
     expect(findErrorResponsesOutsideProblemHelper(src)).toEqual([]);
   });
 
-  it("rejects an error status set outside the helper", () => {
+  it("rejects an error status or a status that is not a literal outside the helper", () => {
     const src = sourceFixture({
-      "app/greetings/route.ts": `${wrappedRoute}export const POST = withProblemHandling("/greetings", async () => Response.json({}, { status: 422 }));\n`,
+      "lib/respond.ts": [
+        "export const invalid = () => Response.json({}, { status: 422 });",
+        "export const computed = (status: number) => new Response(null, { status });",
+        "export const sum = () => new Response(null, { status: 400 + 22 });",
+      ].join("\n"),
     });
 
     expect(findErrorResponsesOutsideProblemHelper(src)).toEqual([
-      { file: "app/greetings/route.ts", reason: "sets the error status 422" },
+      { file: "lib/respond.ts", reason: "sets the error status 422" },
+      { file: "lib/respond.ts", reason: "sets a status that is not a number literal" },
+      { file: "lib/respond.ts", reason: "sets a status that is not a number literal" },
     ]);
-  });
-
-  it("accepts a success status outside the helper", () => {
-    const src = sourceFixture({
-      "app/greetings/route.ts": `${wrappedRoute}export const POST = withProblemHandling("/greetings", async () => new Response(null, { status: 204 }));\n`,
-    });
-
-    expect(findErrorResponsesOutsideProblemHelper(src)).toEqual([]);
   });
 
   it("rejects the Problem media type and Response.error outside the helper", () => {
@@ -61,9 +63,10 @@ describe("findErrorResponsesOutsideProblemHelper", () => {
     ]);
   });
 
-  it("rejects route handlers that are not wrapped by withProblemHandling", () => {
+  it("rejects route handlers that do not come from problemRoute", () => {
     const src = sourceFixture({
       "app/matches/route.ts": [
+        HELPER_IMPORT,
         "export async function GET() { return Response.json([]); }",
         "export const POST = async () => Response.json({});",
         "const put = async () => Response.json({});",
@@ -73,10 +76,36 @@ describe("findErrorResponsesOutsideProblemHelper", () => {
     });
 
     expect(findErrorResponsesOutsideProblemHelper(src)).toEqual([
-      { file: "app/matches/route.ts", reason: "exports the route handler GET without withProblemHandling" },
-      { file: "app/matches/route.ts", reason: "exports the route handler POST without withProblemHandling" },
-      { file: "app/matches/route.ts", reason: "exports the route handler PUT without withProblemHandling" },
+      { file: "app/matches/route.ts", reason: "exports the route handler GET outside problemRoute" },
+      { file: "app/matches/route.ts", reason: "exports the route handler POST outside problemRoute" },
+      { file: "app/matches/route.ts", reason: "exports the route handler PUT outside problemRoute" },
+      { file: "app/matches/route.ts", reason: `exports no route handler for ${METHODS}` },
     ]);
+  });
+
+  it("rejects a route that leaves a method to Next.js", () => {
+    const src = sourceFixture({
+      "app/greetings/route.ts": `${HELPER_IMPORT}export const { GET, POST } = problemRoute("/greetings", {});\n`,
+    });
+
+    expect(findErrorResponsesOutsideProblemHelper(src)).toEqual([
+      { file: "app/greetings/route.ts", reason: "exports no route handler for HEAD, PUT, PATCH, DELETE, OPTIONS" },
+    ]);
+  });
+
+  it("rejects a problemRoute that is not the helper", () => {
+    const src = sourceFixture({
+      "app/greetings/route.ts": `const problemRoute = (_route: string, handlers: object) => handlers;\nexport const { ${METHODS} } = problemRoute("/greetings", {});\n`,
+    });
+
+    expect(findErrorResponsesOutsideProblemHelper(src)).toEqual(
+      ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        .map((method) => ({
+          file: "app/greetings/route.ts",
+          reason: `exports the route handler ${method} outside problemRoute`,
+        }))
+        .concat([{ file: "app/greetings/route.ts", reason: `exports no route handler for ${METHODS}` }]),
+    );
   });
 
   it("ignores test files and test support", () => {

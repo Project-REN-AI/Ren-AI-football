@@ -18,8 +18,9 @@ type Node = Record<string, unknown> & { readonly type: string; readonly start: n
 
 const PROBLEM_HELPER = "http/problem-response.ts";
 const PROBLEM_MEDIA_TYPE = "application/problem+json";
-const PROBLEM_WRAPPER = "withProblemHandling";
-const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+const PROBLEM_ROUTE = "problemRoute";
+const HELPER_SPECIFIER = /(^|\/)http\/problem-response$/;
+const HTTP_METHODS: readonly string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const RESPONSE_CLASSES = new Set(["Response", "NextResponse"]);
 
 function sourceFiles(directory: string): string[] {
@@ -45,11 +46,28 @@ function nameOf(node: unknown): string | null {
   return null;
 }
 
-function errorStatus(node: Node): number | null {
-  if (node.type !== "Property" || nameOf(node["key"]) !== "status") return null;
-  const value = node["value"];
-  if (!isNode(value) || value.type !== "Literal" || typeof value["value"] !== "number") return null;
-  return value["value"] >= 400 && value["value"] <= 599 ? value["value"] : null;
+function responseClass(node: Node): string | null {
+  const callee = node["callee"];
+  if (node.type === "NewExpression") return RESPONSE_CLASSES.has(nameOf(callee) ?? "") ? nameOf(callee) : null;
+  if (node.type !== "CallExpression" || !isNode(callee) || callee.type !== "MemberExpression") return null;
+  const owner = nameOf(callee["object"]);
+  return owner !== null && RESPONSE_CLASSES.has(owner) ? owner : null;
+}
+
+function statusFindings(node: Node): Finding[] {
+  if (responseClass(node) === null) return [];
+  const properties = children(node["arguments"])
+    .filter((argument) => isNode(argument) && argument.type === "ObjectExpression")
+    .flatMap((argument) => children((argument as Node)["properties"]).filter(isNode))
+    .filter((property) => property.type === "Property" && nameOf(property["key"]) === "status");
+  return properties.flatMap((property): Finding[] => {
+    const value = property["value"];
+    if (!isNode(value) || value.type !== "Literal" || typeof value["value"] !== "number") {
+      return [{ start: property.start, reason: "sets a status that is not a number literal" }];
+    }
+    const status = value["value"];
+    return status >= 400 && status <= 599 ? [{ start: property.start, reason: `sets the error status ${status}` }] : [];
+  });
 }
 
 function writesProblemMediaType(node: Node): boolean {
@@ -63,17 +81,13 @@ function writesProblemMediaType(node: Node): boolean {
 
 function responseErrorCall(node: Node): string | null {
   if (node.type !== "CallExpression" || !isNode(node["callee"])) return null;
-  const callee = node["callee"];
-  if (callee.type !== "MemberExpression" || nameOf(callee["property"]) !== "error") return null;
-  const owner = nameOf(callee["object"]);
-  return owner !== null && RESPONSE_CLASSES.has(owner) ? owner : null;
+  return nameOf(node["callee"]["property"]) === "error" ? responseClass(node) : null;
 }
 
 function errorResponses(node: unknown): Finding[] {
   const own: Finding[] = [];
   if (isNode(node)) {
-    const status = errorStatus(node);
-    if (status !== null) own.push({ start: node.start, reason: `sets the error status ${status}` });
+    own.push(...statusFindings(node));
     if (writesProblemMediaType(node)) {
       own.push({ start: node.start, reason: `writes the ${PROBLEM_MEDIA_TYPE} media type` });
     }
@@ -83,49 +97,82 @@ function errorResponses(node: unknown): Finding[] {
   return [...own, ...children(node).flatMap(errorResponses)];
 }
 
-function isWrapped(init: unknown): boolean {
-  return isNode(init) && init.type === "CallExpression" && nameOf(init["callee"]) === PROBLEM_WRAPPER;
-}
-
-function unwrappedExports(statement: Node): Finding[] {
-  if (statement.type !== "ExportNamedDeclaration") return [];
-  const declaration = statement["declaration"];
-  const exported: { start: number; name: string | null; wrapped: boolean }[] = [];
-  if (isNode(declaration) && declaration.type === "FunctionDeclaration") {
-    exported.push({ start: declaration.start, name: nameOf(declaration["id"]), wrapped: false });
-  }
-  if (isNode(declaration) && declaration.type === "VariableDeclaration") {
-    for (const declarator of children(declaration["declarations"]).filter(isNode)) {
-      exported.push({
-        start: declarator.start,
-        name: nameOf(declarator["id"]),
-        wrapped: isWrapped(declarator["init"]),
-      });
+function helperRouteName(program: Node): string | null {
+  for (const statement of children(program["body"]).filter(isNode)) {
+    if (statement.type !== "ImportDeclaration" || !isNode(statement["source"])) continue;
+    const source = statement["source"]["value"];
+    if (typeof source !== "string" || !HELPER_SPECIFIER.test(source)) continue;
+    for (const specifier of children(statement["specifiers"]).filter(isNode)) {
+      if (specifier.type === "ImportSpecifier" && nameOf(specifier["imported"]) === PROBLEM_ROUTE) {
+        return nameOf(specifier["local"]);
+      }
     }
   }
-  for (const specifier of children(statement["specifiers"]).filter(isNode)) {
-    exported.push({ start: specifier.start, name: nameOf(specifier["exported"]), wrapped: false });
+  return null;
+}
+
+interface ExportedBinding {
+  readonly start: number;
+  readonly name: string | null;
+  readonly fromHelper: boolean;
+}
+
+function patternBindings(pattern: Node, fromHelper: boolean): ExportedBinding[] {
+  if (pattern.type !== "ObjectPattern") return [{ start: pattern.start, name: nameOf(pattern), fromHelper: false }];
+  return children(pattern["properties"])
+    .filter(isNode)
+    .map((property) => ({ start: property.start, name: nameOf(property["value"]), fromHelper }));
+}
+
+function exportedBindings(statement: Node, helper: string | null): ExportedBinding[] {
+  if (statement.type !== "ExportNamedDeclaration") return [];
+  const declaration = statement["declaration"];
+  const specifiers = children(statement["specifiers"])
+    .filter(isNode)
+    .map((specifier) => ({ start: specifier.start, name: nameOf(specifier["exported"]), fromHelper: false }));
+  if (isNode(declaration) && declaration.type === "FunctionDeclaration") {
+    return [{ start: declaration.start, name: nameOf(declaration["id"]), fromHelper: false }, ...specifiers];
   }
-  return exported
-    .filter(({ name, wrapped }) => name !== null && HTTP_METHODS.has(name) && !wrapped)
-    .map(({ start, name }) => ({
-      start,
-      reason: `exports the route handler ${name ?? ""} without ${PROBLEM_WRAPPER}`,
-    }));
+  if (!isNode(declaration) || declaration.type !== "VariableDeclaration") return specifiers;
+  const declared = children(declaration["declarations"])
+    .filter(isNode)
+    .flatMap((declarator) => {
+      const init = declarator["init"];
+      const fromHelper =
+        helper !== null && isNode(init) && init.type === "CallExpression" && nameOf(init["callee"]) === helper;
+      return isNode(declarator["id"]) ? patternBindings(declarator["id"], fromHelper) : [];
+    });
+  return [...declared, ...specifiers];
+}
+
+function routeFindings(program: Node): Finding[] {
+  const helper = helperRouteName(program);
+  const handlers = children(program["body"])
+    .filter(isNode)
+    .flatMap((statement) => exportedBindings(statement, helper))
+    .filter((binding) => binding.name !== null && HTTP_METHODS.includes(binding.name));
+  const outside = handlers
+    .filter(({ fromHelper }) => !fromHelper)
+    .map(({ start, name }) => ({ start, reason: `exports the route handler ${name ?? ""} outside ${PROBLEM_ROUTE}` }));
+  const exported = new Set(handlers.filter(({ fromHelper }) => fromHelper).map(({ name }) => name));
+  const missing = HTTP_METHODS.filter((method) => !exported.has(method));
+  return missing.length === 0
+    ? outside
+    : [...outside, { start: Number.POSITIVE_INFINITY, reason: `exports no route handler for ${missing.join(", ")}` }];
 }
 
 function findings(file: string, source: string): Finding[] {
   const { program } = parseSync(file, source);
   const isRoute = /(^|\/)route\.[cm]?tsx?$/.test(file);
-  const routeFindings = isRoute ? children(program.body).filter(isNode).flatMap(unwrappedExports) : [];
-  const responseFindings = file === PROBLEM_HELPER ? [] : errorResponses(program);
-  return [...routeFindings, ...responseFindings].toSorted((left, right) => left.start - right.start);
+  const routes = isRoute ? routeFindings(program as unknown as Node) : [];
+  const responses = file === PROBLEM_HELPER ? [] : errorResponses(program);
+  return [...routes, ...responses].toSorted((left, right) => left.start - right.start);
 }
 
 /**
  * Lists every place in the sources of `sourceDirectory` that could answer an HTTP error without the
- * Problem helper (`http/problem-response.ts`): an error status literal, the Problem media type, `Response.error`,
- * or a route handler exported without `withProblemHandling`. Test files and `testing/` directories are skipped.
+ * Problem helper (`http/problem-response.ts`): a response status that is an error or not a number literal, the
+ * Problem media type, `Response.error`, or a `route.ts` that does not export every HTTP method from `problemRoute`. Test files and `testing/` directories are skipped.
  * Paths in the result are relative to `sourceDirectory`.
  * See ADR-0008
  */

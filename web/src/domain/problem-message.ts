@@ -12,7 +12,7 @@ const MESSAGES = new Map(
     "common.method-not-allowed": "Essa ação não está disponível aqui.",
     "common.rate-limited": "Muitas tentativas seguidas. Aguarde um pouco e tente de novo.",
     "common.dependency-unavailable": "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
-    "example.blank-name": "Informe um nome.",
+    "example.blank-name": "Preencha o nome.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;
 

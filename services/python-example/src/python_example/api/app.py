@@ -44,6 +44,7 @@ def create_app(telemetry: Telemetry | None = None) -> FastAPI:
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=telemetry.tracer_provider,
+        meter_provider=telemetry.meter_provider,
         excluded_urls=_excluded_urls(HEALTH_PATHS),
     )
     return app

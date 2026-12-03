@@ -72,6 +72,22 @@ func TestRequestDurationIsRecordedByRouteTemplateNeverByRawPath(t *testing.T) {
 	}
 }
 
+func TestUnobservedPathsRecordNoRequestDuration(t *testing.T) {
+	t.Parallel()
+
+	reader := sdkmetric.NewManualReader()
+	signals := setup(t, telemetry.WithMetricReader(reader))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	signals.Instrument(mux, "/livez").ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/livez", nil))
+
+	if names := scopeMetricNames(collect(t, reader), otelhttp.ScopeName); len(names) != 0 {
+		t.Errorf("otelhttp metrics = %v after GET /livez, want none", names)
+	}
+}
+
 func TestGoRuntimeMetricsAreRecorded(t *testing.T) {
 	t.Parallel()
 

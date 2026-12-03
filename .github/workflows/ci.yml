@@ -106,7 +106,7 @@ jobs:
 
       - run: docker compose config --quiet
       - run: bun scripts/compose-budget/main.ts .
-      - run: bun scripts/problem-registry/main.ts .
+      - run: bun scripts/problem-registry/main.ts . --base "$BASE_SHA"
 
       - run: bun install --frozen-lockfile
 

@@ -195,6 +195,19 @@ describe("pre-push CLI", () => {
     expect(exitCode).toBe(0);
   });
 
+  it("fails when the push removes a problem code registered in the base", () => {
+    const base = commit("base");
+    write("contracts/problem/codes.yaml", "codes: []\n");
+    rmSync(join(repo, "docs/problems/common.not-found.md"));
+    const target = commit("remove a problem code");
+
+    const { exitCode, output } = prePush(pushLine(target), "--base", base);
+
+    expect(output).toContain(`code common.not-found: removed since ${base}`);
+    expect(output).toMatch(/pre-push failed: bun \S+problem-registry\/main\.ts \. --base/);
+    expect(exitCode).toBe(1);
+  });
+
   it("runs check-comments on the lines the push adds", () => {
     const base = commit("base");
     write("web/app.ts", "// narrating the code\nexport const x = 2;\n");

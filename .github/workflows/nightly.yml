@@ -305,7 +305,7 @@ jobs:
           c4 --check typos --kind static --fails-on 2 -- "uvx typos==1.52.2"
           c4 --check knip --kind static -- "bun run knip"
           c4 --check compose --kind static -- "docker compose config --quiet && bun scripts/compose-budget/main.ts ."
-          c4 --check problem-registry --kind static -- "bun scripts/problem-registry/main.ts ."
+          c4 --check problem-registry --kind static -- "bun scripts/problem-registry/main.ts . ${DAY_BASE:+--base $DAY_BASE}"
 
       - if: ${{ matrix.target.language == 'repository' }}
         name: workflows (policy, actionlint, zizmor)

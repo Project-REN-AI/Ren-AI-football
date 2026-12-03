@@ -6,6 +6,7 @@ from typing import Any
 import httpx2
 import pytest
 import yaml
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
@@ -42,11 +43,16 @@ def fail_with_unmapped_domain_error() -> None:
     raise UnmappedDomainError
 
 
+def fail_with_unmapped_http_status() -> None:
+    raise HTTPException(status_code=418, detail="teapot-internal detail")
+
+
 @pytest.fixture
 def failing_client() -> TestClient:
     app = create_app()
     app.get("/failures/unexpected")(fail_unexpectedly)
     app.get("/failures/unmapped-domain-error")(fail_with_unmapped_domain_error)
+    app.get("/failures/unmapped-http-status")(fail_with_unmapped_http_status)
     return TestClient(app)
 
 
@@ -110,3 +116,36 @@ def test_domain_error_without_mapping_is_an_internal_error_logged_with_its_code(
     [error_line] = [line for line in log_lines(capsys) if line["level"] == "ERROR"]
     assert error_line["trace_id"] == TRACE_ID
     assert error_line["problem.code"] == "example.never-mapped"
+
+
+def test_unknown_route_is_the_not_found_problem(client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:
+    response = client.get("/nowhere?token=abc", headers={"traceparent": TRACEPARENT})
+
+    assert_is_registered_problem(response, "common.not-found", "/nowhere")
+    assert "token" not in response.text
+    [access_line] = [line for line in log_lines(capsys) if line["message"] == "request completed"]
+    assert access_line["trace_id"] == TRACE_ID
+    assert access_line["http.response.status_code"] == 404
+
+
+def test_method_the_route_does_not_accept_is_the_method_not_allowed_problem(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = client.delete("/greetings?name=Ada", headers={"traceparent": TRACEPARENT})
+
+    assert_is_registered_problem(response, "common.method-not-allowed", "/greetings")
+    assert response.headers["allow"] == "GET"
+    [access_line] = [line for line in log_lines(capsys) if line["message"] == "request completed"]
+    assert access_line["trace_id"] == TRACE_ID
+    assert access_line["http.response.status_code"] == 405
+
+
+def test_http_status_without_mapping_is_an_internal_error(
+    failing_client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = failing_client.get("/failures/unmapped-http-status", headers={"traceparent": TRACEPARENT})
+
+    assert_is_registered_problem(response, "common.internal-error", "/failures/unmapped-http-status")
+    assert "teapot-internal" not in response.text
+    [error_line] = [line for line in log_lines(capsys) if line["level"] == "ERROR"]
+    assert error_line["trace_id"] == TRACE_ID

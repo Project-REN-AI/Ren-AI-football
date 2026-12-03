@@ -203,7 +203,7 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
       "services/go-example/internal/domain/greeting.go":
         'package domain\n\nconst BlankName = "example.blank-name"\nconst TooLong = "example.name-too-long"\n',
       "web/src/app/greetings/route.ts": '\nreturn problem("common.not-found");\n',
-      "services/python-example/src/python_example/build/problems.py": 'BLANK = "example.blank-nam"\n',
+      "services/python-example/src/python_example/build/problems.py": 'BLANK = "example.blank-surname"\n',
     });
 
     expect(output).toContain(
@@ -213,7 +213,7 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
       "web/src/app/greetings/route.ts:2: code common.not-found is not in contracts/problem/codes.yaml",
     );
     expect(output).toContain(
-      "services/python-example/src/python_example/build/problems.py:1: code example.blank-nam is not in contracts/problem/codes.yaml",
+      "services/python-example/src/python_example/build/problems.py:1: code example.blank-surname is not in contracts/problem/codes.yaml",
     );
     expect(output).not.toContain("example.blank-name is not");
     expect(exitCode).toBe(1);

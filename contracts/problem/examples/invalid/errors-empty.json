@@ -1,0 +1,10 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.invalid-request.md",
+  "title": "Invalid Request",
+  "status": 400,
+  "detail": "The request has 2 invalid fields.",
+  "code": "common.invalid-request",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings",
+  "errors": []
+}

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# See ADR-0008.
+codes:
+  - code: common.internal-error
+    status: 500
+    title: Internal Error
+  - code: common.invalid-request
+    status: 400
+    title: Invalid Request
+  - code: common.not-found
+    status: 404
+    title: Not Found
+  - code: common.method-not-allowed
+    status: 405
+    title: Method Not Allowed
+  - code: common.rate-limited
+    status: 429
+    title: Rate Limited
+  - code: common.dependency-unavailable
+    status: 503
+    title: Dependency Unavailable
+  - code: example.blank-name
+    status: 422
+    title: Blank Name

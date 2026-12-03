@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, status
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk.metrics.export import MetricReader
 from pydantic import BaseModel
 
 from python_example.api.access_log import AccessLogMiddleware
@@ -15,9 +16,12 @@ class GreetingResponse(BaseModel):
     message: str
 
 
-def create_app() -> FastAPI:
-    """Compose the HTTP application with its telemetry, configured from the ``OTEL_*`` variables."""
-    telemetry = configure_telemetry()
+def create_app(metric_readers: Sequence[MetricReader] = ()) -> FastAPI:
+    """Compose the HTTP application with its telemetry, configured from the ``OTEL_*`` variables.
+
+    ``metric_readers`` also receive the HTTP and runtime metrics, besides the OTLP exporter.
+    """
+    telemetry = configure_telemetry(metric_readers)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -27,7 +31,9 @@ def create_app() -> FastAPI:
     app = FastAPI(title=telemetry.service_name, lifespan=lifespan)
     app.add_middleware(AccessLogMiddleware)
     app.get("/greetings/{name}")(read_greeting)
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=telemetry.tracer_provider)
+    FastAPIInstrumentor.instrument_app(
+        app, tracer_provider=telemetry.tracer_provider, meter_provider=telemetry.meter_provider
+    )
     return app
 
 

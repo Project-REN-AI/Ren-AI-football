@@ -3,20 +3,38 @@ import json
 import logging
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import SERVICE_NAME, OTELResourceDetector, Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 DEFAULT_SERVICE_NAME = "python-example"
+
+_PYTHON_RUNTIME_METRICS: dict[str, list[str] | None] = {
+    "process.cpu.time": ["user", "system"],
+    "process.cpu.utilization": ["user", "system"],
+    "process.memory.usage": None,
+    "process.memory.virtual": None,
+    "process.thread.count": None,
+    "process.open_file_descriptor.count": None,
+    "process.context_switches": ["involuntary", "voluntary"],
+    "cpython.gc.collections": None,
+    "cpython.gc.collected_objects": None,
+    "cpython.gc.uncollectable_objects": None,
+}
 
 _SEVERITY_TEXTS = (
     (logging.CRITICAL, "FATAL"),
@@ -37,34 +55,51 @@ class Telemetry:
     resource: Resource
     tracer_provider: TracerProvider
     logger_provider: LoggerProvider
+    meter_provider: MeterProvider
 
     @property
     def service_name(self) -> str:
         return str(self.resource.attributes[SERVICE_NAME])
 
     def shutdown(self) -> None:
-        """Flush the spans and log records still buffered for export and stop the providers."""
+        """Flush the spans, log records and metrics still buffered for export and stop the providers."""
         self.tracer_provider.shutdown()
         self.logger_provider.shutdown()
+        self.meter_provider.shutdown()
 
 
-def configure_telemetry() -> Telemetry:
-    """Build the providers and route the root logger to JSON lines on stdout and to the OTel logger provider.
+def configure_telemetry(metric_readers: Sequence[MetricReader] = ()) -> Telemetry:
+    """Build the providers, turn on the Python runtime metrics and route the root logger to JSON lines on stdout
+    and to the OTel logger provider.
 
     ``service.name`` defaults to ``python-example``, the service directory name, and ``OTEL_SERVICE_NAME``
     overrides it; the sampler follows ``OTEL_TRACES_SAMPLER`` (``parentbased_always_on`` when unset). The OTLP
-    exporters are attached only when ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set. Calling it again replaces the log
-    handlers it installed before.
+    exporters are attached only when ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set; ``metric_readers`` are added to the
+    meter provider in any case. HTTP instrumentation follows the stable semantic conventions
+    (``OTEL_SEMCONV_STABILITY_OPT_IN=http`` unless already set). Calling it again replaces the log handlers and
+    the runtime metrics it installed before.
     """
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
     resource = Resource.create({SERVICE_NAME: DEFAULT_SERVICE_NAME}).merge(OTELResourceDetector().detect())
     tracer_provider = TracerProvider(resource=resource)
     logger_provider = LoggerProvider(resource=resource)
+    readers = list(metric_readers)
     if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
         tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
-    telemetry = Telemetry(resource, tracer_provider, logger_provider)
+        readers.append(PeriodicExportingMetricReader(OTLPMetricExporter()))
+    meter_provider = MeterProvider(metric_readers=readers, resource=resource)
+    telemetry = Telemetry(resource, tracer_provider, logger_provider, meter_provider)
     _route_root_logger(telemetry)
+    _instrument_python_runtime(meter_provider)
     return telemetry
+
+
+def _instrument_python_runtime(meter_provider: MeterProvider) -> None:
+    instrumentor = SystemMetricsInstrumentor(config=_PYTHON_RUNTIME_METRICS)
+    if instrumentor.is_instrumented_by_opentelemetry:
+        instrumentor.uninstrument()
+    instrumentor.instrument(meter_provider=meter_provider)
 
 
 class JsonLogFormatter(logging.Formatter):

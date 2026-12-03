@@ -5,7 +5,7 @@ import { problemResponse, problemRoute, type RouteHandler } from "../../../http/
 const notFound: RouteHandler<unknown> = async (request) =>
   problemResponse(request, { code: "common.not-found", detail: "No API route matches the request path." });
 
-export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = problemRoute("/api/[...path]", {
+export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = problemRoute("/api/[[...path]]", {
   GET: notFound,
   HEAD: notFound,
   POST: notFound,

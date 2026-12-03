@@ -40,4 +40,17 @@ describe("unknown API route", () => {
       instance: "/api/nowhere/42",
     });
   });
+
+  it("answers the bare API root with a 404 Problem", async () => {
+    const request = new Request("http://localhost/api", { headers: { traceparent: TRACEPARENT } });
+
+    const response = await GET(request, { params: Promise.resolve({}) });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      code: "common.not-found",
+      traceId: TRACE_ID,
+      instance: "/api",
+    });
+  });
 });

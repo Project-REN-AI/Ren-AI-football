@@ -137,6 +137,94 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
     expect(exitCode).toBe(1);
   });
 
+  it("passes codes used in Go, Python, Java and TypeScript sources that are all registered", () => {
+    const { exitCode, output } = runRegistryCheck({
+      ...registry("common.invalid-request", "example.blank-name"),
+      ...pages("common.invalid-request", "example.blank-name"),
+      "services/go-example/internal/domain/greeting.go": 'const BlankName ProblemCode = "example.blank-name"\n',
+      "services/python-example/src/python_example/domain/greeting.py": "BLANK_NAME = 'example.blank-name'\n",
+      "services/java-example/src/main/java/Greeting.java": 'var code = new ProblemCode("common.invalid-request");\n',
+      "web/src/domain/problem.ts": "const code = `common.invalid-request`;\n",
+    });
+
+    expect(output).toContain("problem registry: ok (2 codes)");
+    expect(exitCode).toBe(0);
+  });
+
+  it("fails a code used in a service and not registered, naming file and line", () => {
+    const { exitCode, output } = runRegistryCheck({
+      ...registry("example.blank-name"),
+      ...pages("example.blank-name"),
+      "services/go-example/internal/domain/greeting.go":
+        'package domain\n\nconst BlankName = "example.blank-name"\nconst TooLong = "example.name-too-long"\n',
+      "web/src/app/greetings/route.ts": '\nreturn problem("common.not-found");\n',
+      "services/python-example/src/python_example/build/problems.py": 'BLANK = "example.blank-nam"\n',
+    });
+
+    expect(output).toContain(
+      "services/go-example/internal/domain/greeting.go:4: code example.name-too-long is not in contracts/problem/codes.yaml",
+    );
+    expect(output).toContain(
+      "web/src/app/greetings/route.ts:2: code common.not-found is not in contracts/problem/codes.yaml",
+    );
+    expect(output).toContain(
+      "services/python-example/src/python_example/build/problems.py:1: code example.blank-nam is not in contracts/problem/codes.yaml",
+    );
+    expect(output).not.toContain("example.blank-name is not");
+    expect(exitCode).toBe(1);
+  });
+
+  it("ignores unregistered codes in test files and in dependency or build directories", () => {
+    const ignoredPaths = [
+      "services/go-example/internal/adapter/httpapi/handler_test.go",
+      "services/go-example/internal/adapter/httpapi/testdata/body.go",
+      "services/go-example/vendor/example.com/lib/lib.go",
+      "services/python-example/tests/test_greeting_api.py",
+      "services/python-example/src/python_example/greeting_test.py",
+      "services/python-example/conftest.py",
+      "services/python-example/.venv/lib/site.py",
+      "services/java-example/src/test/java/GreetingApiTest.java",
+      "services/java-example/target/classes/Greeting.java",
+      "web/src/domain/problem.test.ts",
+      "web/src/domain/problem.spec.tsx",
+      "web/src/observability/testing/capture.ts",
+      "web/e2e/greetings.ts",
+      "web/node_modules/lib/index.ts",
+      "web/.next/server/route.ts",
+      "docs/problems/notes.go",
+    ];
+    const { exitCode, output } = runRegistryCheck({
+      ...registry("example.blank-name"),
+      ...pages("example.blank-name"),
+      ...Object.fromEntries(ignoredPaths.map((path) => [path, '"example.name-too-long"\n'])),
+    });
+
+    expect(output).toContain("problem registry: ok (1 codes)");
+    expect(exitCode).toBe(0);
+  });
+
+  it("does not take versions, file names, hosts, e-mail domains or other dotted literals for codes", () => {
+    const { exitCode, output } = runRegistryCheck({
+      ...registry("example.blank-name"),
+      ...pages("example.blank-name"),
+      "services/python-example/src/python_example/telemetry.py": [
+        'VERSION = "1.2.3"',
+        'CONFIG = "common.yaml"',
+        'HOST = "example.com"',
+        'EMAIL = "someone@example.com"',
+        'URL = "https://example.org/common.not-found"',
+        'ATTRIBUTE = "http.route"',
+        'MESSAGE = "see example.blank-names for details"',
+        'IMPORT = "./common.ts"',
+        "",
+      ].join("\n"),
+      "web/src/domain/notes.md": '"common.not-registered"\n',
+    });
+
+    expect(output).toContain("problem registry: ok (1 codes)");
+    expect(exitCode).toBe(0);
+  });
+
   it("fails and names the registry when it is missing", () => {
     const { exitCode, output } = runRegistryCheck(pages("common.not-found"));
 

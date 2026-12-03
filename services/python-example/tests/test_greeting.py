@@ -9,5 +9,7 @@ def test_greets_by_trimmed_name() -> None:
 
 
 def test_rejects_blank_name() -> None:
-    with pytest.raises(BlankNameError):
+    with pytest.raises(BlankNameError) as raised:
         greet("   ")
+
+    assert raised.value.code == "example.blank-name"

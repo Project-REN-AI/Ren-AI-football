@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import quote
@@ -10,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
 from pydantic_core import ErrorDetails
+from starlette import status
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from python_example.domain.error import DomainError, ProblemCode
@@ -21,6 +23,8 @@ _INTERNAL_ERROR = ProblemCode("common.internal-error")
 _INTERNAL_ERROR_DETAIL = "The server failed to complete the request."
 _INVALID_REQUEST = ProblemCode("common.invalid-request")
 _INVALID_REQUEST_DETAIL = "The request has invalid fields."
+_NOT_FOUND = ProblemCode("common.not-found")
+_METHOD_NOT_ALLOWED = ProblemCode("common.method-not-allowed")
 
 _logger = logging.getLogger(__name__)
 
@@ -34,24 +38,47 @@ class _RegisteredProblem:
 _REGISTERED_PROBLEMS = {
     _INTERNAL_ERROR: _RegisteredProblem(500, "Internal Error"),
     _INVALID_REQUEST: _RegisteredProblem(400, "Invalid Request"),
+    _NOT_FOUND: _RegisteredProblem(404, "Not Found"),
+    _METHOD_NOT_ALLOWED: _RegisteredProblem(405, "Method Not Allowed"),
     BLANK_NAME: _RegisteredProblem(422, "Blank Name"),
 }
 
 
+@dataclass(frozen=True)
+class _HttpExceptionProblem:
+    code: ProblemCode
+    detail: str
+
+
+_HTTP_EXCEPTION_PROBLEMS = {
+    status.HTTP_404_NOT_FOUND: _HttpExceptionProblem(_NOT_FOUND, "No route matches the request path."),
+    status.HTTP_405_METHOD_NOT_ALLOWED: _HttpExceptionProblem(
+        _METHOD_NOT_ALLOWED, "The route does not accept the request method."
+    ),
+}
+
+
 def install_problem_handlers(app: FastAPI) -> None:
-    """Turn a DomainError raised by ``app`` into its registered Problem, a request that fails validation into
-    ``common.invalid-request`` with one ``errors`` item per invalid field, and any other exception, a DomainError
-    without a mapping included, into ``common.internal-error``, logged once with its cause and never exposed.
+    """Turn a DomainError or an HTTPException raised by ``app`` into its registered Problem, keeping the headers
+    of the HTTPException, such as ``Allow``; a request that fails validation into ``common.invalid-request`` with
+    one ``errors`` item per invalid field; any other exception, a DomainError or HTTP status without a mapping
+    included, becomes ``common.internal-error``, logged once with its cause and never exposed.
 
     Install it after every other middleware, so that it runs outside them.
     """
     app.exception_handler(DomainError)(_domain_error_to_problem)
     app.exception_handler(RequestValidationError)(_validation_error_to_problem)
+    app.exception_handler(HTTPException)(_http_exception_to_problem)
     app.add_middleware(_UnhandledErrorMiddleware)
 
 
 def _problem_response(
-    request: Request, code: ProblemCode, detail: str, errors: list[dict[str, str]] | None = None
+    request: Request,
+    code: ProblemCode,
+    detail: str,
+    *,
+    errors: list[dict[str, str]] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     registered = _REGISTERED_PROBLEMS[code]
     return JSONResponse(
@@ -66,6 +93,7 @@ def _problem_response(
             **({"errors": errors} if errors else {}),
         },
         status_code=registered.status,
+        headers=headers,
         media_type=_PROBLEM_MEDIA_TYPE,
     )
 
@@ -85,7 +113,7 @@ async def _validation_error_to_problem(request: Request, error: RequestValidatio
         request,
         _INVALID_REQUEST,
         _INVALID_REQUEST_DETAIL,
-        [{field.kind: field.locator, "detail": detail} for field, detail in field_errors.items()],
+        errors=[{field.kind: field.locator, "detail": detail} for field, detail in field_errors.items()],
     )
 
 
@@ -161,6 +189,18 @@ def document_problems(app: FastAPI) -> None:
     schemas = document.get("components", {}).get("schemas", {})
     schemas.pop("HTTPValidationError", None)
     schemas.pop("ValidationError", None)
+
+
+async def _http_exception_to_problem(request: Request, error: HTTPException) -> JSONResponse:
+    if error.status_code not in _HTTP_EXCEPTION_PROBLEMS:
+        _logger.error(
+            "http exception without problem mapping",
+            exc_info=error,
+            extra={"http.response.status_code": error.status_code},
+        )
+        return _problem_response(request, _INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
+    problem = _HTTP_EXCEPTION_PROBLEMS[error.status_code]
+    return _problem_response(request, problem.code, problem.detail, headers=error.headers)
 
 
 class _UnhandledErrorMiddleware:

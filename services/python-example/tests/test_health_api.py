@@ -63,3 +63,12 @@ def test_access_log_still_covers_paths_that_only_start_like_a_health_check(
     client.get("/livez/extra")
 
     assert "request completed" in logged_messages(capsys)
+
+
+@pytest.mark.parametrize("path", ["/greetings/livez", "/greetings/readyz"])
+def test_paths_that_only_end_like_a_health_check_still_export_spans(
+    traced_client: TestClient, exported_spans: InMemorySpanExporter, path: str
+) -> None:
+    traced_client.get(path)
+
+    assert exported_spans.get_finished_spans() != ()

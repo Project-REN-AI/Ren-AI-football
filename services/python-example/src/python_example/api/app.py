@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Response, status
@@ -10,7 +11,9 @@ from python_example.api.access_log import AccessLogMiddleware
 from python_example.domain.greeting import BlankNameError, greet
 from python_example.telemetry import Telemetry, configure_telemetry
 
-HEALTH_PATHS = frozenset({"/livez", "/readyz"})
+LIVENESS_PATH = "/livez"
+READINESS_PATH = "/readyz"
+HEALTH_PATHS = frozenset({LIVENESS_PATH, READINESS_PATH})
 
 
 class GreetingResponse(BaseModel):
@@ -32,15 +35,19 @@ def create_app(telemetry: Telemetry | None = None) -> FastAPI:
 
     app = FastAPI(title=telemetry.service_name, lifespan=lifespan)
     app.add_middleware(AccessLogMiddleware, excluded_paths=HEALTH_PATHS)
-    app.get("/livez")(read_liveness)
-    app.get("/readyz")(read_readiness)
+    app.get(LIVENESS_PATH)(read_liveness)
+    app.get(READINESS_PATH)(read_readiness)
     app.get("/greetings/{name}")(read_greeting)
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=telemetry.tracer_provider,
-        excluded_urls=",".join(f"{path}$" for path in sorted(HEALTH_PATHS)),
+        excluded_urls=_url_patterns_matching_exactly(HEALTH_PATHS),
     )
     return app
+
+
+def _url_patterns_matching_exactly(paths: Iterable[str]) -> str:
+    return ",".join(f"^[^:/]+://[^/]+{re.escape(path)}$" for path in sorted(paths))
 
 
 def read_liveness() -> Response:

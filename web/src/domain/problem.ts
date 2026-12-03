@@ -43,7 +43,7 @@ function rejectExtraMembers(record: Record<string, unknown>, allowed: ReadonlySe
   if (extra !== undefined) throw new ContractViolation(`${where} has the unexpected member ${extra}`);
 }
 
-function text(record: Record<string, unknown>, member: string, where = member): string {
+function requireText(record: Record<string, unknown>, member: string, where = member): string {
   const value = record[member];
   if (typeof value !== "string" || value.length === 0)
     throw new ContractViolation(`${where} must be a non-empty string`);
@@ -56,7 +56,7 @@ function hasBlankOrControl(value: string): boolean {
   );
 }
 
-function matching(value: string, pattern: RegExp, member: string): string {
+function requireMatch(value: string, pattern: RegExp, member: string): string {
   if (!pattern.test(value) || hasBlankOrControl(value)) throw new ContractViolation(`${member} is malformed`);
   return value;
 }
@@ -70,7 +70,7 @@ function status(record: Record<string, unknown>): number {
 }
 
 function traceId(record: Record<string, unknown>): string {
-  const value = matching(text(record, "traceId"), TRACE_ID, "traceId");
+  const value = requireMatch(requireText(record, "traceId"), TRACE_ID, "traceId");
   if (value === ZERO_TRACE_ID) throw new ContractViolation("traceId must not be all zeros");
   return value;
 }
@@ -79,9 +79,9 @@ function fieldError(item: unknown, index: number): FieldError {
   const where = `errors[${index}]`;
   if (!isRecord(item)) throw new ContractViolation(`${where} must be an object`);
   rejectExtraMembers(item, FIELD_ERROR_MEMBERS, where);
-  const detail = text(item, "detail", `${where}.detail`);
-  const hasPointer = "pointer" in item;
-  if (hasPointer === "parameter" in item) {
+  const detail = requireText(item, "detail", `${where}.detail`);
+  const hasPointer = item["pointer"] !== undefined;
+  if (hasPointer === (item["parameter"] !== undefined)) {
     throw new ContractViolation(`${where} must have exactly one of pointer or parameter`);
   }
   if (hasPointer) {
@@ -91,42 +91,43 @@ function fieldError(item: unknown, index: number): FieldError {
     }
     return { detail, pointer };
   }
-  return { detail, parameter: text(item, "parameter", `${where}.parameter`) };
+  return { detail, parameter: requireText(item, "parameter", `${where}.parameter`) };
 }
 
 function fieldErrors(record: Record<string, unknown>, statusCode: number): readonly FieldError[] | undefined {
-  if (!("errors" in record)) return undefined;
-  if (statusCode !== 400) throw new ContractViolation("errors is only allowed with status 400");
   const value = record["errors"];
+  if (value === undefined) return undefined;
+  if (statusCode !== 400) throw new ContractViolation("errors is only allowed with status 400");
   if (!Array.isArray(value) || value.length === 0) throw new ContractViolation("errors must be a non-empty array");
   return value.map(fieldError);
 }
 
-function problem(body: unknown): Problem {
+function toProblem(body: unknown): Problem {
   if (!isRecord(body)) throw new ContractViolation("body must be a JSON object");
   rejectExtraMembers(body, PROBLEM_MEMBERS, "body");
   const statusCode = status(body);
   const errors = fieldErrors(body, statusCode);
   return {
-    type: matching(text(body, "type"), URI, "type"),
-    title: text(body, "title"),
+    type: requireMatch(requireText(body, "type"), URI, "type"),
+    title: requireText(body, "title"),
     status: statusCode,
-    detail: text(body, "detail"),
-    code: matching(text(body, "code"), PROBLEM_CODE, "code") as ProblemCode,
+    detail: requireText(body, "detail"),
+    code: requireMatch(requireText(body, "code"), PROBLEM_CODE, "code") as ProblemCode,
     traceId: traceId(body),
-    instance: matching(text(body, "instance"), ABSOLUTE_PATH, "instance"),
+    instance: requireMatch(requireText(body, "instance"), ABSOLUTE_PATH, "instance"),
     ...(errors === undefined ? {} : { errors }),
   };
 }
 
 /**
- * Reads an already JSON-decoded error body as a Problem (contracts/problem/schema.json, ADR-0008).
+ * Reads an already JSON-decoded error body as a Problem that follows contracts/problem/schema.json.
  * Accepts any well-formed ProblemCode, registered or not; rejects anything else that breaks the contract,
  * with a reason meant for developers, never for the screen.
+ * See ADR-0008
  */
 export function parseProblem(body: unknown): ProblemParseResult {
   try {
-    return { ok: true, problem: problem(body) };
+    return { ok: true, problem: toProblem(body) };
   } catch (error) {
     if (error instanceof ContractViolation) return { ok: false, reason: error.message };
     throw error;

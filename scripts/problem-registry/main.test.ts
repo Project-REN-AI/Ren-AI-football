@@ -19,18 +19,63 @@ function registry(...codes: string[]): Record<string, string> {
   return { [REGISTRY]: `codes:\n${entries}` };
 }
 
-function runRegistryCheck(files: Readonly<Record<string, string>>): { exitCode: number | null; output: string } {
+function git(repository: string, ...args: string[]): void {
+  const result = spawnSync("git", args, { cwd: repository, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+}
+
+function writeFiles(repository: string, files: Readonly<Record<string, string>>): void {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(repository, path)), { recursive: true });
+    writeFileSync(join(repository, path), content);
+  }
+}
+
+function runCli(setUp: (repository: string) => void, ...args: string[]): { exitCode: number | null; output: string } {
   const repository = mkdtempSync(join(tmpdir(), "problem-registry-"));
   try {
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(repository, path)), { recursive: true });
-      writeFileSync(join(repository, path), content);
-    }
-    const result = spawnSync("bun", [CLI, repository], { encoding: "utf8" });
+    setUp(repository);
+    const result = spawnSync("bun", [CLI, repository, ...args], { encoding: "utf8" });
     return { exitCode: result.status, output: result.stdout + result.stderr };
   } finally {
     rmSync(repository, { recursive: true, force: true });
   }
+}
+
+function runRegistryCheck(files: Readonly<Record<string, string>>): { exitCode: number | null; output: string } {
+  return runCli((repository) => writeFiles(repository, files));
+}
+
+function runStabilityCheck(
+  base: Readonly<Record<string, string>>,
+  target: Readonly<Record<string, string>>,
+  baseRef = "develop",
+  developAfterFork: Readonly<Record<string, string>> = {},
+): { exitCode: number | null; output: string } {
+  return runCli(
+    (repository) => {
+      git(repository, "init", "--quiet", "--initial-branch=develop");
+      git(repository, "config", "user.email", "fixture@example.com");
+      git(repository, "config", "user.name", "fixture");
+      git(repository, "config", "commit.gpgsign", "false");
+      writeFiles(repository, { "README.md": "fixture\n", ...base });
+      git(repository, "add", "--all");
+      git(repository, "commit", "--quiet", "-m", "base");
+      git(repository, "switch", "--quiet", "-c", "feat/x");
+      if (Object.keys(developAfterFork).length > 0) {
+        git(repository, "switch", "--quiet", "develop");
+        writeFiles(repository, developAfterFork);
+        git(repository, "add", "--all");
+        git(repository, "commit", "--quiet", "-m", "develop moves ahead");
+        git(repository, "switch", "--quiet", "feat/x");
+      }
+      rmSync(join(repository, "contracts"), { recursive: true, force: true });
+      rmSync(join(repository, "docs"), { recursive: true, force: true });
+      writeFiles(repository, target);
+    },
+    "--base",
+    baseRef,
+  );
 }
 
 describe("problem registry CLI", { timeout: 30_000 }, () => {
@@ -229,6 +274,116 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
     const { exitCode, output } = runRegistryCheck(pages("common.not-found"));
 
     expect(output).toContain("contracts/problem/codes.yaml: not found");
+    expect(exitCode).toBe(1);
+  });
+});
+
+describe("problem registry CLI against a base revision", { timeout: 30_000 }, () => {
+  const BASE = {
+    [REGISTRY]: `codes:
+  - code: common.not-found
+    status: 404
+    title: Not Found
+  - code: example.blank-name
+    status: 422
+    title: Blank Name
+`,
+    ...pages("common.not-found", "example.blank-name"),
+  };
+
+  it("passes a new code and a code marked deprecated whose page is kept", () => {
+    const { exitCode, output } = runStabilityCheck(BASE, {
+      [REGISTRY]: `codes:
+  - code: common.not-found
+    status: 404
+    title: Not Found
+  - code: example.blank-name
+    status: 422
+    title: Blank Name
+    deprecated: true
+  - code: common.rate-limited
+    status: 429
+    title: Too Many Requests
+`,
+      ...pages("common.not-found", "example.blank-name", "common.rate-limited"),
+    });
+
+    expect(output).toContain("problem registry: ok (3 codes)");
+    expect(exitCode).toBe(0);
+  });
+
+  it("fails a code of the base registry that was removed, naming the base", () => {
+    const { exitCode, output } = runStabilityCheck(BASE, {
+      ...registry("common.not-found"),
+      ...pages("common.not-found"),
+    });
+
+    expect(output).toContain("code example.blank-name: removed since develop; mark it deprecated: true instead");
+    expect(output).not.toContain("common.not-found:");
+    expect(exitCode).toBe(1);
+  });
+
+  it("fails a code whose status changed since the base", () => {
+    const { exitCode, output } = runStabilityCheck(BASE, {
+      [REGISTRY]: `codes:
+  - code: common.not-found
+    status: 404
+    title: Not Found
+  - code: example.blank-name
+    status: 400
+    title: Blank Name
+`,
+      ...pages("common.not-found", "example.blank-name"),
+    });
+
+    expect(output).toContain("code example.blank-name: status changed from 422 to 400 since develop");
+    expect(output).not.toContain("common.not-found:");
+    expect(exitCode).toBe(1);
+  });
+
+  it("compares against the base the branch forked from, not codes the base gained after the fork", () => {
+    const { exitCode, output } = runStabilityCheck(
+      BASE,
+      { [REGISTRY]: BASE[REGISTRY] ?? "", ...pages("common.not-found", "example.blank-name") },
+      "develop",
+      {
+        [REGISTRY]: `${BASE[REGISTRY] ?? ""}  - code: common.rate-limited\n    status: 429\n    title: Too Many Requests\n`,
+        ...pages("common.rate-limited"),
+      },
+    );
+
+    expect(output).toContain("problem registry: ok (2 codes)");
+    expect(exitCode).toBe(0);
+  });
+
+  it("passes when the base has no registry yet", () => {
+    const { exitCode, output } = runStabilityCheck(
+      {},
+      { ...registry("common.not-found"), ...pages("common.not-found") },
+    );
+
+    expect(output).toContain("problem registry: ok (1 codes)");
+    expect(exitCode).toBe(0);
+  });
+
+  it("fails and names a base revision that does not exist", () => {
+    const { exitCode, output } = runStabilityCheck(
+      BASE,
+      { ...registry("common.not-found"), ...pages("common.not-found") },
+      "origin/develop",
+    );
+
+    expect(output).toContain("base origin/develop: not a commit");
+    expect(exitCode).toBe(1);
+  });
+
+  it("fails when the base registry is malformed, naming the base", () => {
+    const { exitCode, output } = runStabilityCheck(
+      { [REGISTRY]: "code: common.not-found\n" },
+      { ...registry("common.not-found"), ...pages("common.not-found") },
+    );
+
+    expect(output).toContain("develop:contracts/problem/codes.yaml: no codes list");
     expect(exitCode).toBe(1);
   });
 });

@@ -47,7 +47,7 @@ def failing_client() -> TestClient:
     app = create_app()
     app.get("/failures/unexpected")(fail_unexpectedly)
     app.get("/failures/unmapped-domain-error")(fail_with_unmapped_domain_error)
-    return TestClient(app, raise_server_exceptions=False)
+    return TestClient(app)
 
 
 def log_lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
@@ -74,7 +74,9 @@ def test_blank_name_is_the_blank_name_problem(client: TestClient, capsys: pytest
 
     problem = assert_is_registered_problem(response, "example.blank-name", "/greetings")
     assert problem["detail"] == "name must not be blank"
-    [access_line] = [line for line in log_lines(capsys) if line["message"] == "request completed"]
+    lines = log_lines(capsys)
+    assert [line for line in lines if line["level"] == "ERROR"] == []
+    [access_line] = [line for line in lines if line["message"] == "request completed"]
     assert access_line["trace_id"] == TRACE_ID
     assert access_line["http.response.status_code"] == 422
 

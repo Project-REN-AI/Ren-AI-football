@@ -6,14 +6,16 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from python_example.domain.error import DomainError, ProblemCode
+from python_example.domain.greeting import BLANK_NAME
 
-PROBLEM_TYPE_BASE = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
-PROBLEM_MEDIA_TYPE = "application/problem+json"
-INTERNAL_ERROR = ProblemCode("common.internal-error")
-
+_PROBLEM_TYPE_BASE = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
+_PROBLEM_MEDIA_TYPE = "application/problem+json"
+_INTERNAL_ERROR = ProblemCode("common.internal-error")
 _INTERNAL_ERROR_DETAIL = "The server failed to complete the request."
+
 _logger = logging.getLogger(__name__)
 
 
@@ -24,28 +26,26 @@ class _RegisteredProblem:
 
 
 _REGISTERED_PROBLEMS = {
-    INTERNAL_ERROR: _RegisteredProblem(500, "Internal Error"),
-    ProblemCode("example.blank-name"): _RegisteredProblem(422, "Blank Name"),
+    _INTERNAL_ERROR: _RegisteredProblem(500, "Internal Error"),
+    BLANK_NAME: _RegisteredProblem(422, "Blank Name"),
 }
 
 
 def install_problem_handlers(app: FastAPI) -> None:
-    """Make every error response of ``app`` a Problem: a DomainError with a mapping becomes its registered Problem,
-    and anything else becomes ``common.internal-error``, logged with its cause and never exposed to the client."""
-    app.exception_handler(DomainError)(_domain_error_to_problem)
-    app.exception_handler(Exception)(_unexpected_error_to_problem)
+    """Turn a DomainError raised by ``app`` into its registered Problem, and any other exception, a DomainError
+    without a mapping included, into ``common.internal-error``, logged once with its cause and never exposed.
 
-
-def problem_response(request: Request, code: ProblemCode, detail: str) -> JSONResponse:
-    """Build the ``application/problem+json`` response of a ProblemCode registered in this mapper.
-
-    ``type`` derives from ``code``, ``traceId`` is the trace of the active span and ``instance`` is the request path
-    without query string.
+    Install it after every other middleware, so that it runs outside them.
     """
+    app.exception_handler(DomainError)(_domain_error_to_problem)
+    app.add_middleware(_UnhandledErrorMiddleware)
+
+
+def _problem_response(request: Request, code: ProblemCode, detail: str) -> JSONResponse:
     registered = _REGISTERED_PROBLEMS[code]
     return JSONResponse(
         {
-            "type": f"{PROBLEM_TYPE_BASE}{code}.md",
+            "type": f"{_PROBLEM_TYPE_BASE}{code}.md",
             "title": registered.title,
             "status": registered.status,
             "detail": detail,
@@ -54,17 +54,36 @@ def problem_response(request: Request, code: ProblemCode, detail: str) -> JSONRe
             "instance": quote(request.url.path),
         },
         status_code=registered.status,
-        media_type=PROBLEM_MEDIA_TYPE,
+        media_type=_PROBLEM_MEDIA_TYPE,
     )
 
 
 async def _domain_error_to_problem(request: Request, error: DomainError) -> JSONResponse:
     if error.code not in _REGISTERED_PROBLEMS:
         _logger.error("domain error without problem mapping", exc_info=error, extra={"problem.code": error.code})
-        return problem_response(request, INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
-    return problem_response(request, error.code, error.detail)
+        return _problem_response(request, _INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
+    return _problem_response(request, error.code, error.detail)
 
 
-async def _unexpected_error_to_problem(request: Request, error: Exception) -> JSONResponse:
-    _logger.error("unhandled exception", exc_info=error)
-    return problem_response(request, INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
+class _UnhandledErrorMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        response_started = False
+
+        async def send_tracking_start(message: Message) -> None:
+            nonlocal response_started
+            response_started = response_started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self._app(scope, receive, send_tracking_start)
+        except Exception as error:
+            _logger.error("unhandled exception", exc_info=error)
+            if response_started:
+                return
+            await _problem_response(Request(scope), _INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)(scope, receive, send)

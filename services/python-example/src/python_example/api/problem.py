@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
+from starlette import status
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -36,17 +37,25 @@ _REGISTERED_PROBLEMS = {
     BLANK_NAME: _RegisteredProblem(422, "Blank Name"),
 }
 
+
+@dataclass(frozen=True)
+class _HttpExceptionProblem:
+    code: ProblemCode
+    detail: str
+
+
 _HTTP_EXCEPTION_PROBLEMS = {
-    404: (_NOT_FOUND, "No route matches the request path."),
-    405: (_METHOD_NOT_ALLOWED, "The route does not accept the request method."),
+    status.HTTP_404_NOT_FOUND: _HttpExceptionProblem(_NOT_FOUND, "No route matches the request path."),
+    status.HTTP_405_METHOD_NOT_ALLOWED: _HttpExceptionProblem(
+        _METHOD_NOT_ALLOWED, "The route does not accept the request method."
+    ),
 }
 
 
 def install_problem_handlers(app: FastAPI) -> None:
-    """Turn a DomainError raised by ``app`` into its registered Problem, an unknown route into ``common.not-found``,
-    a method the route does not accept into ``common.method-not-allowed`` with its ``Allow`` header, and any other
-    exception, a DomainError or HTTP status without a mapping included, into ``common.internal-error``, logged once
-    with its cause and never exposed.
+    """Turn a DomainError or an HTTPException raised by ``app`` into its registered Problem, keeping the headers
+    of the HTTPException, such as ``Allow``; any other exception, a DomainError or HTTP status without a mapping
+    included, becomes ``common.internal-error``, logged once with its cause and never exposed.
 
     Install it after every other middleware, so that it runs outside them.
     """
@@ -84,10 +93,14 @@ async def _domain_error_to_problem(request: Request, error: DomainError) -> JSON
 
 async def _http_exception_to_problem(request: Request, error: HTTPException) -> JSONResponse:
     if error.status_code not in _HTTP_EXCEPTION_PROBLEMS:
-        _logger.error("http exception without problem mapping", exc_info=error)
+        _logger.error(
+            "http exception without problem mapping",
+            exc_info=error,
+            extra={"http.response.status_code": error.status_code},
+        )
         return _problem_response(request, _INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
-    code, detail = _HTTP_EXCEPTION_PROBLEMS[error.status_code]
-    return _problem_response(request, code, detail, error.headers)
+    problem = _HTTP_EXCEPTION_PROBLEMS[error.status_code]
+    return _problem_response(request, problem.code, problem.detail, error.headers)
 
 
 class _UnhandledErrorMiddleware:

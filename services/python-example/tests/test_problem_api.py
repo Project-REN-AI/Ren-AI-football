@@ -6,9 +6,9 @@ from typing import Any
 import httpx2
 import pytest
 import yaml
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from starlette.exceptions import HTTPException
 
 from python_example.api.app import create_app
 from python_example.domain.error import DomainError, ProblemCode
@@ -149,3 +149,4 @@ def test_http_status_without_mapping_is_an_internal_error(
     assert "teapot-internal" not in response.text
     [error_line] = [line for line in log_lines(capsys) if line["level"] == "ERROR"]
     assert error_line["trace_id"] == TRACE_ID
+    assert error_line["http.response.status_code"] == 418

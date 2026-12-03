@@ -34,6 +34,7 @@
     <google-java-format.version>2.0.0</google-java-format.version>
     <jspecify.version>1.0.1</jspecify.version>
     <nullaway.version>0.14.4</nullaway.version>
+    <opentelemetry-instrumentation.version>2.34.0-alpha</opentelemetry-instrumentation.version>
     <spotless.version>3.12.0</spotless.version>
   </properties>
 
@@ -41,6 +42,23 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry.instrumentation</groupId>
+      <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+      <version>${opentelemetry-instrumentation.version}</version>
     </dependency>
     <dependency>
       <groupId>org.jspecify</groupId>

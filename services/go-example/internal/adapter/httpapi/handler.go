@@ -3,27 +3,32 @@
 package httpapi
 
 import (
-	"errors"
+	"log/slog"
 	"net/http"
 
-	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/domain"
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi/problem"
 )
 
-func NewHandler() http.Handler {
+// Greeter greets name or returns why it cannot, as domain.Greet does.
+type Greeter func(name string) (string, error)
+
+// NewHandler routes GET /greetings to greet and answers every error with a
+// Problem, logging the causes it hides to logger.
+func NewHandler(greet Greeter, logger *slog.Logger) http.Handler {
+	problems := problem.NewWriter(logger)
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /greetings", greet)
+	mux.HandleFunc("GET /greetings", func(w http.ResponseWriter, r *http.Request) {
+		greeting, err := greet(r.URL.Query().Get("name"))
+		if err != nil {
+			problems.WriteError(w, r, err)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(greeting))
+	})
 
 	return mux
-}
-
-func greet(w http.ResponseWriter, r *http.Request) {
-	greeting, err := domain.Greet(r.URL.Query().Get("name"))
-	if errors.Is(err, domain.ErrBlankName) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write([]byte(greeting))
 }

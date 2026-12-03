@@ -120,3 +120,18 @@ _Avoid_: Hash do erro, fingerprint
 Serviço com **Falha Confirmada** nova na suíte noturna que nenhum commit desde a noite anterior tornou **Serviço Afetado**: a C2 o pulou, e a falha aponta bug na detecção.
 _Código_: `SkippedService`
 _Avoid_: Serviço esquecido, falso negativo
+
+**Problema**:
+Resposta de erro de um serviço do Scout no formato Problem Details (RFC 9457), identificada por um **Código de Problema**.
+_Código_: `Problem`
+_Avoid_: Erro (genérico demais), exceção, falha (colide com **Falha Confirmada**)
+
+**Código de Problema**:
+Identidade estável de um tipo de **Problema**, a mesma em qualquer transporte. Uma vez publicado, não muda de significado nem desaparece; só é marcado como obsoleto.
+_Código_: `ProblemCode`; `code` só como nome de campo
+_Avoid_: Código de erro, error code, status
+
+**Erro de Domínio**:
+Violação de uma regra de negócio detectada pelo próprio domínio, sem nada de transporte. Só fora do domínio ela vira **Problema**.
+_Código_: `DomainError`
+_Avoid_: Exceção de negócio, erro HTTP

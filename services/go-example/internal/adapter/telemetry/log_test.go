@@ -5,6 +5,7 @@ package telemetry_test
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/trace"
@@ -38,5 +39,34 @@ func TestGroupedRecordKeepsTraceCorrelationAtTheTop(t *testing.T) {
 	group, _ := line["request"].(map[string]any)
 	if group["id"] != float64(7) {
 		t.Errorf("request.id = %v, want 7 inside the group: %s", group["id"], stdout.String())
+	}
+}
+
+func TestCallerAttributesNamedLikeTheLogModelKeepTheLineIntact(t *testing.T) {
+	t.Parallel()
+
+	var stdout bytes.Buffer
+
+	logger := telemetry.NewStdoutLogger(&stdout, "go-example").With("level", "pro")
+	logger.Info("kickoff", "time", "45:00", "msg", "caller", "timestamp", 1, "message", "x", "service", "y", "trace_id", "z", "span_id", "w")
+
+	output := stdout.String()
+	for _, key := range []string{"timestamp", "level", "message", "service", "trace_id", "span_id"} {
+		if count := strings.Count(output, `"`+key+`":`); count > 1 {
+			t.Errorf("key %q appears %d times in %s", key, count, output)
+		}
+	}
+
+	var line map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &line); err != nil {
+		t.Fatalf("stdout is not one JSON line: %q: %v", output, err)
+	}
+
+	if line["message"] != "kickoff" || line["level"] != "INFO" || line["service"] != "go-example" {
+		t.Errorf("message, level, service = %v, %v, %v, want kickoff, INFO, go-example: %s", line["message"], line["level"], line["service"], output)
+	}
+
+	if line["attr.time"] != "45:00" || line["attr.msg"] != "caller" || line["attr.level"] != "pro" {
+		t.Errorf("caller attributes not kept under attr.: %s", output)
 	}
 }

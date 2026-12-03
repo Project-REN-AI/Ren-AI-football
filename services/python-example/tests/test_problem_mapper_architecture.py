@@ -25,15 +25,62 @@ class ErrorResponseOutsideMapper:
 
 
 def find_error_responses_outside_mapper(package_root: Path) -> list[ErrorResponseOutsideMapper]:
-    violations = []
-    for path in sorted(package_root.rglob("*.py")):
-        relative_path = path.relative_to(package_root).as_posix()
-        if relative_path != MAPPER_MODULE:
-            violations += _error_responses(relative_path, ast.parse(path.read_text()))
-    return violations
+    modules = {
+        path.relative_to(package_root).with_suffix("").as_posix().replace("/", "."): ast.parse(path.read_text())
+        for path in sorted(package_root.rglob("*.py"))
+    }
+    response_classes = _response_classes(package_root.name, modules)
+    return [
+        violation
+        for name, module in modules.items()
+        if f"{name.replace('.', '/')}.py" != MAPPER_MODULE
+        for violation in _error_responses(f"{name.replace('.', '/')}.py", module, response_classes[name])
+    ]
 
 
-def _error_responses(file: str, module: ast.Module) -> list[ErrorResponseOutsideMapper]:
+def _response_classes(package: str, modules: dict[str, ast.Module]) -> dict[str, dict[str, str]]:
+    response_classes: dict[str, dict[str, str]] = {name: {} for name in modules}
+    changed = True
+    while changed:
+        changed = False
+        for name, module in modules.items():
+            local = response_classes[name]
+            framework_imports = _framework_imports(module)
+            for node in ast.walk(module):
+                found: dict[str, str] = {}
+                if isinstance(node, ast.ImportFrom) and _is_web_framework(node.module):
+                    found = {
+                        alias.asname or alias.name: alias.name
+                        for alias in node.names
+                        if alias.name.endswith(RESPONSE_CLASS_SUFFIX)
+                    }
+                elif isinstance(node, ast.ImportFrom) and (source := _package_module(package, name, node)) in modules:
+                    found = {
+                        alias.asname or alias.name: response_classes[source][alias.name]
+                        for alias in node.names
+                        if alias.name in response_classes[source]
+                    }
+                elif isinstance(node, ast.ClassDef) and any(
+                    _response_class(base, framework_imports, local) for base in node.bases
+                ):
+                    found = {node.name: node.name}
+                if not found.items() <= local.items():
+                    local |= found
+                    changed = True
+    return response_classes
+
+
+def _package_module(package: str, importer: str, node: ast.ImportFrom) -> str | None:
+    if node.level == 0:
+        prefix = f"{package}."
+        return node.module.removeprefix(prefix) if node.module and node.module.startswith(prefix) else None
+    importer_package = importer.split(".")[: -node.level]
+    return ".".join([*importer_package, *([node.module] if node.module else [])])
+
+
+def _error_responses(
+    file: str, module: ast.Module, response_classes: dict[str, str]
+) -> list[ErrorResponseOutsideMapper]:
     framework_imports = _framework_imports(module)
     found = []
     for node in ast.walk(module):
@@ -43,7 +90,9 @@ def _error_responses(file: str, module: ast.Module) -> list[ErrorResponseOutside
             ]
         elif isinstance(node, ast.Attribute) and node.attr == HTTP_EXCEPTION and _root_name(node) in framework_imports:
             found.append(ErrorResponseOutsideMapper(file, node.lineno, HTTP_EXCEPTION))
-        elif isinstance(node, ast.Call) and (response_class := _response_class(node.func, framework_imports)):
+        elif isinstance(node, ast.Call) and (
+            response_class := _response_class(node.func, framework_imports, response_classes)
+        ):
             if not _has_success_status(node):
                 found.append(ErrorResponseOutsideMapper(file, node.lineno, response_class))
         elif isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
@@ -79,14 +128,18 @@ def _root_name(expression: ast.expr) -> str | None:
     return expression.id if isinstance(expression, ast.Name) else None
 
 
-def _response_class(function: ast.expr, framework_imports: dict[str, str]) -> str | None:
-    if isinstance(function, ast.Name):
-        response_class = framework_imports.get(function.id)
-    elif isinstance(function, ast.Attribute) and _root_name(function) in framework_imports:
-        response_class = function.attr
-    else:
-        return None
-    return response_class if response_class and response_class.endswith(RESPONSE_CLASS_SUFFIX) else None
+def _response_class(
+    expression: ast.expr, framework_imports: dict[str, str], response_classes: dict[str, str]
+) -> str | None:
+    if isinstance(expression, ast.Name):
+        return response_classes.get(expression.id)
+    if (
+        isinstance(expression, ast.Attribute)
+        and _root_name(expression) in framework_imports
+        and expression.attr.endswith(RESPONSE_CLASS_SUFFIX)
+    ):
+        return expression.attr
+    return None
 
 
 def _has_success_status(call: ast.Call) -> bool:
@@ -293,3 +346,54 @@ def test_accepts_success_responses_and_names_that_are_not_from_the_framework(tmp
     )
 
     assert find_error_responses_outside_mapper(package) == []
+
+
+def test_rejects_a_response_subclass_with_an_error_status(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path,
+        {
+            "api/app.py": (
+                "from fastapi.responses import JSONResponse\n"
+                "\n"
+                "class ProblemResponse(JSONResponse):\n"
+                "    media_type = 'application/problem+json'\n"
+                "\n"
+                "ProblemResponse({}, status_code=404)\n"
+                "ProblemResponse({})\n"
+            ),
+        },
+    )
+
+    assert find_error_responses_outside_mapper(package) == [
+        ErrorResponseOutsideMapper("api/app.py", 6, "ProblemResponse"),
+    ]
+
+
+def test_rejects_response_classes_reached_through_another_module_of_the_package(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path / "python_example",
+        {
+            "api/responses.py": (
+                "from fastapi import responses\n"
+                "from fastapi.responses import JSONResponse as Json\n"
+                "\n"
+                "class BaseResponse(responses.JSONResponse):\n"
+                "    pass\n"
+                "\n"
+                "class ProblemResponse(BaseResponse):\n"
+                "    pass\n"
+            ),
+            "api/app.py": (
+                "from python_example.api.responses import ProblemResponse\n"
+                "from .responses import Json\n"
+                "\n"
+                "ProblemResponse({}, status_code=404)\n"
+                "Json({}, 500)\n"
+            ),
+        },
+    )
+
+    assert find_error_responses_outside_mapper(package) == [
+        ErrorResponseOutsideMapper("api/app.py", 4, "ProblemResponse"),
+        ErrorResponseOutsideMapper("api/app.py", 5, "JSONResponse"),
+    ]

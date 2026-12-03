@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.dependency-unavailable.md",
+  "title": "Dependency Unavailable",
+  "status": 503,
+  "detail": "A dependency of the service is unavailable.",
+  "code": "common.dependency-unavailable",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings"
+}

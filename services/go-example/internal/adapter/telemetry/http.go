@@ -9,17 +9,54 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
+const httpServerRequestDuration = "http.server.request.duration"
+
+var httpServerMetricKeys = []attribute.Key{
+	semconv.HTTPRequestMethodKey,
+	semconv.HTTPRouteKey,
+	semconv.HTTPResponseStatusCodeKey,
+	semconv.ErrorTypeKey,
+	semconv.URLSchemeKey,
+	semconv.NetworkProtocolNameKey,
+	semconv.NetworkProtocolVersionKey,
+}
+
+func httpServerMetricsView() sdkmetric.View {
+	return func(instrument sdkmetric.Instrument) (sdkmetric.Stream, bool) {
+		if instrument.Scope.Name != otelhttp.ScopeName {
+			return sdkmetric.Stream{}, false
+		}
+
+		if instrument.Name != httpServerRequestDuration {
+			return sdkmetric.Stream{Aggregation: sdkmetric.AggregationDrop{}}, true
+		}
+
+		return sdkmetric.Stream{
+			Name:            instrument.Name,
+			Description:     instrument.Description,
+			Unit:            instrument.Unit,
+			AttributeFilter: attribute.NewAllowKeysFilter(httpServerMetricKeys...),
+		}, true
+	}
+}
+
 // Instrument wraps handler with one server span per request, continuing a
-// W3C traceparent when one arrives, and one access log line per request.
-// Requests whose path is exactly one of unobservedPaths get neither.
+// W3C traceparent when one arrives, one http.server.request.duration
+// measurement by method, route template and status, never by raw path, and
+// one access log line per request. Requests whose path is exactly one of
+// unobservedPaths get none of these.
 // The access log never carries the request body or any header.
 func (t *Telemetry) Instrument(handler http.Handler, unobservedPaths ...string) http.Handler {
 	instrumented := otelhttp.NewHandler(
 		accessLog(t.logger, handler),
 		"",
 		otelhttp.WithTracerProvider(t.tracerProvider),
+		otelhttp.WithMeterProvider(t.meterProvider),
 		otelhttp.WithPropagators(t.propagator),
 		otelhttp.WithSpanNameFormatter(spanName),
 	)

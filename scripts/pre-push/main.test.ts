@@ -72,6 +72,8 @@ beforeEach(() => {
   }
   write("package.json", "{}\n");
   write("compose.yaml", "services: {}\n");
+  write("contracts/problem/codes.yaml", "codes:\n  - code: common.not-found\n    status: 404\n    title: Not Found\n");
+  write("docs/problems/common.not-found.md", "# `common.not-found`\n");
   write(".github/workflows/ci.yml", WORKFLOW);
   write("scripts/package.json", stubScripts("scripts"));
   write("web/service.json", JSON.stringify({ language: "typescript", dependsOn: [] }));
@@ -103,6 +105,7 @@ describe("pre-push CLI", () => {
     expect(output).toContain("ran scripts test");
     expect(output).toContain("workflow policy: ok");
     expect(output).toContain("compose budget: ok");
+    expect(output).toContain("problem registry: ok (1 codes)");
     for (const check of ["format:check", "typecheck", "lint", "test"]) expect(output).toContain(`ran web ${check}`);
     expect(output).toContain("affected services: web");
     expect(output).not.toContain("scouting");

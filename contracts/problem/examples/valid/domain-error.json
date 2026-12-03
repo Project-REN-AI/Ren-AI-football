@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/example.blank-name.md",
+  "title": "Blank Name",
+  "status": 422,
+  "detail": "The name must contain at least one non-blank character.",
+  "code": "example.blank-name",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings"
+}

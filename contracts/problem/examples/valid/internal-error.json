@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.internal-error.md",
+  "title": "Internal Error",
+  "status": 500,
+  "detail": "The server could not complete the request.",
+  "code": "common.internal-error",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings"
+}

@@ -1,0 +1,9 @@
+{
+  "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/common.method-not-allowed.md",
+  "title": "Method Not Allowed",
+  "status": 405,
+  "detail": "DELETE is not allowed on /greetings.",
+  "code": "common.method-not-allowed",
+  "traceId": "0af7651916cd43dd8448eb211c80319c",
+  "instance": "/greetings"
+}

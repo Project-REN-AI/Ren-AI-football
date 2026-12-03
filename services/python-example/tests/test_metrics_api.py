@@ -7,6 +7,7 @@ from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricR
 from opentelemetry.util.types import Attributes
 
 from python_example.api.app import create_app
+from python_example.telemetry import configure_telemetry
 
 REQUEST_DURATION = "http.server.request.duration"
 
@@ -18,7 +19,7 @@ def reader() -> InMemoryMetricReader:
 
 @pytest.fixture
 def metered_client(reader: InMemoryMetricReader) -> Iterator[TestClient]:
-    with TestClient(create_app(metric_readers=[reader])) as client:
+    with TestClient(create_app(configure_telemetry(metric_readers=[reader]))) as client:
         yield client
 
 
@@ -70,6 +71,19 @@ def test_request_duration_never_carries_the_raw_path(metered_client: TestClient,
     assert count == 2
     assert attributes is not None
     assert not [value for value in attributes.values() if "Scout" in str(value) or "Ren" in str(value)]
+
+
+@pytest.mark.parametrize("path", ["/livez", "/readyz"])
+def test_health_checks_record_no_request_duration(
+    metered_client: TestClient, reader: InMemoryMetricReader, path: str
+) -> None:
+    metered_client.get(path)
+    metered_client.get("/greetings/Scout")
+
+    [(count, attributes)] = request_duration_points(reader)
+    assert count == 1
+    assert attributes is not None
+    assert attributes["http.route"] == "/greetings/{name}"
 
 
 def test_request_duration_is_the_only_http_metric(metered_client: TestClient, reader: InMemoryMetricReader) -> None:

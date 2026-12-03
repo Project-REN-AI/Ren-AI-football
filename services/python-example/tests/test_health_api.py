@@ -72,3 +72,18 @@ def test_paths_that_only_end_like_a_health_check_still_export_spans(
     traced_client.get(path)
 
     assert exported_spans.get_finished_spans() != ()
+
+
+@pytest.mark.parametrize("variable", ["OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", "OTEL_PYTHON_EXCLUDED_URLS"])
+def test_otel_excluded_urls_still_apply_alongside_the_health_checks(
+    monkeypatch: pytest.MonkeyPatch, exported_spans: InMemorySpanExporter, variable: str
+) -> None:
+    monkeypatch.setenv(variable, "greetings")
+    telemetry = configure_telemetry()
+    telemetry.tracer_provider.add_span_processor(SimpleSpanProcessor(exported_spans))
+    client = TestClient(create_app(telemetry))
+
+    client.get("/greetings/Scout")
+    client.get("/livez")
+
+    assert exported_spans.get_finished_spans() == ()

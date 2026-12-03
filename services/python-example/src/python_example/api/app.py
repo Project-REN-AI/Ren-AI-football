@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import os
 import re
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
@@ -41,13 +42,19 @@ def create_app(telemetry: Telemetry | None = None) -> FastAPI:
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=telemetry.tracer_provider,
-        excluded_urls=_url_patterns_matching_exactly(HEALTH_PATHS),
+        excluded_urls=_excluded_urls(HEALTH_PATHS),
     )
     return app
 
 
-def _url_patterns_matching_exactly(paths: Iterable[str]) -> str:
-    return ",".join(f"^[^:/]+://[^/]+{re.escape(path)}$" for path in sorted(paths))
+def _excluded_urls(health_paths: Iterable[str]) -> str:
+    # An explicit excluded_urls replaces the OTEL_* list instead of extending it:
+    # https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-fastapi/src/opentelemetry/instrumentation/fastapi/__init__.py
+    from_environment = os.environ.get(
+        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", os.environ.get("OTEL_PYTHON_EXCLUDED_URLS", "")
+    ).split(",")
+    exact_health_paths = [f"^[^:/]+://[^/]+{re.escape(path)}$" for path in sorted(health_paths)]
+    return ",".join(url for url in (*from_environment, *exact_health_paths) if url.strip())
 
 
 def read_liveness() -> Response:

@@ -22,7 +22,7 @@ Requisitos, glossário, decisões (ADRs) e specs ficam num repositório privado 
 
 ## Ambiente local
 
-O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa máquina de 16 GB (restrição C02 dos requisitos). No M0 ele não tem serviços: só a convenção abaixo, que o CI verifica.
+O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele só tem o `otel-lgtm`, o backend local de traces, métricas e logs; como abrir o Grafana está em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
 
 ### Um profile por fluxo de trabalho
 

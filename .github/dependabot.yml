@@ -67,6 +67,19 @@ updates:
       docker:
         patterns: ["*"]
 
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-compose:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
+from pydantic_core import ErrorDetails
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from python_example.domain.error import DomainError, ProblemCode
@@ -15,6 +19,8 @@ _PROBLEM_TYPE_BASE = "https://github.com/Project-REN-AI/Ren-AI-football/blob/dev
 _PROBLEM_MEDIA_TYPE = "application/problem+json"
 _INTERNAL_ERROR = ProblemCode("common.internal-error")
 _INTERNAL_ERROR_DETAIL = "The server failed to complete the request."
+_INVALID_REQUEST = ProblemCode("common.invalid-request")
+_INVALID_REQUEST_DETAIL = "The request has invalid fields."
 
 _logger = logging.getLogger(__name__)
 
@@ -27,21 +33,26 @@ class _RegisteredProblem:
 
 _REGISTERED_PROBLEMS = {
     _INTERNAL_ERROR: _RegisteredProblem(500, "Internal Error"),
+    _INVALID_REQUEST: _RegisteredProblem(400, "Invalid Request"),
     BLANK_NAME: _RegisteredProblem(422, "Blank Name"),
 }
 
 
 def install_problem_handlers(app: FastAPI) -> None:
-    """Turn a DomainError raised by ``app`` into its registered Problem, and any other exception, a DomainError
+    """Turn a DomainError raised by ``app`` into its registered Problem, a request that fails validation into
+    ``common.invalid-request`` with one ``errors`` item per invalid field, and any other exception, a DomainError
     without a mapping included, into ``common.internal-error``, logged once with its cause and never exposed.
 
     Install it after every other middleware, so that it runs outside them.
     """
     app.exception_handler(DomainError)(_domain_error_to_problem)
+    app.exception_handler(RequestValidationError)(_validation_error_to_problem)
     app.add_middleware(_UnhandledErrorMiddleware)
 
 
-def _problem_response(request: Request, code: ProblemCode, detail: str) -> JSONResponse:
+def _problem_response(
+    request: Request, code: ProblemCode, detail: str, errors: list[dict[str, str]] | None = None
+) -> JSONResponse:
     registered = _REGISTERED_PROBLEMS[code]
     return JSONResponse(
         {
@@ -52,6 +63,7 @@ def _problem_response(request: Request, code: ProblemCode, detail: str) -> JSONR
             "code": code,
             "traceId": trace.format_trace_id(trace.get_current_span().get_span_context().trace_id),
             "instance": quote(request.url.path),
+            **({"errors": errors} if errors else {}),
         },
         status_code=registered.status,
         media_type=_PROBLEM_MEDIA_TYPE,
@@ -63,6 +75,74 @@ async def _domain_error_to_problem(request: Request, error: DomainError) -> JSON
         _logger.error("domain error without problem mapping", exc_info=error, extra={"problem.code": error.code})
         return _problem_response(request, _INTERNAL_ERROR, _INTERNAL_ERROR_DETAIL)
     return _problem_response(request, error.code, error.detail)
+
+
+async def _validation_error_to_problem(request: Request, error: RequestValidationError) -> JSONResponse:
+    field_errors: dict[_InvalidField, str] = {}
+    for item in error.errors():
+        field_errors.setdefault(_invalid_field(item, error.body), item["msg"])
+    return _problem_response(
+        request,
+        _INVALID_REQUEST,
+        _INVALID_REQUEST_DETAIL,
+        [{field.kind: field.locator, "detail": detail} for field, detail in field_errors.items()],
+    )
+
+
+@dataclass(frozen=True)
+class _InvalidField:
+    kind: Literal["pointer", "parameter"]
+    locator: str
+
+
+def _invalid_field(item: ErrorDetails, body: object) -> _InvalidField:
+    source, *location = item["loc"]
+    if source != "body":
+        return _InvalidField("parameter", str(location[0]))
+    if item["type"] == "json_invalid":
+        return _InvalidField("pointer", "")
+    return _InvalidField("pointer", _body_pointer(location, body, missing=item["type"] == "missing"))
+
+
+def _body_pointer(location: Sequence[str | int], body: object, *, missing: bool) -> str:
+    pointer = ""
+    value = body
+    for index, token in enumerate(location):
+        member = _member(value, token)
+        missing_member = missing and index == len(location) - 1 and isinstance(value, dict)
+        if member is _ABSENT and not missing_member:
+            continue
+        value = member
+        pointer += "/" + str(token).replace("~", "~0").replace("/", "~1")
+    return pointer
+
+
+_ABSENT = object()
+
+
+def _member(value: object, token: str | int) -> object:
+    if isinstance(value, dict):
+        return value.get(token, _ABSENT)
+    if isinstance(value, list) and isinstance(token, int) and 0 <= token < len(value):
+        return value[token]
+    return _ABSENT
+
+
+def document_problems(app: FastAPI) -> None:
+    """Replace the ``422`` that FastAPI documents for request validation with the ``common.invalid-request`` ``400``.
+
+    Call it after every route is registered: it generates and caches the OpenAPI document of ``app``.
+    """
+    document = app.openapi()
+    for path_item in document.get("paths", {}).values():
+        for operation in path_item.values():
+            responses = operation.get("responses", {})
+            if responses.pop("422", None) is not None:
+                registered = _REGISTERED_PROBLEMS[_INVALID_REQUEST]
+                responses["400"] = {"description": registered.title, "content": {_PROBLEM_MEDIA_TYPE: {}}}
+    schemas = document.get("components", {}).get("schemas", {})
+    schemas.pop("HTTPValidationError", None)
+    schemas.pop("ValidationError", None)
 
 
 class _UnhandledErrorMiddleware:

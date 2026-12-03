@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020";
 
 const CONTRACT_DIR = fileURLToPath(new URL("../../../contracts/problem/", import.meta.url));
 
@@ -15,10 +16,34 @@ export function problemExamples(kind: "valid" | "invalid"): [string, unknown][] 
     .map((name) => [name, JSON.parse(readFileSync(join(directory, name), "utf8"))]);
 }
 
+export interface RegisteredProblem {
+  readonly code: string;
+  readonly status: number;
+  readonly title: string;
+}
+
+/** Every entry of contracts/problem/codes.yaml, in file order. */
+export function registeredProblems(): RegisteredProblem[] {
+  const registry = readFileSync(join(CONTRACT_DIR, "codes.yaml"), "utf8");
+  return [...registry.matchAll(/^\s*-\s*code:\s*(\S+)\s*\n\s*status:\s*(\d+)\s*\n\s*title:\s*(.+?)\s*$/gm)].map(
+    ([, code = "", status = "", title = ""]) => ({ code, status: Number(status), title }),
+  );
+}
+
 /** Every ProblemCode listed in contracts/problem/codes.yaml. */
 export function registeredProblemCodes(): string[] {
   const registry = readFileSync(join(CONTRACT_DIR, "codes.yaml"), "utf8");
   return [...registry.matchAll(/^\s*-\s*code:\s*(\S+)\s*$/gm)].map(([, code = ""]) => code);
+}
+
+const validateProblem = new Ajv2020({ allErrors: true }).compile(
+  JSON.parse(readFileSync(join(CONTRACT_DIR, "schema.json"), "utf8")) as object,
+);
+
+/** The violations of contracts/problem/schema.json in `body`, empty when it is a valid Problem. */
+export function problemSchemaViolations(body: unknown): string[] {
+  validateProblem(body);
+  return (validateProblem.errors ?? []).map(({ instancePath, message = "" }) => `${instancePath} ${message}`);
 }
 
 /** A well-formed 404 Problem body with `code`, its documentation URL as `type` and the given overrides. */

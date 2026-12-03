@@ -37,6 +37,9 @@ _DROPPED_HTTP_METRICS = (
     "http.server.active_requests",
     "http.server.request.body.size",
     "http.server.response.body.size",
+    "http.server.duration",
+    "http.server.request.size",
+    "http.server.response.size",
 )
 _SEMCONV_OPT_IN = "OTEL_SEMCONV_STABILITY_OPT_IN"
 _STABLE_HTTP_SEMCONV = frozenset({"http", "http/dup"})

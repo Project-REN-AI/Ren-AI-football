@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# See docs/adr/0007-dependabot-no-lugar-do-renovate.md
+# See ADR-0007
 version: 2
 updates:
   - package-ecosystem: bun

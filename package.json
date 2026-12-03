@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "knip": "6.48.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }

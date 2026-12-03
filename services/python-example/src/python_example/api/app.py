@@ -9,7 +9,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel
 
 from python_example.api.access_log import AccessLogMiddleware
-from python_example.api.problem import install_problem_handlers
+from python_example.api.problem import document_problems, install_problem_handlers
 from python_example.domain.greeting import greet
 from python_example.telemetry import Telemetry, configure_telemetry
 
@@ -41,6 +41,7 @@ def create_app(telemetry: Telemetry | None = None) -> FastAPI:
     app.get(LIVENESS_PATH)(read_liveness)
     app.get(READINESS_PATH)(read_readiness)
     app.get("/greetings")(read_greeting)
+    document_problems(app)
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=telemetry.tracer_provider,

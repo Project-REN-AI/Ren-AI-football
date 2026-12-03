@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import httpx2
 import pytest
 import yaml
+from fastapi import Depends, Header, Query
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
 from python_example.api.app import create_app
@@ -41,6 +43,96 @@ def fail_unexpectedly() -> None:
 
 def fail_with_unmapped_domain_error() -> None:
     raise UnmappedDomainError
+
+
+class Tag(BaseModel):
+    label: str
+
+
+class Profile(BaseModel):
+    nickname: str
+    tags: list[Tag]
+    ratio: Annotated[float, Field(alias="goals/shots~ratio")]
+
+
+class Penalty(BaseModel):
+    kind: Literal["penalty"]
+    minute: int
+
+
+class FreeKick(BaseModel):
+    kind: Literal["free-kick"]
+    distance: int
+
+
+class SetPiece(BaseModel):
+    piece: Annotated[Penalty | FreeKick, Field(discriminator="kind")]
+    shirt: int | bool
+    scores: dict[int, str]
+
+
+class GoalScorer(BaseModel):
+    scorer: str
+
+
+class Goal(BaseModel):
+    type: Literal["goal"]
+    goal: GoalScorer
+    minute: int
+
+
+class Card(BaseModel):
+    type: Literal["card"]
+    minute: int
+
+
+class MatchEvent(BaseModel):
+    event: Annotated[Goal | Card, Field(discriminator="type")]
+
+
+def create_match_event(match_event: MatchEvent) -> MatchEvent:
+    return match_event
+
+
+def create_profile(profile: Profile) -> Profile:
+    return profile
+
+
+def read_round(number: int) -> int:
+    return number
+
+
+def read_page(x_page_size: Annotated[int, Header()]) -> int:
+    return x_page_size
+
+
+def create_set_piece(set_piece: SetPiece) -> SetPiece:
+    return set_piece
+
+
+def read_matches(ids: Annotated[list[int], Query()]) -> list[int]:
+    return ids
+
+
+def page_limit(limit: int) -> int:
+    return limit
+
+
+def read_limited(limit: int, checked_limit: Annotated[int, Depends(page_limit)]) -> int:
+    return limit + checked_limit
+
+
+@pytest.fixture
+def validating_client() -> TestClient:
+    app = create_app()
+    app.post("/validations/profiles")(create_profile)
+    app.get("/validations/rounds/{number}")(read_round)
+    app.get("/validations/pages")(read_page)
+    app.get("/validations/limited")(read_limited)
+    app.post("/validations/set-pieces")(create_set_piece)
+    app.get("/validations/matches")(read_matches)
+    app.post("/validations/match-events")(create_match_event)
+    return TestClient(app)
 
 
 def fail_with_unmapped_http_status() -> None:
@@ -116,6 +208,128 @@ def test_domain_error_without_mapping_is_an_internal_error_logged_with_its_code(
     [error_line] = [line for line in log_lines(capsys) if line["level"] == "ERROR"]
     assert error_line["trace_id"] == TRACE_ID
     assert error_line["problem.code"] == "example.never-mapped"
+
+
+def test_missing_name_is_an_invalid_request_naming_the_parameter(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = client.get("/greetings?other=1", headers={"traceparent": TRACEPARENT})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/greetings")
+    assert problem["errors"] == [{"parameter": "name", "detail": "Field required"}]
+    lines = log_lines(capsys)
+    assert [line for line in lines if line["level"] == "ERROR"] == []
+    [access_line] = [line for line in lines if line["message"] == "request completed"]
+    assert access_line["trace_id"] == TRACE_ID
+    assert access_line["http.response.status_code"] == 400
+
+
+def test_invalid_body_fields_are_pointed_at_one_item_per_field(validating_client: TestClient) -> None:
+    response = validating_client.post(
+        "/validations/profiles?draft=1",
+        json={"tags": [{"label": "ok"}, {"label": 7}], "goals/shots~ratio": "high"},
+        headers={"traceparent": TRACEPARENT},
+    )
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/profiles")
+    assert problem["errors"] == [
+        {"pointer": "/nickname", "detail": "Field required"},
+        {"pointer": "/tags/1/label", "detail": "Input should be a valid string"},
+        {
+            "pointer": "/goals~1shots~0ratio",
+            "detail": "Input should be a valid number, unable to parse string as a number",
+        },
+    ]
+
+
+def test_malformed_body_points_at_the_whole_document(validating_client: TestClient) -> None:
+    response = validating_client.post(
+        "/validations/profiles",
+        content=b'{"nickname": ',
+        headers={"traceparent": TRACEPARENT, "content-type": "application/json"},
+    )
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/profiles")
+    [error] = problem["errors"]
+    assert error["pointer"] == ""
+
+
+def test_missing_body_points_at_the_whole_document(validating_client: TestClient) -> None:
+    response = validating_client.post("/validations/profiles", headers={"traceparent": TRACEPARENT})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/profiles")
+    assert problem["errors"] == [{"pointer": "", "detail": "Field required"}]
+
+
+def test_invalid_path_parameter_is_named(validating_client: TestClient) -> None:
+    response = validating_client.get("/validations/rounds/first", headers={"traceparent": TRACEPARENT})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/rounds/first")
+    assert problem["errors"] == [
+        {"parameter": "number", "detail": "Input should be a valid integer, unable to parse string as an integer"}
+    ]
+
+
+def test_invalid_header_is_named_as_sent(validating_client: TestClient) -> None:
+    response = validating_client.get("/validations/pages", headers={"traceparent": TRACEPARENT, "x-page-size": "many"})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/pages")
+    assert problem["errors"] == [
+        {"parameter": "x-page-size", "detail": "Input should be a valid integer, unable to parse string as an integer"}
+    ]
+
+
+def test_parameter_required_twice_is_one_item(validating_client: TestClient) -> None:
+    response = validating_client.get("/validations/limited", headers={"traceparent": TRACEPARENT})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/limited")
+    assert problem["errors"] == [{"parameter": "limit", "detail": "Field required"}]
+
+
+def test_union_and_mapping_errors_point_at_members_of_the_body(validating_client: TestClient) -> None:
+    response = validating_client.post(
+        "/validations/set-pieces",
+        json={"piece": {"kind": "free-kick"}, "shirt": "ten", "scores": {"first": "win"}},
+        headers={"traceparent": TRACEPARENT},
+    )
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/set-pieces")
+    assert [error["pointer"] for error in problem["errors"]] == ["/piece/distance", "/shirt", "/scores/first"]
+
+
+def test_invalid_items_of_a_list_parameter_are_one_item_naming_it(validating_client: TestClient) -> None:
+    response = validating_client.get("/validations/matches?ids=1&ids=a&ids=b", headers={"traceparent": TRACEPARENT})
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/matches")
+    assert problem["errors"] == [
+        {"parameter": "ids", "detail": "Input should be a valid integer, unable to parse string as an integer"}
+    ]
+
+
+def test_openapi_documents_invalid_request_instead_of_422(client: TestClient) -> None:
+    greetings = client.get("/openapi.json").json()["paths"]["/greetings"]["get"]
+
+    assert "422" not in greetings["responses"]
+    assert greetings["responses"]["400"]["content"] == {"application/problem+json": {}}
+
+
+@pytest.mark.parametrize(
+    ("event", "pointers"),
+    [
+        ({"type": "goal", "goal": {"scorer": "Scout"}, "minute": "late"}, ["/event/minute"]),
+        ({"type": "goal", "goal": "Scout", "minute": "late"}, ["/event/goal", "/event/minute"]),
+        ({"type": "goal", "goal": {"scorer": "Scout"}}, ["/event/minute"]),
+    ],
+)
+def test_union_tag_named_like_a_member_is_not_part_of_the_pointer(
+    validating_client: TestClient, event: dict[str, Any], pointers: list[str]
+) -> None:
+    response = validating_client.post(
+        "/validations/match-events", json={"event": event}, headers={"traceparent": TRACEPARENT}
+    )
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/match-events")
+    assert [error["pointer"] for error in problem["errors"]] == pointers
 
 
 def test_unknown_route_is_the_not_found_problem(client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:

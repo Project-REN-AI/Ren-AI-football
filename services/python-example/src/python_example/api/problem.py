@@ -101,25 +101,38 @@ def _invalid_field(item: ErrorDetails, body: object) -> _InvalidField:
         return _InvalidField("parameter", str(location[0]))
     if item["type"] == "json_invalid":
         return _InvalidField("pointer", "")
-    return _InvalidField("pointer", _body_pointer(location, body, missing=item["type"] == "missing"))
+    return _InvalidField("pointer", _body_pointer(location, body, item))
 
 
-def _body_pointer(location: Sequence[str | int], body: object, *, missing: bool) -> str:
-    tokens, _ = max(_body_walks(location, body, missing=missing), key=lambda walk: (walk[1], len(walk[0])))
-    return "".join("/" + str(token).replace("~", "~0").replace("/", "~1") for token in tokens)
+@dataclass(frozen=True)
+class _BodyWalk:
+    tokens: tuple[str | int, ...]
+    reaches_last_token: bool = False
+    lands_on_input: bool = False
+
+
+def _body_pointer(location: Sequence[str | int], body: object, item: ErrorDetails) -> str:
+    walk = max(
+        _body_walks(location, body, item, _BodyWalk(())),
+        key=lambda walk: (walk.lands_on_input, walk.reaches_last_token, len(walk.tokens)),
+    )
+    return "".join("/" + str(token).replace("~", "~0").replace("/", "~1") for token in walk.tokens)
 
 
 def _body_walks(
-    location: Sequence[str | int], value: object, *, missing: bool, consumed: tuple[str | int, ...] = ()
-) -> Iterator[tuple[tuple[str | int, ...], bool]]:
-    yield consumed, False
+    location: Sequence[str | int], value: object, item: ErrorDetails, consumed: _BodyWalk
+) -> Iterator[_BodyWalk]:
+    yield consumed
     for index, token in enumerate(location):
         member = _member(value, token)
-        is_last = index == len(location) - 1
-        if member is not _ABSENT and not is_last:
-            yield from _body_walks(location[index + 1 :], member, missing=missing, consumed=(*consumed, token))
-        elif member is not _ABSENT or (is_last and missing and isinstance(value, dict)):
-            yield (*consumed, token), is_last
+        tokens = (*consumed.tokens, token)
+        if index < len(location) - 1:
+            if member is not _ABSENT:
+                yield from _body_walks(location[index + 1 :], member, item, _BodyWalk(tokens))
+        elif member is not _ABSENT:
+            yield _BodyWalk(tokens, reaches_last_token=True, lands_on_input=member is item["input"])
+        elif item["type"] == "missing" and isinstance(value, dict):
+            yield _BodyWalk(tokens, reaches_last_token=True, lands_on_input=value is item["input"])
 
 
 _ABSENT = object()

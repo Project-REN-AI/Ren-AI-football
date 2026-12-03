@@ -8,16 +8,40 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
+var httpServerMetricKeys = []attribute.Key{
+	semconv.HTTPRequestMethodKey,
+	semconv.HTTPRouteKey,
+	semconv.HTTPResponseStatusCodeKey,
+	semconv.ErrorTypeKey,
+	semconv.URLSchemeKey,
+	semconv.NetworkProtocolNameKey,
+	semconv.NetworkProtocolVersionKey,
+}
+
+func httpServerMetricsView() sdkmetric.View {
+	return sdkmetric.NewView(
+		sdkmetric.Instrument{Scope: instrumentation.Scope{Name: otelhttp.ScopeName}},
+		sdkmetric.Stream{AttributeFilter: attribute.NewAllowKeysFilter(httpServerMetricKeys...)},
+	)
+}
+
 // Instrument wraps handler with one server span per request, continuing a
-// W3C traceparent when one arrives, and one access log line per request.
+// W3C traceparent when one arrives, one http.server.request.duration
+// measurement by method, route template and status, never by raw path, and
+// one access log line per request.
 // The access log never carries the request body or any header.
 func (t *Telemetry) Instrument(handler http.Handler) http.Handler {
 	return otelhttp.NewHandler(
 		accessLog(t.logger, handler),
 		"",
 		otelhttp.WithTracerProvider(t.tracerProvider),
+		otelhttp.WithMeterProvider(t.meterProvider),
 		otelhttp.WithPropagators(t.propagator),
 		otelhttp.WithSpanNameFormatter(spanName),
 	)

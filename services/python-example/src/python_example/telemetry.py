@@ -17,6 +17,7 @@ from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.view import DropAggregation, View
 from opentelemetry.sdk.resources import SERVICE_NAME, OTELResourceDetector, Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -25,16 +26,20 @@ DEFAULT_SERVICE_NAME = "python-example"
 
 _PYTHON_RUNTIME_METRICS: dict[str, list[str] | None] = {
     "process.cpu.time": ["user", "system"],
-    "process.cpu.utilization": ["user", "system"],
     "process.memory.usage": None,
     "process.memory.virtual": None,
-    "process.thread.count": None,
-    "process.open_file_descriptor.count": None,
-    "process.context_switches": ["involuntary", "voluntary"],
     "cpython.gc.collections": None,
     "cpython.gc.collected_objects": None,
     "cpython.gc.uncollectable_objects": None,
 }
+
+_DROPPED_HTTP_METRICS = (
+    "http.server.active_requests",
+    "http.server.request.body.size",
+    "http.server.response.body.size",
+)
+_SEMCONV_OPT_IN = "OTEL_SEMCONV_STABILITY_OPT_IN"
+_STABLE_HTTP_SEMCONV = frozenset({"http", "http/dup"})
 
 _SEVERITY_TEXTS = (
     (logging.CRITICAL, "FATAL"),
@@ -74,12 +79,12 @@ def configure_telemetry(metric_readers: Sequence[MetricReader] = ()) -> Telemetr
 
     ``service.name`` defaults to ``python-example``, the service directory name, and ``OTEL_SERVICE_NAME``
     overrides it; the sampler follows ``OTEL_TRACES_SAMPLER`` (``parentbased_always_on`` when unset). The OTLP
-    exporters are attached only when ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set; ``metric_readers`` are added to the
-    meter provider in any case. HTTP instrumentation follows the stable semantic conventions
-    (``OTEL_SEMCONV_STABILITY_OPT_IN=http`` unless already set). Calling it again replaces the log handlers and
-    the runtime metrics it installed before.
+    exporters are attached only when ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set; ``metric_readers`` always receive the
+    metrics. The only HTTP metric is ``http.server.request.duration``, in the stable semantic conventions: ``http``
+    is added to ``OTEL_SEMCONV_STABILITY_OPT_IN`` when missing. Calling it again replaces the log handlers and the
+    runtime metrics it installed before.
     """
-    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
+    _opt_in_stable_http_semconv()
     resource = Resource.create({SERVICE_NAME: DEFAULT_SERVICE_NAME}).merge(OTELResourceDetector().detect())
     tracer_provider = TracerProvider(resource=resource)
     logger_provider = LoggerProvider(resource=resource)
@@ -88,11 +93,21 @@ def configure_telemetry(metric_readers: Sequence[MetricReader] = ()) -> Telemetr
         tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
         readers.append(PeriodicExportingMetricReader(OTLPMetricExporter()))
-    meter_provider = MeterProvider(metric_readers=readers, resource=resource)
+    meter_provider = MeterProvider(
+        metric_readers=readers,
+        resource=resource,
+        views=[View(instrument_name=name, aggregation=DropAggregation()) for name in _DROPPED_HTTP_METRICS],
+    )
     telemetry = Telemetry(resource, tracer_provider, logger_provider, meter_provider)
     _route_root_logger(telemetry)
     _instrument_python_runtime(meter_provider)
     return telemetry
+
+
+def _opt_in_stable_http_semconv() -> None:
+    opt_in = [value.strip() for value in os.environ.get(_SEMCONV_OPT_IN, "").split(",") if value.strip()]
+    if _STABLE_HTTP_SEMCONV.isdisjoint(opt_in):
+        os.environ[_SEMCONV_OPT_IN] = ",".join([*opt_in, "http"])
 
 
 def _instrument_python_runtime(meter_provider: MeterProvider) -> None:

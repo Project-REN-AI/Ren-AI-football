@@ -3,9 +3,12 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricReader, Metric
+from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricReader, MetricsData
+from opentelemetry.util.types import Attributes
 
 from python_example.api.app import create_app
+
+REQUEST_DURATION = "http.server.request.duration"
 
 
 @pytest.fixture
@@ -19,15 +22,31 @@ def metered_client(reader: InMemoryMetricReader) -> Iterator[TestClient]:
         yield client
 
 
-def exported_metrics(reader: InMemoryMetricReader) -> dict[str, Metric]:
+def metrics_data(reader: InMemoryMetricReader) -> MetricsData:
     data = reader.get_metrics_data()
     assert data is not None
+    return data
+
+
+def metric_names(reader: InMemoryMetricReader) -> set[str]:
     return {
-        metric.name: metric
-        for resource_metrics in data.resource_metrics
+        metric.name
+        for resource_metrics in metrics_data(reader).resource_metrics
         for scope_metrics in resource_metrics.scope_metrics
         for metric in scope_metrics.metrics
     }
+
+
+def request_duration_points(reader: InMemoryMetricReader) -> list[tuple[int, Attributes]]:
+    return [
+        (point.count, point.attributes)
+        for resource_metrics in metrics_data(reader).resource_metrics
+        for scope_metrics in resource_metrics.scope_metrics
+        for metric in scope_metrics.metrics
+        if metric.name == REQUEST_DURATION and metric.unit == "s"
+        for point in metric.data.data_points
+        if isinstance(point, HistogramDataPoint)
+    ]
 
 
 def test_request_duration_is_recorded_by_route_template_method_and_status(
@@ -35,33 +54,34 @@ def test_request_duration_is_recorded_by_route_template_method_and_status(
 ) -> None:
     metered_client.get("/greetings/Scout")
 
-    duration = exported_metrics(reader)["http.server.request.duration"]
-    assert duration.unit == "s"
-    [point] = duration.data.data_points
-    assert isinstance(point, HistogramDataPoint)
-    assert point.count == 1
-    assert point.attributes is not None
-    assert point.attributes["http.route"] == "/greetings/{name}"
-    assert point.attributes["http.request.method"] == "GET"
-    assert point.attributes["http.response.status_code"] == 200
+    [(count, attributes)] = request_duration_points(reader)
+    assert count == 1
+    assert attributes is not None
+    assert attributes["http.route"] == "/greetings/{name}"
+    assert attributes["http.request.method"] == "GET"
+    assert attributes["http.response.status_code"] == 200
 
 
 def test_request_duration_never_carries_the_raw_path(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
     metered_client.get("/greetings/Scout")
     metered_client.get("/greetings/Ren")
 
-    [point] = exported_metrics(reader)["http.server.request.duration"].data.data_points
-    assert isinstance(point, HistogramDataPoint)
-    assert point.count == 2
-    assert point.attributes is not None
-    assert "Scout" not in str(dict(point.attributes))
-    assert "url.path" not in point.attributes
+    [(count, attributes)] = request_duration_points(reader)
+    assert count == 2
+    assert attributes is not None
+    assert not [value for value in attributes.values() if "Scout" in str(value) or "Ren" in str(value)]
+
+
+def test_request_duration_is_the_only_http_metric(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
+    metered_client.get("/greetings/Scout")
+
+    assert {name for name in metric_names(reader) if name.startswith("http.")} == {REQUEST_DURATION}
 
 
 def test_python_runtime_metrics_are_exported(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
     metered_client.get("/greetings/Scout")
 
-    names = exported_metrics(reader).keys()
+    names = metric_names(reader)
     assert {"process.memory.usage", "process.cpu.time", "cpython.gc.collections"} <= names
     assert not [name for name in names if name.startswith("system.")]
 
@@ -69,6 +89,6 @@ def test_python_runtime_metrics_are_exported(metered_client: TestClient, reader:
 def test_metrics_carry_the_service_name(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
     metered_client.get("/greetings/Scout")
 
-    data = reader.get_metrics_data()
-    assert data is not None
-    assert {rm.resource.attributes["service.name"] for rm in data.resource_metrics} == {"python-example"}
+    assert {rm.resource.attributes["service.name"] for rm in metrics_data(reader).resource_metrics} == {
+        "python-example"
+    }

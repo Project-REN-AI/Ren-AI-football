@@ -9,10 +9,11 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
+
+const httpServerRequestDuration = "http.server.request.duration"
 
 var httpServerMetricKeys = []attribute.Key{
 	semconv.HTTPRequestMethodKey,
@@ -25,10 +26,22 @@ var httpServerMetricKeys = []attribute.Key{
 }
 
 func httpServerMetricsView() sdkmetric.View {
-	return sdkmetric.NewView(
-		sdkmetric.Instrument{Scope: instrumentation.Scope{Name: otelhttp.ScopeName}},
-		sdkmetric.Stream{AttributeFilter: attribute.NewAllowKeysFilter(httpServerMetricKeys...)},
-	)
+	return func(instrument sdkmetric.Instrument) (sdkmetric.Stream, bool) {
+		if instrument.Scope.Name != otelhttp.ScopeName {
+			return sdkmetric.Stream{}, false
+		}
+
+		if instrument.Name != httpServerRequestDuration {
+			return sdkmetric.Stream{Aggregation: sdkmetric.AggregationDrop{}}, true
+		}
+
+		return sdkmetric.Stream{
+			Name:            instrument.Name,
+			Description:     instrument.Description,
+			Unit:            instrument.Unit,
+			AttributeFilter: attribute.NewAllowKeysFilter(httpServerMetricKeys...),
+		}, true
+	}
 }
 
 // Instrument wraps handler with one server span per request, continuing a

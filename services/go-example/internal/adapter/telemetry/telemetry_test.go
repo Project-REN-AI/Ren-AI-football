@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -29,13 +30,21 @@ func TestRequestDurationIsRecordedByRouteTemplateNeverByRawPath(t *testing.T) {
 	signals := setup(t, telemetry.WithMetricReader(reader))
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /teams/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("POST /teams/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("created"))
+	})
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/teams/42", nil)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/teams/42", strings.NewReader("lineup"))
 	request.Host = "client-chosen.example:9999"
 	signals.Instrument(mux).ServeHTTP(httptest.NewRecorder(), request)
 
-	points := histogramPoints(t, collect(t, reader), "http.server.request.duration")
+	metrics := collect(t, reader)
+	if names := scopeMetricNames(metrics, otelhttp.ScopeName); !slices.Equal(names, []string{"http.server.request.duration"}) {
+		t.Errorf("otelhttp metrics = %v, want only http.server.request.duration", names)
+	}
+
+	points := histogramPoints(t, metrics, "http.server.request.duration")
 	if len(points) != 1 {
 		t.Fatalf("http.server.request.duration has %d data points, want 1", len(points))
 	}
@@ -43,8 +52,8 @@ func TestRequestDurationIsRecordedByRouteTemplateNeverByRawPath(t *testing.T) {
 	attrs := points[0].Attributes
 	want := map[attribute.Key]attribute.Value{
 		"http.route":                attribute.StringValue("/teams/{id}"),
-		"http.request.method":       attribute.StringValue("GET"),
-		"http.response.status_code": attribute.Int64Value(http.StatusNoContent),
+		"http.request.method":       attribute.StringValue("POST"),
+		"http.response.status_code": attribute.Int64Value(http.StatusCreated),
 	}
 	for key, value := range want {
 		if got, ok := attrs.Value(key); !ok || got != value {
@@ -123,6 +132,22 @@ func metricNames(metrics metricdata.ResourceMetrics) []string {
 	var names []string
 
 	for _, scope := range metrics.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			names = append(names, m.Name)
+		}
+	}
+
+	return names
+}
+
+func scopeMetricNames(metrics metricdata.ResourceMetrics, scopeName string) []string {
+	var names []string
+
+	for _, scope := range metrics.ScopeMetrics {
+		if scope.Scope.Name != scopeName {
+			continue
+		}
+
 		for _, m := range scope.Metrics {
 			names = append(names, m.Name)
 		}

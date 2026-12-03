@@ -3,7 +3,14 @@
 name = "python-example"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["fastapi>=0.165"]
+dependencies = [
+  "fastapi>=0.165",
+  "opentelemetry-api>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+  "opentelemetry-sdk>=1.45.3",
+]
 
 [dependency-groups]
 dev = [
@@ -60,3 +67,9 @@ name = "domain does not import the web framework, its models or HTTP clients"
 type = "forbidden"
 source_modules = ["python_example.domain"]
 forbidden_modules = ["fastapi", "starlette", "pydantic", "httpx2"]
+
+[[tool.importlinter.contracts]]
+name = "domain does not import the OpenTelemetry SDK, its log bridge or the telemetry setup"
+type = "forbidden"
+source_modules = ["python_example.domain"]
+forbidden_modules = ["opentelemetry", "python_example.telemetry"]

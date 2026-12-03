@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/problem/schema.json",
+  "title": "Problem",
+  "description": "Body of every Scout HTTP error response (RFC 9457 Problem Details, media type application/problem+json), identified by its ProblemCode. See ADR-0008.",
+  "type": "object",
+  "required": [
+    "type",
+    "title",
+    "status",
+    "detail",
+    "code",
+    "traceId",
+    "instance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "description": "URL of the documentation page of the ProblemCode, a function of code.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\x00-\\x20\\x7f]+$",
+      "not": {
+        "pattern": "[\r\n\u0085\u2028\u2029]"
+      }
+    },
+    "title": {
+      "description": "English summary of the ProblemCode, as registered in codes.yaml.",
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "description": "HTTP status code of the response.",
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "description": "English explanation of this occurrence, for developers. Never carries exception messages, stack traces or SQL.",
+      "type": "string",
+      "minLength": 1
+    },
+    "code": {
+      "description": "ProblemCode: <domain>.<kebab-case>, registered in codes.yaml.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$",
+      "not": {
+        "pattern": "[\r\n\u0085\u2028\u2029]"
+      }
+    },
+    "traceId": {
+      "description": "W3C Trace Context trace id of the request.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "not": {
+        "const": "00000000000000000000000000000000"
+      },
+      "maxLength": 32
+    },
+    "instance": {
+      "description": "Absolute path of the request, without query string or fragment.",
+      "type": "string",
+      "pattern": "^/[^?#\\x00-\\x20\\x7f]*$",
+      "not": {
+        "pattern": "[\r\n\u0085\u2028\u2029]"
+      }
+    },
+    "errors": {
+      "description": "One item per invalid field of a 400 response.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/fieldError"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": 400
+      }
+    }
+  },
+  "else": {
+    "not": {
+      "required": [
+        "errors"
+      ]
+    }
+  },
+  "$defs": {
+    "fieldError": {
+      "type": "object",
+      "required": [
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "English explanation of what is wrong with the field.",
+          "type": "string",
+          "minLength": 1
+        },
+        "pointer": {
+          "description": "JSON Pointer (RFC 6901) to the invalid member of the request body.",
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        },
+        "parameter": {
+          "description": "Name of the invalid query, path or header parameter.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "pointer"
+          ]
+        },
+        {
+          "required": [
+            "parameter"
+          ]
+        }
+      ]
+    }
+  }
+}

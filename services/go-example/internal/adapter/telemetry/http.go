@@ -5,6 +5,7 @@ package telemetry
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -12,15 +13,26 @@ import (
 
 // Instrument wraps handler with one server span per request, continuing a
 // W3C traceparent when one arrives, and one access log line per request.
+// Requests whose path is exactly one of unobservedPaths get neither.
 // The access log never carries the request body or any header.
-func (t *Telemetry) Instrument(handler http.Handler) http.Handler {
-	return otelhttp.NewHandler(
+func (t *Telemetry) Instrument(handler http.Handler, unobservedPaths ...string) http.Handler {
+	instrumented := otelhttp.NewHandler(
 		accessLog(t.logger, handler),
 		"",
 		otelhttp.WithTracerProvider(t.tracerProvider),
 		otelhttp.WithPropagators(t.propagator),
 		otelhttp.WithSpanNameFormatter(spanName),
 	)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slices.Contains(unobservedPaths, r.URL.Path) {
+			handler.ServeHTTP(w, r)
+
+			return
+		}
+
+		instrumented.ServeHTTP(w, r)
+	})
 }
 
 func spanName(_ string, r *http.Request) string {

@@ -24,6 +24,8 @@ linters:
               desc: domain must not import HTTP
             - pkg: database/sql
               desc: domain must not import a database driver
+            - pkg: go.opentelemetry.io
+              desc: domain must not import the OpenTelemetry SDK nor the otelslog log bridge
     nolintlint:
       require-explanation: true
       require-specific: true

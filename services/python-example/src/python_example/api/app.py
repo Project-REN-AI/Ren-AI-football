@@ -2,12 +2,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel
 
 from python_example.api.access_log import AccessLogMiddleware
-from python_example.domain.greeting import BlankNameError, greet
+from python_example.api.problem import install_problem_handlers
+from python_example.domain.greeting import greet
 from python_example.telemetry import configure_telemetry
 
 
@@ -26,13 +27,11 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title=telemetry.service_name, lifespan=lifespan)
     app.add_middleware(AccessLogMiddleware)
-    app.get("/greetings/{name}")(read_greeting)
+    install_problem_handlers(app)
+    app.get("/greetings")(read_greeting)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=telemetry.tracer_provider)
     return app
 
 
 def read_greeting(name: str) -> GreetingResponse:
-    try:
-        return GreetingResponse(message=greet(name))
-    except BlankNameError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return GreetingResponse(message=greet(name))

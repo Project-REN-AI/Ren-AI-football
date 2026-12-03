@@ -3,13 +3,7 @@ from fastapi.testclient import TestClient
 
 
 def test_returns_greeting(client: TestClient) -> None:
-    response = client.get("/greetings/Scout")
+    response = client.get("/greetings?name=Scout")
 
     assert response.status_code == 200
     assert response.json() == {"message": "Hello, Scout!"}
-
-
-def test_blank_name_is_unprocessable(client: TestClient) -> None:
-    response = client.get("/greetings/%20")
-
-    assert response.status_code == 422

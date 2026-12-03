@@ -25,7 +25,7 @@ var spanIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 func TestRequestLogCarriesTheTraceOfTheIncomingTraceparent(t *testing.T) {
 	t.Parallel()
 
-	stdout := serve(t, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greetings?name=Scout", nil))
+	_, stdout := serve(t, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greetings?name=Scout", nil))
 
 	line := logLineWithTraceID(t, stdout, knownTraceID)
 
@@ -57,7 +57,7 @@ func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/greetings?name=Scout", strings.NewReader("body-secret-7f3a"))
 	request.Header.Set("Authorization", "Bearer token-secret-9c1e")
 
-	stdout := serve(t, request)
+	_, stdout := serve(t, request)
 
 	logLineWithTraceID(t, stdout, knownTraceID)
 
@@ -68,7 +68,7 @@ func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 	}
 }
 
-func serve(t *testing.T, request *http.Request) string {
+func serve(t *testing.T, request *http.Request) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 
 	var stdout bytes.Buffer
@@ -85,9 +85,11 @@ func serve(t *testing.T, request *http.Request) string {
 	})
 
 	request.Header.Set("traceparent", knownTraceparent)
-	svc.handler.ServeHTTP(httptest.NewRecorder(), request)
 
-	return stdout.String()
+	response := httptest.NewRecorder()
+	svc.handler.ServeHTTP(response, request)
+
+	return response, stdout.String()
 }
 
 func logLineWithTraceID(t *testing.T, stdout, traceID string) map[string]any {

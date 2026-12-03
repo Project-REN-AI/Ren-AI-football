@@ -2,11 +2,11 @@
 
 Plataforma de inteligência para futebol, projeto de estudo e portfólio. O codinome do produto é **Scout**. O que ele faz está no [`README.md`](README.md).
 
-Hoje o repositório tem só a documentação que decide: [`requisitos.md`](requisitos.md) (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), [`GLOSSARY.md`](GLOSSARY.md) (linguagem do domínio) e [`docs/adr/`](docs/adr/) (decisões). O código nasce dela.
+A documentação que decide não fica aqui: `requisitos.md` (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e `.scratch/<slug>/spec.md` (specs) moram no repositório privado `Project-REN-AI/Ren-AI-football-docs`, carregado junto nas sessões (ADR-0010). Os caminhos citados abaixo são desse repositório. O código nasce dela.
 
 ## Idioma
 
-**Código em inglês, prosa fora do código em português.** Identificador, comentário, pacote, tabela, coluna, rota, campo JSON e mensagem de commit em inglês; README, spec, ADR, issue e corpo de PR em português. O nome de código de um conceito de domínio não se inventa no arquivo que está sendo escrito: é a linha `_Código_` da entrada dele no [`GLOSSARY.md`](GLOSSARY.md).
+**Código em inglês, prosa fora do código em português.** Identificador, comentário, pacote, tabela, coluna, rota, campo JSON e mensagem de commit em inglês; README, spec, ADR, issue e corpo de PR em português. O nome de código de um conceito de domínio não se inventa no arquivo que está sendo escrito: é a linha `_Código_` da entrada dele no `GLOSSARY.md`.
 
 ## Comentários no código
 
@@ -21,21 +21,21 @@ só é permitido nestes casos:
    exportado por módulo — o que garante e o que exige, não como faz.
 3. Restrição externa que não controlamos (comportamento de biblioteca, plataforma,
    protocolo ou API de terceiro), com link para a issue ou doc externa.
-4. Ponteiro para decisão: `// See docs/adr/NNNN-<slug>.md`. O porquê mora no ADR,
+4. Ponteiro para decisão: `// See ADR-NNNN`. O porquê mora no ADR,
    não no comentário; se o ADR não existe, crie-o.
 5. `TODO(#<issue>)` com issue aberta. TODO sem issue não entra.
 
 Não escreva: narração do código, histórico da mudança ("changed after review"),
 código comentado, justificativa de gambiarra (conserte a causa raiz ou abra issue)
 nem supressão de lint/tipo (`@SuppressWarnings`, `# noqa`, `# type: ignore`,
-`//nolint`, `@ts-ignore`, `eslint-disable`) sem link para issue ou ADR na mesma linha.
+`//nolint`, `@ts-ignore`, `eslint-disable`) sem `#<issue>` ou `ADR-NNNN` na mesma linha.
 
 Se a restrição que você quer comentar pode virar tipo, validação, teste ou regra
 de lint, codifique-a em vez de comentar. Ao mudar código comentado, atualize ou
 apague o comentário: comentário errado é pior que nenhum.
 
 Esta regra é verificada no CI (`scripts/check-comments`); não dependa só deste texto.
-Decisão em [ADR-0004](docs/adr/0004-comentarios-banidos-com-excecoes-fechadas.md).
+Decisão no ADR-0004, com o formato do ponteiro no ADR-0010.
 
 ## Fluxo de trabalho
 
@@ -45,9 +45,11 @@ Um ciclo por domínio, um domínio por sessão:
 /grill-with-docs → /to-spec → /to-tickets → /implement
 ```
 
-- O grilling interroga o domínio contra o `requisitos.md`, o glossário e os ADRs. É ali que as decisões nascem; as que merecem registro viram ADR ([ADR-0001](docs/adr/0001-registrar-decisoes-em-adrs.md)).
-- A spec vai para `.scratch/<slug>/spec.md`. Specs anteriores entram como pressuposto, citadas pelo caminho.
-- Os tickets são GitHub Issues em fatias verticais, com a milestone do domínio (`M0`–`M3`) lida do `domains:` do `requisitos.md`.
+- O grilling interroga o domínio contra o `requisitos.md`, o glossário e os ADRs. É ali que as decisões nascem; as que merecem registro viram ADR (ADR-0001). Grilling, spec e ADR fazem commit no repositório de documentação.
+- A spec vai para `.scratch/<slug>/spec.md` no repositório de documentação. Specs anteriores entram como pressuposto, citadas pelo caminho. Issue e PR daqui citam a spec como `Project-REN-AI/Ren-AI-football-docs:.scratch/<slug>/spec.md`.
+- Os tickets são GitHub Issues deste repositório, em fatias verticais, com a milestone do domínio (`M0`–`M3`) lida do `domains:` do `requisitos.md`.
+
+Um ADR que acompanha uma mudança de código entra no repositório de documentação antes do PR de código.
 
 As skills desse fluxo não ficam neste repositório: vêm do repositório privado de skills do autor, carregado junto nas sessões.
 

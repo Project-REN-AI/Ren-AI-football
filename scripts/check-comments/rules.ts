@@ -9,10 +9,6 @@ export interface Violation {
   readonly message: string;
 }
 
-export interface Repository {
-  exists(path: string): boolean;
-}
-
 interface CommentGroup {
   readonly line: number;
   readonly endLine: number;
@@ -26,26 +22,26 @@ const LICENSE = "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0";
 const LICENSE_HEADER_LINES = 5;
 const NARRATION =
   "comment not allowed: rename, extract or change the type so the code says it; " +
-  "put the why in an ADR (docs/adr/) or an issue. " +
+  "put the why in an ADR or an issue. " +
   "Allowed: SPDX header, doc comment on an exported symbol, external constraint with a link, " +
-  "`See docs/adr/NNNN-<slug>.md`, `TODO(#<issue>)`";
+  "`See ADR-NNNN`, `TODO(#<issue>)`";
 const DOC_NOT_ON_EXPORTED_SYMBOL =
   "doc comment not right above an exported symbol: a doc comment documents the contract of an exported " +
   "(public) symbol only; on anything else rename, extract or change the type so the code says it, " +
-  "or put the why in an ADR (docs/adr/) or an issue";
+  "or put the why in an ADR or an issue";
 const FILE_DOC_TAG = /@(packageDocumentation|fileoverview|file|module)\b/;
 const TODO_WITHOUT_ISSUE = "TODO without an issue: open an issue and write `TODO(#<issue>): ...`, or do it now";
 
 const SUPPRESSION_WITHOUT_LINK =
-  "suppression without a link: fix the cause, or put a link to an issue (#<issue>) or ADR (docs/adr/NNNN-<slug>.md) on the same line";
+  "suppression without a link: fix the cause, or put a link to an issue (#<issue>) or ADR (ADR-NNNN) on the same line";
 const SUPPRESSION_COMMENT =
   /@ts-(ignore|expect-error|nocheck)|\b(eslint|oxlint)-(disable|enable)|biome-ignore|prettier-ignore|\b(istanbul|c8|v8) ignore|^nolint\b|\blint:ignore\b|#nosec\b|\bnoqa\b|\btype:\s*ignore\b|\b(pyright|pylint|mypy|ruff|isort|fmt):\s*\w|\bpragma:\s*no\s*cover|NOPMD|CHECKSTYLE.(OFF|ON)|NOSONAR/i;
 const SUPPRESSION_CODE = /@Suppress\w*Warnings\b/;
-const ISSUE_OR_ADR_LINK = /(^|[\s([,;])#\d+\b|https?:\/\/\S+\/issues\/\d+|docs\/adr\/\d{4}-[a-z0-9-]+\.md/;
+const ISSUE_OR_ADR_LINK = /(^|[\s([,;])#\d+\b|https?:\/\/\S+\/issues\/\d+|\bADR-\d{4}\b/;
 const SPDX = /^SPDX-License-Identifier:/;
 const TODO_WITH_ISSUE = /^TODO\(#\d+\)/;
 const TODO_MARKER = /\b(TODO|FIXME|XXX|HACK)\b/;
-const ADR_POINTER = /^See (docs\/adr\/\d{4}-[a-z0-9-]+\.md)\.?$/;
+const ADR_POINTER = /^See ADR-\d{4}\.?$/;
 const LINK = /https?:\/\/\S+/;
 const DIRECTIVES: Partial<Record<Language, RegExp>> = {
   typescript: /^\/ <reference |^\/ <amd-/,
@@ -98,12 +94,7 @@ function group(comments: readonly Comment[], language: Language): CommentGroup[]
   return groups;
 }
 
-function judgeGroup(
-  commentGroup: CommentGroup,
-  language: Language,
-  below: SymbolBelow,
-  repository: Repository,
-): Violation | undefined {
+function judgeGroup(commentGroup: CommentGroup, language: Language, below: SymbolBelow): Violation | undefined {
   const violation = (message: string, lines = commentGroup.lines): Violation => ({
     line: commentGroup.line,
     lines,
@@ -114,12 +105,7 @@ function judgeGroup(
   if (SPDX.test(text) && commentGroup.line <= LICENSE_HEADER_LINES) return undefined;
   if (hasTodoWithoutIssue(text)) return violation(TODO_WITHOUT_ISSUE);
   if (TODO_WITH_ISSUE.test(text)) return undefined;
-  const pointer = ADR_POINTER.exec(text);
-  if (pointer?.[1] !== undefined) {
-    return repository.exists(pointer[1])
-      ? undefined
-      : violation(`ADR pointer to ${pointer[1]}, which does not exist: create the ADR or fix the path`);
-  }
+  if (ADR_POINTER.test(text)) return undefined;
   if (LINK.test(text)) return undefined;
   if (commentGroup.doc && language === "typescript" && FILE_DOC_TAG.test(text)) return undefined;
   const isDocComment = commentGroup.doc || (language === "go" && commentGroup.ownLine);
@@ -160,13 +146,13 @@ export function judgeLicenseHeader(source: string, language: Language): Violatio
   return { line: 1, lines: [1], message: `code file without license header: start it with \`${mark} ${LICENSE}\`` };
 }
 
-export function judgeSource(source: string, language: Language, repository: Repository): Violation[] {
+export function judgeSource(source: string, language: Language): Violation[] {
   const { comments, codeLines } = lex(source, language);
   const { violations, suppressionLines } = judgeSuppressions(comments, codeLines);
   const below: SymbolBelow = language === "python" ? () => undefined : symbolBelow(codeLines, language);
   const judged = comments.filter(({ line }) => !suppressionLines.has(line));
   for (const commentGroup of group(judged, language)) {
-    const violation = judgeGroup(commentGroup, language, below, repository);
+    const violation = judgeGroup(commentGroup, language, below);
     if (violation !== undefined) violations.push(violation);
   }
   const docstrings = language === "python" ? pythonDocstrings(codeLines) : [];

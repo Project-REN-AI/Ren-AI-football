@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { languageOf } from "./lexer";
-import { judgeLicenseHeader, judgeSource, type Repository } from "./rules";
+import { judgeLicenseHeader, judgeSource } from "./rules";
 
 const USAGE = "usage: check-comments --base <ref> [--head <ref>] | --all [--head <ref>]";
 
@@ -83,14 +83,14 @@ function isAdded(file: ChangedFile, lines: readonly number[]): boolean {
   return addedLines === "all" || lines.some((line) => addedLines.has(line));
 }
 
-function check(files: readonly ChangedFile[], head: string, repository: Repository): Finding[] {
+function check(files: readonly ChangedFile[], head: string): Finding[] {
   const findings: Finding[] = [];
   for (const file of files) {
     const language = languageOf(file.path);
     if (language === undefined) continue;
     const source = git("show", `${head}:${file.path}`);
     const header = file.added ? judgeLicenseHeader(source, language) : undefined;
-    const violations = [...(header === undefined ? [] : [header]), ...judgeSource(source, language, repository)];
+    const violations = [...(header === undefined ? [] : [header]), ...judgeSource(source, language)];
     for (const { line, lines, message } of violations) {
       if (isAdded(file, lines)) findings.push({ path: file.path, line, message });
     }
@@ -103,13 +103,11 @@ function main(): number {
   try {
     const { base, head } = parseArgs(process.argv.slice(2));
     const paths = trackedPaths(head);
-    const tracked = new Set(paths);
-    const repository: Repository = { exists: (path) => tracked.has(path) };
     const files =
       base === undefined
         ? paths.map((path): ChangedFile => ({ path, added: true, addedLines: "all" }))
         : changedFiles(base, head);
-    findings = check(files, head, repository);
+    findings = check(files, head);
   } catch (error) {
     console.log(`check-comments: ${error instanceof Error ? error.message : String(error)}`);
     return 1;

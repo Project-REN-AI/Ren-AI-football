@@ -10,6 +10,11 @@ from python_example.api.app import create_app
 from python_example.telemetry import configure_telemetry
 
 REQUEST_DURATION = "http.server.request.duration"
+PARAMETERIZED_ROUTE = "/players/{player_id}"
+
+
+def read_player(player_id: str) -> dict[str, str]:
+    return {"id": player_id}
 
 
 @pytest.fixture
@@ -19,7 +24,9 @@ def reader() -> InMemoryMetricReader:
 
 @pytest.fixture
 def metered_client(reader: InMemoryMetricReader) -> Iterator[TestClient]:
-    with TestClient(create_app(configure_telemetry(metric_readers=[reader]))) as client:
+    app = create_app(configure_telemetry(metric_readers=[reader]))
+    app.get(PARAMETERIZED_ROUTE)(read_player)
+    with TestClient(app) as client:
         yield client
 
 
@@ -53,19 +60,19 @@ def request_duration_points(reader: InMemoryMetricReader) -> list[tuple[int, Att
 def test_request_duration_is_recorded_by_route_template_method_and_status(
     metered_client: TestClient, reader: InMemoryMetricReader
 ) -> None:
-    metered_client.get("/greetings/Scout")
+    metered_client.get("/players/Scout")
 
     [(count, attributes)] = request_duration_points(reader)
     assert count == 1
     assert attributes is not None
-    assert attributes["http.route"] == "/greetings/{name}"
+    assert attributes["http.route"] == PARAMETERIZED_ROUTE
     assert attributes["http.request.method"] == "GET"
     assert attributes["http.response.status_code"] == 200
 
 
 def test_request_duration_never_carries_the_raw_path(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
-    metered_client.get("/greetings/Scout")
-    metered_client.get("/greetings/Ren")
+    metered_client.get("/players/Scout")
+    metered_client.get("/players/Ren")
 
     [(count, attributes)] = request_duration_points(reader)
     assert count == 2
@@ -78,22 +85,35 @@ def test_health_checks_record_no_request_duration(
     metered_client: TestClient, reader: InMemoryMetricReader, path: str
 ) -> None:
     metered_client.get(path)
-    metered_client.get("/greetings/Scout")
+    metered_client.get("/greetings", params={"name": "Scout"})
 
     [(count, attributes)] = request_duration_points(reader)
     assert count == 1
     assert attributes is not None
-    assert attributes["http.route"] == "/greetings/{name}"
+    assert attributes["http.route"] == "/greetings"
+
+
+def test_greetings_duration_never_carries_the_query_string(
+    metered_client: TestClient, reader: InMemoryMetricReader
+) -> None:
+    metered_client.get("/greetings", params={"name": "Scout"})
+    metered_client.get("/greetings", params={"name": "Ren"})
+
+    [(count, attributes)] = request_duration_points(reader)
+    assert count == 2
+    assert attributes is not None
+    assert attributes["http.route"] == "/greetings"
+    assert not [value for value in attributes.values() if "Scout" in str(value) or "Ren" in str(value)]
 
 
 def test_request_duration_is_the_only_http_metric(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
-    metered_client.get("/greetings/Scout")
+    metered_client.get("/greetings", params={"name": "Scout"})
 
     assert {name for name in metric_names(reader) if name.startswith("http.")} == {REQUEST_DURATION}
 
 
 def test_python_runtime_metrics_are_exported(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
-    metered_client.get("/greetings/Scout")
+    metered_client.get("/greetings", params={"name": "Scout"})
 
     names = metric_names(reader)
     assert {"process.memory.usage", "process.cpu.time", "cpython.gc.collections"} <= names
@@ -101,7 +121,7 @@ def test_python_runtime_metrics_are_exported(metered_client: TestClient, reader:
 
 
 def test_metrics_carry_the_service_name(metered_client: TestClient, reader: InMemoryMetricReader) -> None:
-    metered_client.get("/greetings/Scout")
+    metered_client.get("/greetings", params={"name": "Scout"})
 
     assert {rm.resource.attributes["service.name"] for rm in metrics_data(reader).resource_metrics} == {
         "python-example"

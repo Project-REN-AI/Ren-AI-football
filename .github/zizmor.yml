@@ -5,6 +5,6 @@ rules:
       policies:
         "*": hash-pin
   dependabot-cooldown:
-    # See docs/adr/0007-dependabot-no-lugar-do-renovate.md
+    # See ADR-0007
     config:
       days: 3

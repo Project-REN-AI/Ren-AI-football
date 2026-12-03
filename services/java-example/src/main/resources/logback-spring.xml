@@ -4,7 +4,7 @@
   <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
   <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
   <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
-    <captureKeyValuePairAttributes>true</captureKeyValuePairAttributes>
+    <keyValuePairAttributesIncluded>*</keyValuePairAttributesIncluded>
   </appender>
   <root level="INFO">
     <appender-ref ref="CONSOLE"/>

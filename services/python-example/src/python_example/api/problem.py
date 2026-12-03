@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import quote
@@ -105,16 +105,21 @@ def _invalid_field(item: ErrorDetails, body: object) -> _InvalidField:
 
 
 def _body_pointer(location: Sequence[str | int], body: object, *, missing: bool) -> str:
-    pointer = ""
-    value = body
+    tokens, _ = max(_body_walks(location, body, missing=missing), key=lambda walk: (walk[1], len(walk[0])))
+    return "".join("/" + str(token).replace("~", "~0").replace("/", "~1") for token in tokens)
+
+
+def _body_walks(
+    location: Sequence[str | int], value: object, *, missing: bool, consumed: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], bool]]:
+    yield consumed, False
     for index, token in enumerate(location):
         member = _member(value, token)
-        missing_member = missing and index == len(location) - 1 and isinstance(value, dict)
-        if member is _ABSENT and not missing_member:
-            continue
-        value = member
-        pointer += "/" + str(token).replace("~", "~0").replace("/", "~1")
-    return pointer
+        is_last = index == len(location) - 1
+        if member is not _ABSENT and not is_last:
+            yield from _body_walks(location[index + 1 :], member, missing=missing, consumed=(*consumed, token))
+        elif member is not _ABSENT or (is_last and missing and isinstance(value, dict)):
+            yield (*consumed, token), is_last
 
 
 _ABSENT = object()

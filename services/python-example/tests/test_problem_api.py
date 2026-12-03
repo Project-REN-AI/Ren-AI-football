@@ -70,6 +70,29 @@ class SetPiece(BaseModel):
     scores: dict[int, str]
 
 
+class GoalScorer(BaseModel):
+    scorer: str
+
+
+class Goal(BaseModel):
+    type: Literal["goal"]
+    goal: GoalScorer
+    minute: int
+
+
+class Card(BaseModel):
+    type: Literal["card"]
+    minute: int
+
+
+class MatchEvent(BaseModel):
+    event: Annotated[Goal | Card, Field(discriminator="type")]
+
+
+def create_match_event(match_event: MatchEvent) -> MatchEvent:
+    return match_event
+
+
 def create_profile(profile: Profile) -> Profile:
     return profile
 
@@ -107,6 +130,7 @@ def validating_client() -> TestClient:
     app.get("/validations/limited")(read_limited)
     app.post("/validations/set-pieces")(create_set_piece)
     app.get("/validations/matches")(read_matches)
+    app.post("/validations/match-events")(create_match_event)
     return TestClient(app)
 
 
@@ -281,3 +305,21 @@ def test_openapi_documents_invalid_request_instead_of_422(client: TestClient) ->
 
     assert "422" not in greetings["responses"]
     assert greetings["responses"]["400"]["content"] == {"application/problem+json": {}}
+
+
+@pytest.mark.parametrize(
+    ("event", "pointers"),
+    [
+        ({"type": "goal", "goal": {"scorer": "Scout"}, "minute": "late"}, ["/event/minute"]),
+        ({"type": "goal", "goal": "Scout", "minute": "late"}, ["/event/goal", "/event/minute"]),
+    ],
+)
+def test_union_tag_named_like_a_member_is_not_part_of_the_pointer(
+    validating_client: TestClient, event: dict[str, Any], pointers: list[str]
+) -> None:
+    response = validating_client.post(
+        "/validations/match-events", json={"event": event}, headers={"traceparent": TRACEPARENT}
+    )
+
+    problem = assert_is_registered_problem(response, "common.invalid-request", "/validations/match-events")
+    assert [error["pointer"] for error in problem["errors"]] == pointers

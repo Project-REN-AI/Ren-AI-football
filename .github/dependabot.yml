@@ -55,7 +55,11 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directory: /web
+    directories:
+      - /web
+      - /services/go-example
+      - /services/python-example
+      - /services/java-example
     schedule:
       interval: weekly
     cooldown:

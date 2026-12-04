@@ -11,6 +11,7 @@ dependencies = [
   "opentelemetry-instrumentation-logging>=0.66b3",
   "opentelemetry-instrumentation-system-metrics>=0.66b3",
   "opentelemetry-sdk>=1.45.3",
+  "uvicorn>=0.55",
 ]
 
 [dependency-groups]

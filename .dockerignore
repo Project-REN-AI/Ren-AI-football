@@ -11,3 +11,10 @@ web/next-env.d.ts
 web/*.tsbuildinfo
 web/.env*
 !web/.env.example
+!services/go-example/
+!services/python-example/
+services/python-example/.venv/
+services/python-example/**/__pycache__/
+services/python-example/.*_cache/
+!services/java-example/
+services/java-example/target/

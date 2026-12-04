@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +18,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi"
-	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi/problem"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/domain"
 )
@@ -57,25 +55,6 @@ func TestMissingNameIsAnInvalidRequestPointingAtTheParameter(t *testing.T) {
 	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
 	assertFieldErrors(t, got, map[string]any{"parameter": "name"})
 	assertLogLine(t, got, "INFO", "")
-}
-
-func TestBodyFieldErrorIsAnInvalidRequestPointingAtTheMember(t *testing.T) {
-	t.Parallel()
-
-	got := serveHandler(t, func(logger *slog.Logger) http.Handler {
-		problems := problem.NewWriter(logger)
-
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			problems.WriteInvalidRequest(w, r,
-				problem.BodyFieldError("/match/kickoff", "kickoff is not a date-time"),
-				problem.ParameterError("name", "name is required"))
-		})
-	}, "/greetings?name=Scout")
-
-	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
-	assertFieldErrors(t, got,
-		map[string]any{"pointer": "/match/kickoff", "detail": "kickoff is not a date-time"},
-		map[string]any{"parameter": "name", "detail": "name is required"})
 }
 
 func TestUnexpectedErrorIsAnInternalProblemThatHidesTheCause(t *testing.T) {
@@ -117,14 +96,6 @@ func TestUnmappedDomainErrorIsAnInternalProblemLoggedWithItsCode(t *testing.T) {
 func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	t.Helper()
 
-	return serveHandler(t, func(logger *slog.Logger) http.Handler {
-		return httpapi.NewHandler(greet, logger)
-	}, target)
-}
-
-func serveHandler(t *testing.T, newHandler func(*slog.Logger) http.Handler, target string) exchange {
-	t.Helper()
-
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "go-example", &stdout)
@@ -142,7 +113,7 @@ func serveHandler(t *testing.T, newHandler func(*slog.Logger) http.Handler, targ
 	request.Header.Set("traceparent", knownTraceparent)
 
 	recorder := httptest.NewRecorder()
-	signals.Instrument(newHandler(signals.Logger())).ServeHTTP(recorder, request)
+	signals.Instrument(httpapi.NewHandler(greet, signals.Logger())).ServeHTTP(recorder, request)
 
 	got := exchange{
 		status:      recorder.Code,

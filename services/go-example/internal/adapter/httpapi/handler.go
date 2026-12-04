@@ -34,7 +34,7 @@ func NewHandler(greet Greeter, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /greetings", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		if !query.Has(nameParameter) {
-			problems.WriteInvalidRequest(w, r, problem.ParameterError(nameParameter, "name is required"))
+			problems.WriteInvalidRequest(w, r, problem.MissingParameter(nameParameter))
 
 			return
 		}

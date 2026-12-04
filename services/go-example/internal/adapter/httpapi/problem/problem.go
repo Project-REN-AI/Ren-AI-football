@@ -7,6 +7,7 @@ package problem
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -19,8 +20,7 @@ const (
 	typeBase  = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
 	mediaType = "application/problem+json"
 
-	internalErrorDetail  = "The server failed to handle the request."
-	invalidRequestDetail = "The request has invalid fields."
+	internalErrorDetail = "The server failed to handle the request."
 )
 
 type entry struct {
@@ -52,22 +52,39 @@ type body struct {
 
 // FieldError is one invalid field of a request, located either by a JSON
 // Pointer into the body or by the name of a query, path or header parameter.
+// Build it with BodyFieldError or ParameterError.
 type FieldError struct {
-	Pointer   string `json:"pointer,omitempty"`
-	Parameter string `json:"parameter,omitempty"`
-	Detail    string `json:"detail"`
+	locator locator
+	at      string
+	detail  string
 }
 
-// BodyFieldError returns the FieldError of the body member at pointer, a JSON
-// Pointer (RFC 6901) such as "/match/kickoff".
+type locator string
+
+const (
+	pointerLocator   locator = "pointer"
+	parameterLocator locator = "parameter"
+)
+
+// MarshalJSON encodes f as {"<pointer|parameter>": at, "detail": detail}.
+func (f FieldError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{string(f.locator): f.at, "detail": f.detail})
+}
+
 func BodyFieldError(pointer, detail string) FieldError {
-	return FieldError{Pointer: pointer, Detail: detail}
+	return FieldError{locator: pointerLocator, at: pointer, detail: detail}
+}
+
+// MissingParameter returns the ParameterError of the required parameter
+// called name that the request lacks.
+func MissingParameter(name string) FieldError {
+	return ParameterError(name, name+" is required")
 }
 
 // ParameterError returns the FieldError of the query, path or header
 // parameter called name.
 func ParameterError(name, detail string) FieldError {
-	return FieldError{Parameter: name, Detail: detail}
+	return FieldError{locator: parameterLocator, at: name, detail: detail}
 }
 
 // Writer writes Problems and logs the causes it does not expose.
@@ -123,5 +140,14 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 // listing one FieldError per invalid field, first included, so the list is
 // never empty.
 func (pw Writer) WriteInvalidRequest(w http.ResponseWriter, r *http.Request, first FieldError, rest ...FieldError) {
-	pw.write(w, r, invalidRequest, invalidRequestDetail, append([]FieldError{first}, rest...)...)
+	fieldErrors := append([]FieldError{first}, rest...)
+	pw.write(w, r, invalidRequest, invalidRequestDetail(len(fieldErrors)), fieldErrors...)
+}
+
+func invalidRequestDetail(count int) string {
+	if count == 1 {
+		return "The request has 1 invalid field."
+	}
+
+	return fmt.Sprintf("The request has %d invalid fields.", count)
 }

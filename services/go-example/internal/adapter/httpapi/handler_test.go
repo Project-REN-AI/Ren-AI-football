@@ -47,6 +47,16 @@ func TestBlankNameIsAnUnprocessableProblem(t *testing.T) {
 	assertLogLine(t, got, "INFO", "")
 }
 
+func TestMissingNameIsAnInvalidRequestPointingAtTheParameter(t *testing.T) {
+	t.Parallel()
+
+	got := serve(t, domain.Greet, "/greetings")
+
+	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
+	assertFieldErrors(t, got, map[string]any{"parameter": "name"})
+	assertLogLine(t, got, "INFO", "")
+}
+
 func TestUnexpectedErrorIsAnInternalProblemThatHidesTheCause(t *testing.T) {
 	t.Parallel()
 
@@ -145,6 +155,28 @@ func assertProblem(t *testing.T, got exchange, status int, code string) {
 	for key, value := range want {
 		if got.problem[key] != value {
 			t.Errorf("%s = %v, want %v in %s", key, got.problem[key], value, got.body)
+		}
+	}
+}
+
+func assertFieldErrors(t *testing.T, got exchange, want ...map[string]any) {
+	t.Helper()
+
+	items, _ := got.problem["errors"].([]any)
+	if len(items) != len(want) {
+		t.Fatalf("errors = %v, want %d items in %s", got.problem["errors"], len(want), got.body)
+	}
+
+	for i, wantItem := range want {
+		item, _ := items[i].(map[string]any)
+		for key, value := range wantItem {
+			if item[key] != value {
+				t.Errorf("errors[%d].%s = %v, want %v in %s", i, key, item[key], value, got.body)
+			}
+		}
+
+		if detail, _ := item["detail"].(string); detail == "" {
+			t.Errorf("errors[%d] has no detail in %s", i, got.body)
 		}
 	}
 }

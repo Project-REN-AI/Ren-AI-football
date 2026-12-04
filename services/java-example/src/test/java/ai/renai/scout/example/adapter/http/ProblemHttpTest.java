@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.example.domain.DomainError;
 import ai.renai.scout.example.domain.ProblemCode;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
@@ -37,6 +38,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
@@ -44,7 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import(ProblemHttpTest.FailureRoutes.class)
+@Import({ProblemHttpTest.FailureRoutes.class, ProblemHttpTest.InvalidRequestRoutes.class})
 @ExtendWith(OutputCaptureExtension.class)
 @Isolated
 @Execution(ExecutionMode.SAME_THREAD)
@@ -56,6 +60,11 @@ class ProblemHttpTest {
       "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/";
   private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-00f067aa0ba902b7-01";
+  private static final String GREETINGS_ROUTE = "/greetings";
+  private static final String INVALID_REQUEST = "common.invalid-request";
+  private static final String BODY_ROUTE = "/invalid-requests/body";
+  private static final String MISSING_PARAMETER = "The required parameter is missing.";
+  private static final String WRONG_TYPE = "The value does not have the expected type.";
   private static final String LEAKED_CAUSE = "db-internal:5432 refused SELECT name FROM greetings";
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final Schema PROBLEM_SCHEMA =
@@ -69,7 +78,7 @@ class ProblemHttpTest {
       throws IOException, InterruptedException {
     assertThat(exchange("/greetings?name=%20%20", output))
         .satisfies(
-            isRegisteredProblem("example.blank-name", "/greetings"),
+            isRegisteredProblem("example.blank-name", GREETINGS_ROUTE),
             problemHas("detail", "name must not be blank"),
             accessLogLineHasTheTraceIdAndStatus(422),
             hasNoErrorLogLine());
@@ -99,9 +108,76 @@ class ProblemHttpTest {
       throws IOException, InterruptedException {
     assertThat(exchange("DELETE", "/greetings?name=Ada", output))
         .satisfies(
-            isRegisteredProblem("common.method-not-allowed", "/greetings"),
+            isRegisteredProblem("common.method-not-allowed", GREETINGS_ROUTE),
             headerIs("Allow", "GET"),
             accessLogLineHasTheTraceIdAndStatus(405),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void missingNameIsAnInvalidRequestNamingTheQueryParameter(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange(GREETINGS_ROUTE, output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, GREETINGS_ROUTE),
+            hasErrors(parameterError("name", MISSING_PARAMETER)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void missingHeaderIsAnInvalidRequestNamingTheHeader(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/invalid-requests/header", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, "/invalid-requests/header"),
+            hasErrors(parameterError("X-Season", MISSING_PARAMETER)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void pathVariableOfTheWrongTypeIsAnInvalidRequestNamingTheVariable(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/invalid-requests/matches/first?round=2", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, "/invalid-requests/matches/first"),
+            hasErrors(parameterError("matchId", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void bodyMemberOfTheWrongTypeIsAnInvalidRequestPointingAtTheMember(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(postJson(BODY_ROUTE, "{\"match\": {\"home/away\": [1, \"three\"]}}", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
+            hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            bodyDoesNotContain("three", "Integer"),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void bodyMemberOutOfRangeIsAnInvalidRequestPointingAtTheMember(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(postJson(BODY_ROUTE, "{\"match\": {\"home/away\": [1, 99999999999]}}", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
+            hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void bodyThatIsNotJsonIsAnInvalidRequestPointingAtTheWholeBody(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(postJson(BODY_ROUTE, "{\"match\": ", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
+            hasErrors(pointerError("", "The body is missing or is not valid JSON.")),
+            accessLogLineHasTheTraceIdAndStatus(400),
             hasNoErrorLogLine());
   }
 
@@ -173,6 +249,19 @@ class ProblemHttpTest {
         assertThat(exchange.response().headers().allValues(name)).containsExactly(value);
   }
 
+  @SafeVarargs
+  private static ThrowingConsumer<Exchange> hasErrors(Map<String, String>... errors) {
+    return exchange -> assertThat(exchange.problem()).containsEntry("errors", List.of(errors));
+  }
+
+  private static Map<String, String> parameterError(String parameter, String detail) {
+    return Map.of("parameter", parameter, "detail", detail);
+  }
+
+  private static Map<String, String> pointerError(String pointer, String detail) {
+    return Map.of("pointer", pointer, "detail", detail);
+  }
+
   private static ThrowingConsumer<Exchange> bodyDoesNotContain(String... leaks) {
     return exchange -> assertThat(exchange.response().body()).doesNotContain(leaks);
   }
@@ -229,6 +318,19 @@ class ProblemHttpTest {
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
               .header("traceparent", TRACEPARENT)
               .method(method, HttpRequest.BodyPublishers.noBody())
+              .build();
+      return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
+    }
+  }
+
+  private Exchange postJson(String path, String jsonBody, CapturedOutput output)
+      throws IOException, InterruptedException {
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      HttpRequest request =
+          HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+              .header("traceparent", TRACEPARENT)
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
               .build();
       return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
     }
@@ -294,6 +396,29 @@ class ProblemHttpTest {
       throw new UnmappedDomainError();
     }
   }
+
+  @RestController
+  static class InvalidRequestRoutes {
+
+    @GetMapping("/invalid-requests/header")
+    String requireHeader(@RequestHeader("X-Season") String season) {
+      return season;
+    }
+
+    @GetMapping("/invalid-requests/matches/{matchId}")
+    long requireNumericPathVariable(@PathVariable long matchId) {
+      return matchId;
+    }
+
+    @PostMapping(BODY_ROUTE)
+    MatchRequest requireBody(@RequestBody MatchRequest request) {
+      return request;
+    }
+  }
+
+  record MatchRequest(Score match) {}
+
+  record Score(@JsonProperty("home/away") List<Integer> homeAway) {}
 
   static class LeakyFailureException extends RuntimeException {
     private static final long serialVersionUID = 1L;

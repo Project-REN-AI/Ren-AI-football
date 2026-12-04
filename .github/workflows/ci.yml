@@ -98,7 +98,8 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           scan() {
-            osv-scanner scan source --recursive --allow-no-lockfiles --format json --output-file "$1" "$2" || [ $? -eq 1 ]
+            bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- \
+              osv-scanner scan source --recursive --allow-no-lockfiles --format json --output-file "$1" "$2" || [ $? -eq 1 ]
           }
           scan "$RUNNER_TEMP/osv-base.json" "$RUNNER_TEMP/base"
           scan "$RUNNER_TEMP/osv-head.json" .
@@ -215,7 +216,7 @@ jobs:
         env:
           LANGUAGE: ${{ matrix.service.language }}
 
-      - if: ${{ matrix.service.language == 'typescript' || (matrix.service.language == 'go' && matrix.category == 'static') }}
+      - if: ${{ matrix.service.language == 'typescript' || matrix.service.language == 'java' || (matrix.service.language == 'go' && matrix.category == 'static') }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
@@ -243,36 +244,6 @@ jobs:
 
       - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' }}
         run: bun run --cwd "$SERVICE_PATH" test
-
-      - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.service.path)) != '' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.service.path)) != '' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: image build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ${{ matrix.service.path }}/Dockerfile
-          load: true
-          push: false
-          tags: scout-${{ matrix.service.name }}:ci
-          cache-from: type=gha,scope=image-${{ matrix.service.name }}
-
-      - if: ${{ matrix.service.path == 'web' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: image smoke (Node LTS)
-        env:
-          IMAGE: scout-${{ matrix.service.name }}:ci
-        run: |
-          docker run --detach --rm --name smoke --publish 3000:3000 "$IMAGE"
-          for _ in $(seq 1 30); do
-            if curl --fail --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/; then
-              docker stop smoke
-              exit 0
-            fi
-            sleep 1
-          done
-          docker logs smoke
-          exit 1
 
       - if: ${{ matrix.service.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -398,18 +369,56 @@ jobs:
 
       - if: ${{ matrix.service.language == 'java' && matrix.category == 'static' }}
         working-directory: ${{ matrix.service.path }}
-        run: ./mvnw --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check
+        run: |
+          bun "$GITHUB_WORKSPACE/scripts/rate-limit-retry/main.ts" --attempts 2 --delay 30 -- \
+            ./mvnw --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check
 
       - if: ${{ matrix.service.language == 'java' && matrix.category == 'test' }}
         working-directory: ${{ matrix.service.path }}
         run: |
+          retry=(bun "$GITHUB_WORKSPACE/scripts/rate-limit-retry/main.ts" --attempts 2 --delay 30 --)
           if [ "$EVENT_NAME" = merge_group ]; then
-            ./mvnw --batch-mode --no-transfer-progress test
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress package
           else
-            ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
           fi
         env:
           EVENT_NAME: ${{ github.event_name }}
+
+      - if: ${{ matrix.service.language == 'java' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: Maven home for the image build
+        run: echo "MAVEN_HOME_CONTEXT=maven-home=$HOME/.m2" >> "$GITHUB_ENV"
+
+      - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.service.path)) != '' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.service.path)) != '' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: image build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.service.path }}/Dockerfile
+          load: true
+          push: false
+          tags: scout-${{ matrix.service.name }}:ci
+          cache-from: type=gha,scope=image-${{ matrix.service.name }}
+          build-contexts: ${{ env.MAVEN_HOME_CONTEXT }}
+
+      - if: ${{ matrix.service.path == 'web' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: image smoke (Node LTS)
+        env:
+          IMAGE: scout-${{ matrix.service.name }}:ci
+        run: |
+          docker run --detach --rm --name smoke --publish 3000:3000 "$IMAGE"
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/; then
+              docker stop smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
 
   gate:
     name: gate

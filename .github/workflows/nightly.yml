@@ -249,13 +249,13 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check static --kind static -- \
-            "$TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check"
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check"
 
       - if: ${{ matrix.target.language == 'java' }}
         name: unit, integration and architecture
         timeout-minutes: 20
         run: |
-          mvn="$TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test"
+          mvn="bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test"
           c4 --check unit --kind test -- "$mvn -DexcludedGroups=architecture,integration"
           c4 --check integration --kind test -- "$mvn -Dgroups=integration"
           c4 --check architecture --kind architecture -- "$mvn -Dgroups=architecture"
@@ -320,7 +320,7 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check osv-scanner --kind vulnerability -- \
-            "osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
+            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
 
       - if: ${{ matrix.target.language == 'repository' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

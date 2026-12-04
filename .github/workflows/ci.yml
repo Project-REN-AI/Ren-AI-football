@@ -98,7 +98,8 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           scan() {
-            osv-scanner scan source --recursive --allow-no-lockfiles --format json --output-file "$1" "$2" || [ $? -eq 1 ]
+            bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- \
+              osv-scanner scan source --recursive --allow-no-lockfiles --format json --output-file "$1" "$2" || [ $? -eq 1 ]
           }
           scan "$RUNNER_TEMP/osv-base.json" "$RUNNER_TEMP/base"
           scan "$RUNNER_TEMP/osv-head.json" .
@@ -215,7 +216,7 @@ jobs:
         env:
           LANGUAGE: ${{ matrix.service.language }}
 
-      - if: ${{ matrix.service.language == 'typescript' || (matrix.service.language == 'go' && matrix.category == 'static') }}
+      - if: ${{ matrix.service.language == 'typescript' || matrix.service.language == 'java' || (matrix.service.language == 'go' && matrix.category == 'static') }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
@@ -398,15 +399,18 @@ jobs:
 
       - if: ${{ matrix.service.language == 'java' && matrix.category == 'static' }}
         working-directory: ${{ matrix.service.path }}
-        run: ./mvnw --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check
+        run: |
+          bun "$GITHUB_WORKSPACE/scripts/rate-limit-retry/main.ts" --attempts 2 --delay 30 -- \
+            ./mvnw --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check
 
       - if: ${{ matrix.service.language == 'java' && matrix.category == 'test' }}
         working-directory: ${{ matrix.service.path }}
         run: |
+          retry=(bun "$GITHUB_WORKSPACE/scripts/rate-limit-retry/main.ts" --attempts 2 --delay 30 --)
           if [ "$EVENT_NAME" = merge_group ]; then
-            ./mvnw --batch-mode --no-transfer-progress test
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test
           else
-            ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
           fi
         env:
           EVENT_NAME: ${{ github.event_name }}

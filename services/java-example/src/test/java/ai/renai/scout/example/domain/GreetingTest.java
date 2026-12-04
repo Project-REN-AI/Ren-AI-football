@@ -2,7 +2,7 @@
 package ai.renai.scout.example.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +20,8 @@ class GreetingTest {
 
   @Test
   void rejectsBlankName() {
-    assertThatIllegalArgumentException().isThrownBy(() -> Greeting.to("   "));
+    assertThatExceptionOfType(BlankNameError.class)
+        .isThrownBy(() -> Greeting.to("   "))
+        .returns(new ProblemCode("example.blank-name"), DomainError::code);
   }
 }

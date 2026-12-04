@@ -29,6 +29,12 @@ class GreetingHttpTest {
         .returns("{\"message\":\"Hello, Scout!\"}", HttpResponse::body);
   }
 
+  @Test
+  void missingNameIsRejectedAsBadRequestRatherThanInternalError()
+      throws IOException, InterruptedException {
+    assertThat(get("/greetings").statusCode()).isEqualTo(400);
+  }
+
   private HttpResponse<String> get(String pathAndQuery) throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request =

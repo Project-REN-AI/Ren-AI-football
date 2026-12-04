@@ -57,7 +57,7 @@ Ficam só no CI as checagens que dependem de ferramenta externa ou do PR: gitlea
 
 ## Estado
 
-Em fundação (marco M0). Ainda não há código executável.
+Em fundação (marco M0). Por enquanto só os serviços-exemplo rodam, no profile `examples` do Compose.
 
 ## Dados
 

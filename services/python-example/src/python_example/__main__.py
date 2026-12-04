@@ -5,11 +5,8 @@ import uvicorn
 
 
 def main() -> None:
-    """Serve the application on ``HOST`` (``127.0.0.1`` when unset) and ``PORT`` (``8000`` when unset).
-
-    Uvicorn leaves logging to the application, so every line is the service's JSON log, and writes no access log
-    of its own: the application already writes one.
-    """
+    """Serve the application on ``HOST`` (``127.0.0.1`` when unset) and ``PORT`` (``8000`` when unset), writing only
+    the service's JSON log lines to stdout."""
     uvicorn.run(
         "python_example.api.app:create_app",
         factory=True,

@@ -12,6 +12,8 @@ import (
 const (
 	livenessPath  = "/livez"
 	readinessPath = "/readyz"
+
+	nameParameter = "name"
 )
 
 // HealthPaths returns the paths of the liveness and readiness probes that
@@ -31,7 +33,14 @@ func NewHandler(greet Greeter, logger *slog.Logger) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /greetings", func(w http.ResponseWriter, r *http.Request) {
-		greeting, err := greet(r.URL.Query().Get("name"))
+		query := r.URL.Query()
+		if !query.Has(nameParameter) {
+			problems.WriteInvalidRequest(w, r, problem.MissingParameter(nameParameter))
+
+			return
+		}
+
+		greeting, err := greet(query.Get(nameParameter))
 		if err != nil {
 			problems.WriteError(w, r, err)
 

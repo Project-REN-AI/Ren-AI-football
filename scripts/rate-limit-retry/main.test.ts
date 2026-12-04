@@ -48,6 +48,15 @@ function runRetry(...args: string[]): { exitCode: number | null; output: string 
   return { exitCode: result.status, output: result.stdout + result.stderr };
 }
 
+function runRetryIntoSlowReader(script: string, ...args: string[]): { exitCode: number | null; output: string } {
+  const wrapper = [CLI, ...args, "--", "sh", "-c", script].map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(" ");
+  const result = spawnSync("sh", ["-c", `bun ${wrapper} | (sleep 0.3; cat)`], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return { exitCode: result.status, output: result.stdout };
+}
+
 describe("rate limit retry CLI", () => {
   it("runs a passing command once and passes its output through", () => {
     const command = fakeCommandCountingRuns([{ line: "BUILD SUCCESS", exit: 0 }]);
@@ -136,6 +145,28 @@ describe("rate limit retry CLI", () => {
     expect(exitCode).toBe(0);
     expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
     expect(output).toContain("retrying in 1 s");
+  });
+
+  it("passes the whole output through to a slow reader before exiting", () => {
+    const { exitCode, output } = runRetryIntoSlowReader(
+      "head -c 300000 /dev/zero | tr '\\0' x; echo; echo TAIL; exit 1",
+      "--attempts",
+      "1",
+    );
+
+    expect(exitCode).toBe(0);
+    expect(output.length).toBeGreaterThan(300000);
+    expect(output.trimEnd().endsWith("TAIL")).toBe(true);
+  });
+
+  it("starts the error annotation on its own line after a partial output line", () => {
+    const { output } = runRetryIntoSlowReader(
+      `echo ${JSON.stringify(MAVEN_429)}; head -c 70000 /dev/zero | tr '\\0' x; exit 1`,
+      "--attempts",
+      "1",
+    );
+
+    expect(output).toMatch(/^::error title=HTTP 429 rate limit::/m);
   });
 
   it.each([[[]], [["--attempts", "0", "--", "true"]], [["--attempts", "3"]], [["--delay", "-1", "--", "true"]]])(

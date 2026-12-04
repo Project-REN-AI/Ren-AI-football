@@ -91,15 +91,17 @@ async function main(argv: readonly string[]): Promise<number> {
     const { status, rateLimited } = await run(options.command);
     if (status === 0 || !rateLimited) return status;
     if (attempt === options.attempts) {
-      console.log(
-        `::error title=HTTP 429 rate limit::${name} exited ${status} after ${attempt} attempts rate limited with HTTP 429 by a Maven registry; this is an infrastructure failure, not a defect in the change: run it again later`,
+      process.stdout.write(
+        `\n::error title=HTTP 429 rate limit::${name} exited ${status} after ${attempt} attempts rate limited with HTTP 429 by a Maven registry; this is an infrastructure failure, not a defect in the change: run it again later\n`,
       );
       return EX_TEMPFAIL;
     }
     const wait = options.delaySeconds * attempt;
-    console.log(`rate-limit-retry: HTTP 429 on attempt ${attempt} of ${options.attempts}, retrying in ${wait} s`);
+    process.stdout.write(
+      `\nrate-limit-retry: HTTP 429 on attempt ${attempt} of ${options.attempts}, retrying in ${wait} s\n`,
+    );
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
   }
 }
 
-process.exit(await main(process.argv.slice(2)));
+process.exitCode = await main(process.argv.slice(2));

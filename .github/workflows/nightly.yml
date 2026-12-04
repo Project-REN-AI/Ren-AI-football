@@ -263,7 +263,13 @@ jobs:
       - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.target.path)) != '' }}
         name: image build
         timeout-minutes: 10
-        run: c4 --check image --kind build -- "docker build --file $TARGET_PATH/Dockerfile --tag scout-$TARGET:nightly ."
+        run: |
+          context=""
+          if [ "$LANGUAGE" = java ]; then context="--build-context maven-home=$HOME/.m2"; fi
+          c4 --check image --kind build -- \
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- docker build --progress plain $context --file $TARGET_PATH/Dockerfile --tag scout-$TARGET:nightly ."
+        env:
+          LANGUAGE: ${{ matrix.target.language }}
 
       - if: ${{ matrix.target.language == 'repository' }}
         name: Install gitleaks, lychee and osv-scanner

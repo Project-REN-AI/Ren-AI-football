@@ -36,6 +36,7 @@ func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
 		wantBody        string
 	}{
 		{name: "addresses the name", query: "name=Scout", wantStatus: http.StatusOK, wantContentType: "text/plain; charset=utf-8", wantBody: "Hello, Scout!"},
+		{name: "rejects a missing name", query: "", wantStatus: http.StatusBadRequest, wantContentType: "application/problem+json", wantBody: `"errors":[{"parameter":"name"`},
 		{name: "rejects a blank name", query: "name=%20", wantStatus: http.StatusUnprocessableEntity, wantContentType: "application/problem+json", wantBody: `"code":"example.blank-name"`},
 	}
 

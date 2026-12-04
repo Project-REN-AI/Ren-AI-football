@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi"
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi/problem"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/domain"
 )
@@ -45,6 +47,35 @@ func TestBlankNameIsAnUnprocessableProblem(t *testing.T) {
 
 	assertProblem(t, got, http.StatusUnprocessableEntity, "example.blank-name")
 	assertLogLine(t, got, "INFO", "")
+}
+
+func TestMissingNameIsAnInvalidRequestPointingAtTheParameter(t *testing.T) {
+	t.Parallel()
+
+	got := serve(t, domain.Greet, "/greetings")
+
+	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
+	assertFieldErrors(t, got, map[string]any{"parameter": "name"})
+	assertLogLine(t, got, "INFO", "")
+}
+
+func TestBodyFieldErrorIsAnInvalidRequestPointingAtTheMember(t *testing.T) {
+	t.Parallel()
+
+	got := serveHandler(t, func(logger *slog.Logger) http.Handler {
+		problems := problem.NewWriter(logger)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			problems.WriteInvalidRequest(w, r,
+				problem.BodyFieldError("/match/kickoff", "kickoff is not a date-time"),
+				problem.ParameterError("name", "name is required"))
+		})
+	}, "/greetings?name=Scout")
+
+	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
+	assertFieldErrors(t, got,
+		map[string]any{"pointer": "/match/kickoff", "detail": "kickoff is not a date-time"},
+		map[string]any{"parameter": "name", "detail": "name is required"})
 }
 
 func TestUnexpectedErrorIsAnInternalProblemThatHidesTheCause(t *testing.T) {
@@ -86,6 +117,14 @@ func TestUnmappedDomainErrorIsAnInternalProblemLoggedWithItsCode(t *testing.T) {
 func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	t.Helper()
 
+	return serveHandler(t, func(logger *slog.Logger) http.Handler {
+		return httpapi.NewHandler(greet, logger)
+	}, target)
+}
+
+func serveHandler(t *testing.T, newHandler func(*slog.Logger) http.Handler, target string) exchange {
+	t.Helper()
+
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "go-example", &stdout)
@@ -103,7 +142,7 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	request.Header.Set("traceparent", knownTraceparent)
 
 	recorder := httptest.NewRecorder()
-	signals.Instrument(httpapi.NewHandler(greet, signals.Logger())).ServeHTTP(recorder, request)
+	signals.Instrument(newHandler(signals.Logger())).ServeHTTP(recorder, request)
 
 	got := exchange{
 		status:      recorder.Code,
@@ -145,6 +184,28 @@ func assertProblem(t *testing.T, got exchange, status int, code string) {
 	for key, value := range want {
 		if got.problem[key] != value {
 			t.Errorf("%s = %v, want %v in %s", key, got.problem[key], value, got.body)
+		}
+	}
+}
+
+func assertFieldErrors(t *testing.T, got exchange, want ...map[string]any) {
+	t.Helper()
+
+	items, _ := got.problem["errors"].([]any)
+	if len(items) != len(want) {
+		t.Fatalf("errors = %v, want %d items in %s", got.problem["errors"], len(want), got.body)
+	}
+
+	for i, wantItem := range want {
+		item, _ := items[i].(map[string]any)
+		for key, value := range wantItem {
+			if item[key] != value {
+				t.Errorf("errors[%d].%s = %v, want %v in %s", i, key, item[key], value, got.body)
+			}
+		}
+
+		if detail, _ := item["detail"].(string); detail == "" {
+			t.Errorf("errors[%d] has no detail in %s", i, got.body)
 		}
 	}
 }

@@ -100,11 +100,11 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	pw.write(w, r, internalError, internalErrorDetail)
 }
 
-// Unrouted returns a handler that serves mux, except that a request no
-// pattern of mux matches gets a Problem instead of the ServeMux plain-text
-// reply: common.method-not-allowed, keeping the Allow header the ServeMux
-// computed, when the path matches a pattern under another method, and
-// common.not-found otherwise. Redirects of the ServeMux pass through.
+// Unrouted returns a handler that serves mux, except that the 404 and 405
+// the ServeMux replies to a request no pattern matches become Problems:
+// common.not-found, and common.method-not-allowed keeping the Allow header
+// the ServeMux computed. Every other ServeMux reply, such as its redirects,
+// passes through unchanged.
 func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fallback, pattern := mux.Handler(r)
@@ -117,14 +117,15 @@ func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
 		reply := &unroutedReply{header: http.Header{}}
 		fallback.ServeHTTP(reply, r)
 
-		if reply.status != http.StatusMethodNotAllowed {
+		switch reply.status {
+		case http.StatusNotFound:
 			pw.write(w, r, notFound, notFoundDetail)
-
-			return
+		case http.StatusMethodNotAllowed:
+			w.Header().Set("Allow", reply.header.Get("Allow"))
+			pw.write(w, r, methodNotAllowed, methodNotAllowedDetail)
+		default:
+			mux.ServeHTTP(w, r)
 		}
-
-		w.Header().Set("Allow", reply.header.Get("Allow"))
-		pw.write(w, r, methodNotAllowed, methodNotAllowedDetail)
 	})
 }
 

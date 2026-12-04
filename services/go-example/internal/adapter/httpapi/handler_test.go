@@ -61,13 +61,29 @@ func TestUnknownRouteIsANotFoundProblem(t *testing.T) {
 	}
 }
 
-func TestUncleanPathIsRedirectedNotAProblem(t *testing.T) {
+func TestServeMuxRepliesOtherThanNotFoundAndMethodNotAllowedPassThrough(t *testing.T) {
 	t.Parallel()
 
-	got := serveMethod(t, domain.Greet, http.MethodGet, "/x/../greetings?name=Scout")
+	cases := []struct {
+		method, target string
+		wantStatus     int
+	}{
+		{method: http.MethodGet, target: "/x/../greetings?name=Scout", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodPost, target: "/x/../greetings", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodPost, target: "//greetings", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodGet, target: "*", wantStatus: http.StatusBadRequest},
+	}
 
-	if got.status != http.StatusTemporaryRedirect || got.contentType == "application/problem+json" {
-		t.Errorf("GET /x/../greetings = %d %q, want a %d redirect", got.status, got.contentType, http.StatusTemporaryRedirect)
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
+			t.Parallel()
+
+			got := serveMethod(t, domain.Greet, tc.method, tc.target)
+
+			if got.status != tc.wantStatus || got.contentType == "application/problem+json" {
+				t.Errorf("%s %s = %d %q, want the ServeMux %d", tc.method, tc.target, got.status, got.contentType, tc.wantStatus)
+			}
+		})
 	}
 }
 

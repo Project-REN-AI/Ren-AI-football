@@ -6,6 +6,7 @@ import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppen
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.observation.OpenTelemetryServerRequestObservationConvention;
 
 @Configuration(proxyBeanMethods = false)
 class TelemetryConfiguration {
@@ -13,5 +14,11 @@ class TelemetryConfiguration {
   @Bean
   InitializingBean installOpenTelemetryLogbackAppender(OpenTelemetry openTelemetry) {
     return () -> OpenTelemetryAppender.install(openTelemetry);
+  }
+
+  @Bean
+  OpenTelemetryServerRequestObservationConvention
+      openTelemetryServerRequestObservationConvention() {
+    return new OpenTelemetryServerRequestObservationConvention();
   }
 }

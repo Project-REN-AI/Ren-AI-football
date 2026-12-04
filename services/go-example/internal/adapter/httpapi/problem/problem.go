@@ -114,7 +114,7 @@ func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
 			return
 		}
 
-		reply := &discardedReply{header: http.Header{}}
+		reply := &unroutedReply{header: http.Header{}}
 		fallback.ServeHTTP(reply, r)
 
 		if reply.status != http.StatusMethodNotAllowed {
@@ -128,13 +128,13 @@ func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
 	})
 }
 
-type discardedReply struct {
+type unroutedReply struct {
 	header http.Header
 	status int
 }
 
-func (d *discardedReply) Header() http.Header { return d.header }
+func (d *unroutedReply) Header() http.Header { return d.header }
 
-func (d *discardedReply) WriteHeader(status int) { d.status = status }
+func (d *unroutedReply) WriteHeader(status int) { d.status = status }
 
-func (d *discardedReply) Write(body []byte) (int, error) { return len(body), nil }
+func (d *unroutedReply) Write(body []byte) (int, error) { return len(body), nil }

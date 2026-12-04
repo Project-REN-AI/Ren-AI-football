@@ -64,8 +64,8 @@ def _response_classes(package: str, modules: dict[str, ast.Module]) -> dict[str,
                     _response_class(base, framework_imports, local) for base in node.bases
                 ):
                     found = {node.name: node.name}
-                if not found.items() <= local.items():
-                    local |= found
+                if new := {key: value for key, value in found.items() if key not in local}:
+                    local |= new
                     changed = True
     return response_classes
 
@@ -396,4 +396,24 @@ def test_rejects_response_classes_reached_through_another_module_of_the_package(
     assert find_error_responses_outside_mapper(package) == [
         ErrorResponseOutsideMapper("api/app.py", 4, "ProblemResponse"),
         ErrorResponseOutsideMapper("api/app.py", 5, "JSONResponse"),
+    ]
+
+
+def test_rejects_a_name_bound_to_alternative_response_classes(tmp_path: Path) -> None:
+    package = write_package(
+        tmp_path / "python_example",
+        {
+            "api/app.py": (
+                "try:\n"
+                "    from fastapi.responses import ORJSONResponse as Json\n"
+                "except ImportError:\n"
+                "    from fastapi.responses import JSONResponse as Json\n"
+                "\n"
+                "Json({}, status_code=404)\n"
+            ),
+        },
+    )
+
+    assert [(violation.file, violation.line) for violation in find_error_responses_outside_mapper(package)] == [
+        ("api/app.py", 6),
     ]

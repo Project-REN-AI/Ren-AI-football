@@ -40,8 +40,10 @@ import tools.jackson.databind.DatabindException;
  * and a server error that Spring MVC raises itself, becomes {@code common.internal-error}, logged
  * once with its cause and never exposed in the response. A {@code 400} that Spring MVC raises
  * becomes {@code common.invalid-request}, with one {@code errors} item per invalid field: a {@code
- * pointer} into the body or the name of the query, path or header {@code parameter}. Other client
- * errors that Spring MVC raises keep its default {@link ProblemDetail}.
+ * pointer} into the body or the name of the query, path or header {@code parameter}. A {@code 404}
+ * that Spring MVC raises, such as for a path without a route, becomes {@code common.not-found}, and
+ * a {@code 405} becomes {@code common.method-not-allowed} with the {@code Allow} header. Other
+ * client errors that Spring MVC raises keep its default {@link ProblemDetail}.
  */
 @RestControllerAdvice
 public class ProblemMapper extends ResponseEntityExceptionHandler {
@@ -58,12 +60,22 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   private static final String MISSING_PARAMETER_DETAIL = "The required parameter is missing.";
   private static final String WRONG_TYPE_DETAIL = "The value does not have the expected type.";
   private static final String UNREADABLE_BODY_DETAIL = "The body is missing or is not valid JSON.";
+  private static final ProblemCode NOT_FOUND = new ProblemCode("common.not-found");
+  private static final String NOT_FOUND_DETAIL = "No resource exists at this path.";
+  private static final ProblemCode METHOD_NOT_ALLOWED =
+      new ProblemCode("common.method-not-allowed");
+  private static final String METHOD_NOT_ALLOWED_DETAIL =
+      "The resource does not support this method; see the Allow header.";
   private static final Map<ProblemCode, RegisteredProblem> REGISTERED_PROBLEMS =
       Map.of(
           INTERNAL_ERROR,
           new RegisteredProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Error"),
           INVALID_REQUEST,
           new RegisteredProblem(HttpStatus.BAD_REQUEST, "Invalid Request"),
+          NOT_FOUND,
+          new RegisteredProblem(HttpStatus.NOT_FOUND, "Not Found"),
+          METHOD_NOT_ALLOWED,
+          new RegisteredProblem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed"),
           BlankNameError.CODE,
           new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Blank Name"));
 
@@ -102,24 +114,33 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode statusCode,
       WebRequest request) {
-    if (statusCode.is5xxServerError() && request instanceof ServletWebRequest servletRequest) {
+    if (!(request instanceof ServletWebRequest servletRequest)) {
+      return super.handleExceptionInternal(error, body, headers, statusCode, request);
+    }
+    String path = servletRequest.getRequest().getRequestURI();
+    ResponseEntity<ProblemDetail> problem;
+    if (statusCode.is5xxServerError()) {
       LOGGER.atError().setCause(error).log("unhandled exception");
-      return ResponseEntity.status(statusCode)
-          .headers(headers)
-          .body(internalError(servletRequest.getRequest().getRequestURI()).getBody());
+      problem = internalError(path);
+    } else if (statusCode.isSameCodeAs(HttpStatus.BAD_REQUEST)) {
+      problem = invalidRequest(error, path);
+    } else if (statusCode.isSameCodeAs(HttpStatus.NOT_FOUND)) {
+      problem = problem(NOT_FOUND, NOT_FOUND_DETAIL, path);
+    } else if (statusCode.isSameCodeAs(HttpStatus.METHOD_NOT_ALLOWED)) {
+      problem = problem(METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED_DETAIL, path);
+    } else {
+      return super.handleExceptionInternal(error, body, headers, statusCode, request);
     }
-    if (HttpStatus.BAD_REQUEST.isSameCodeAs(statusCode)
-        && request instanceof ServletWebRequest servletRequest) {
-      ProblemDetail problem =
-          problemDetail(
-              INVALID_REQUEST, INVALID_REQUEST_DETAIL, servletRequest.getRequest().getRequestURI());
-      List<FieldError> errors = invalidFields(error);
-      if (!errors.isEmpty()) {
-        problem.setProperty("errors", errors);
-      }
-      return ResponseEntity.status(statusCode).headers(headers).body(problem);
+    return ResponseEntity.status(problem.getStatusCode()).headers(headers).body(problem.getBody());
+  }
+
+  private ResponseEntity<ProblemDetail> invalidRequest(Exception error, String path) {
+    ProblemDetail problem = problemDetail(INVALID_REQUEST, INVALID_REQUEST_DETAIL, path);
+    List<FieldError> errors = invalidFields(error);
+    if (!errors.isEmpty()) {
+      problem.setProperty("errors", errors);
     }
-    return super.handleExceptionInternal(error, body, headers, statusCode, request);
+    return ResponseEntity.status(problem.getStatus()).body(problem);
   }
 
   private static List<FieldError> invalidFields(Exception error) {

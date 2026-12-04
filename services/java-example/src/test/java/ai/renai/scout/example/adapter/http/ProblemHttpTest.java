@@ -34,6 +34,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -58,6 +60,7 @@ class ProblemHttpTest {
       "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/";
   private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-00f067aa0ba902b7-01";
+  private static final String GREETINGS_ROUTE = "/greetings";
   private static final String INVALID_REQUEST = "common.invalid-request";
   private static final String BODY_ROUTE = "/invalid-requests/body";
   private static final String MISSING_PARAMETER = "The required parameter is missing.";
@@ -75,18 +78,48 @@ class ProblemHttpTest {
       throws IOException, InterruptedException {
     assertThat(exchange("/greetings?name=%20%20", output))
         .satisfies(
-            isRegisteredProblem("example.blank-name", "/greetings"),
+            isRegisteredProblem("example.blank-name", GREETINGS_ROUTE),
             problemHas("detail", "name must not be blank"),
             accessLogLineHasTheTraceIdAndStatus(422),
             hasNoErrorLogLine());
   }
 
   @Test
+  void unknownRouteIsTheNotFoundProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/nowhere?token=abc", output))
+        .satisfies(
+            isRegisteredProblem("common.not-found", "/nowhere"),
+            bodyDoesNotContain("token"),
+            accessLogLineHasTheTraceIdAndStatus(404),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void notFoundStatusRaisedByHandlerIsTheNotFoundProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/failures/not-found", output))
+        .satisfies(
+            isRegisteredProblem("common.not-found", "/failures/not-found"), hasNoErrorLogLine());
+  }
+
+  @Test
+  void methodTheRouteDoesNotAcceptIsTheMethodNotAllowedProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("DELETE", "/greetings?name=Ada", output))
+        .satisfies(
+            isRegisteredProblem("common.method-not-allowed", GREETINGS_ROUTE),
+            headerIs("Allow", "GET"),
+            accessLogLineHasTheTraceIdAndStatus(405),
+            hasNoErrorLogLine());
+  }
+
+  @Test
   void missingNameIsAnInvalidRequestNamingTheQueryParameter(CapturedOutput output)
       throws IOException, InterruptedException {
-    assertThat(exchange("/greetings", output))
+    assertThat(exchange(GREETINGS_ROUTE, output))
         .satisfies(
-            isRegisteredProblem(INVALID_REQUEST, "/greetings"),
+            isRegisteredProblem(INVALID_REQUEST, GREETINGS_ROUTE),
             hasErrors(parameterError("name", MISSING_PARAMETER)),
             accessLogLineHasTheTraceIdAndStatus(400),
             hasNoErrorLogLine());
@@ -117,7 +150,7 @@ class ProblemHttpTest {
   @Test
   void bodyMemberOfTheWrongTypeIsAnInvalidRequestPointingAtTheMember(CapturedOutput output)
       throws IOException, InterruptedException {
-    assertThat(exchange(BODY_ROUTE, "{\"match\": {\"home/away\": [1, \"three\"]}}", output))
+    assertThat(postJson(BODY_ROUTE, "{\"match\": {\"home/away\": [1, \"three\"]}}", output))
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
             hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
@@ -129,7 +162,7 @@ class ProblemHttpTest {
   @Test
   void bodyMemberOutOfRangeIsAnInvalidRequestPointingAtTheMember(CapturedOutput output)
       throws IOException, InterruptedException {
-    assertThat(exchange(BODY_ROUTE, "{\"match\": {\"home/away\": [1, 99999999999]}}", output))
+    assertThat(postJson(BODY_ROUTE, "{\"match\": {\"home/away\": [1, 99999999999]}}", output))
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
             hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
@@ -140,7 +173,7 @@ class ProblemHttpTest {
   @Test
   void bodyThatIsNotJsonIsAnInvalidRequestPointingAtTheWholeBody(CapturedOutput output)
       throws IOException, InterruptedException {
-    assertThat(exchange(BODY_ROUTE, "{\"match\": ", output))
+    assertThat(postJson(BODY_ROUTE, "{\"match\": ", output))
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
             hasErrors(pointerError("", "The body is missing or is not valid JSON.")),
@@ -211,6 +244,11 @@ class ProblemHttpTest {
     return exchange -> assertThat(exchange.problem()).containsEntry(member, value);
   }
 
+  private static ThrowingConsumer<Exchange> headerIs(String name, String value) {
+    return exchange ->
+        assertThat(exchange.response().headers().allValues(name)).containsExactly(value);
+  }
+
   @SafeVarargs
   private static ThrowingConsumer<Exchange> hasErrors(Map<String, String>... errors) {
     return exchange -> assertThat(exchange.problem()).containsEntry("errors", List.of(errors));
@@ -270,28 +308,31 @@ class ProblemHttpTest {
 
   private Exchange exchange(String pathAndQuery, CapturedOutput output)
       throws IOException, InterruptedException {
-    return send(request(pathAndQuery).GET(), output);
+    return exchange("GET", pathAndQuery, output);
   }
 
-  private Exchange exchange(String path, String jsonBody, CapturedOutput output)
-      throws IOException, InterruptedException {
-    return send(
-        request(path)
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(jsonBody)),
-        output);
-  }
-
-  private HttpRequest.Builder request(String pathAndQuery) {
-    return HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
-        .header("traceparent", TRACEPARENT);
-  }
-
-  private static Exchange send(HttpRequest.Builder request, CapturedOutput output)
+  private Exchange exchange(String method, String pathAndQuery, CapturedOutput output)
       throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
-      return new Exchange(
-          client.send(request.build(), HttpResponse.BodyHandlers.ofString()), output);
+      HttpRequest request =
+          HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
+              .header("traceparent", TRACEPARENT)
+              .method(method, HttpRequest.BodyPublishers.noBody())
+              .build();
+      return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
+    }
+  }
+
+  private Exchange postJson(String path, String jsonBody, CapturedOutput output)
+      throws IOException, InterruptedException {
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      HttpRequest request =
+          HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+              .header("traceparent", TRACEPARENT)
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+              .build();
+      return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
     }
   }
 
@@ -343,6 +384,11 @@ class ProblemHttpTest {
     @GetMapping("/failures/missing-path-variable")
     String failWithMissingPathVariable(@PathVariable String absent) {
       return absent;
+    }
+
+    @GetMapping("/failures/not-found")
+    String failWithNotFoundStatus() {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "greeting gone");
     }
 
     @GetMapping("/failures/unmapped-domain-error")

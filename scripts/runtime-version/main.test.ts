@@ -230,6 +230,47 @@ describe("runtime version CLI", { timeout: 30_000 }, () => {
     expect(output).toContain(".github/dependabot.yml: no docker update for /services/go-example");
   });
 
+  it("accepts a Dependabot docker update with a single directory", () => {
+    const { exitCode, output } = runRuntimeVersion({
+      ...GO_SERVICE,
+      ".github/dependabot.yml": [
+        "version: 2",
+        "updates:",
+        "  - package-ecosystem: docker",
+        "    directory: /services/go-example",
+        "    ignore:",
+        "      - dependency-name: golang",
+        `        update-types: ${MAJOR_AND_MINOR}`,
+        "",
+      ].join("\n"),
+    });
+
+    expect(output).toContain("runtime version: ok");
+    expect(exitCode).toBe(0);
+  });
+
+  it("fails a TypeScript service without package.json instead of crashing", () => {
+    const { exitCode, output } = runRuntimeVersion({
+      "web/service.json": '{ "language": "typescript" }',
+      "web/Dockerfile": `FROM node:26-bookworm-slim${DIGEST}\n`,
+      ".github/dependabot.yml": dependabot(["/web"], { node: MAJOR }),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("web/package.json: no engines.node");
+  });
+
+  it("fails with a message, not a stack trace, on a malformed service.json", () => {
+    const { exitCode, output } = runRuntimeVersion({
+      "web/service.json": "{ not json",
+      "web/Dockerfile": `FROM node:26-bookworm-slim${DIGEST}\n`,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("runtime version: fail");
+    expect(output).not.toContain("    at ");
+  });
+
   it("skips a service without a Dockerfile", () => {
     const { exitCode, output } = runRuntimeVersion({
       "services/contract-only/service.json": '{ "language": "python" }',

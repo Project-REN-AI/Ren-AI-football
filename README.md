@@ -42,6 +42,10 @@ O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa m
 - `docker compose config --quiet` valida a sintaxe sem subir container.
 - `bun scripts/compose-budget/main.ts .` lê o que o próprio Compose resolve (`docker compose --profile "*" config`, com `compose.override.yaml`, interpolação e unidades), soma o `mem_limit` por profile e reprova serviço sem limite ou profile acima de 10 GB. O grupo `(no profile)` é o que `docker compose up` sobe sem `--profile`.
 
+### Versão de runtime das imagens
+
+`bun scripts/runtime-version/main.ts .` reprova, no CI e no pre-push, um `Dockerfile` cuja imagem de runtime sai da versão que o serviço declara (`.python-version`, `java.version` do `pom.xml`, `go` do `go.mod`, `engines.node` do `package.json`). Também reprova a entrada `docker` do `.github/dependabot.yml` que não ignora a subida dessa linha (minor do Python e do Go, major do Temurin e do Node). Trocar de versão de runtime é mudança do serviço, não bump de imagem.
+
 ## Hooks locais
 
 Os hooks do git ficam versionados em [`.githooks/`](./.githooks/). Ative uma vez por clone, depois de `bun install`:

@@ -12,6 +12,7 @@ interface Runtime {
   readonly name: string;
   readonly image: string;
   readonly lineLength: 1 | 2;
+  readonly ignoredUpdateTypes: readonly string[];
   readonly declarationFile: string;
   readonly readDeclared: (source: string) => string | undefined;
   readonly missingDeclaration: string;
@@ -22,6 +23,7 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
     name: "python",
     image: "python",
     lineLength: 2,
+    ignoredUpdateTypes: [MAJOR, MINOR],
     declarationFile: ".python-version",
     readDeclared: (source) => source.trim().match(/^\d+\.\d+/)?.[0],
     missingDeclaration: "no Python version",
@@ -30,6 +32,7 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
     name: "java",
     image: "eclipse-temurin",
     lineLength: 1,
+    ignoredUpdateTypes: [MAJOR],
     declarationFile: "pom.xml",
     readDeclared: (source) => source.match(/<java\.version>\s*(\d+)\s*<\/java\.version>/)?.[1],
     missingDeclaration: "no java.version",
@@ -38,6 +41,7 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
     name: "go",
     image: "golang",
     lineLength: 2,
+    ignoredUpdateTypes: [MAJOR, MINOR],
     declarationFile: "go.mod",
     readDeclared: (source) => source.match(/^go\s+(\d+\.\d+)/m)?.[1],
     missingDeclaration: "no go directive",
@@ -46,6 +50,7 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
     name: "node",
     image: "node",
     lineLength: 1,
+    ignoredUpdateTypes: [MAJOR],
     declarationFile: "package.json",
     readDeclared: readEnginesNodeMajor,
     missingDeclaration: "no engines.node",
@@ -55,6 +60,12 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
 interface Service {
   readonly directory: string;
   readonly runtime: Runtime;
+}
+
+interface ServiceResult {
+  readonly service: Service;
+  readonly declared: string | undefined;
+  readonly failures: readonly string[];
 }
 
 interface ImageReference {
@@ -69,6 +80,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readEnginesNodeMajor(source: string): string | undefined {
+  if (source.trim() === "") return undefined;
   const manifest: unknown = JSON.parse(source);
   const engines = isRecord(manifest) ? manifest["engines"] : undefined;
   const node = isRecord(engines) ? engines["node"] : undefined;
@@ -96,7 +108,11 @@ function imageReferences(dockerfile: string): ImageReference[] {
   return dockerfile.split("\n").flatMap((text, index) => {
     const reference = text.match(/^\s*FROM\s+(?:--\S+\s+)*([^\s@]+)/i)?.[1];
     if (reference === undefined) return [];
-    const [image = "", tag = ""] = reference.replace(/^docker\.io\/(?:library\/)?/, "").split(":");
+    const name = reference.replace(/^docker\.io\/(?:library\/)?/, "");
+    const tagSeparator = name.lastIndexOf(":");
+    const hasTag = tagSeparator > name.lastIndexOf("/");
+    const image = hasTag ? name.slice(0, tagSeparator) : name;
+    const tag = hasTag ? name.slice(tagSeparator + 1) : "";
     return [{ line: index + 1, reference, image, version: tag.match(/^\d+(?:\.\d+)*/)?.[0] ?? "" }];
   });
 }
@@ -105,26 +121,27 @@ function runtimeLine(version: string, length: number): string {
   return version.split(".").slice(0, length).join(".");
 }
 
-function checkDockerfile(repository: string, { directory, runtime }: Service): string[] {
+function checkDockerfile(repository: string, { directory, runtime }: Service): Omit<ServiceResult, "service"> {
   const dockerfilePath = `${directory}/Dockerfile`;
   const declarationPath = `${directory}/${runtime.declarationFile}`;
   const declarationSource = existsSync(join(repository, declarationPath))
     ? readFileSync(join(repository, declarationPath), "utf8")
     : "";
   const declared = runtime.readDeclared(declarationSource);
-  if (declared === undefined) return [`${declarationPath}: ${runtime.missingDeclaration}`];
+  if (declared === undefined) return { declared, failures: [`${declarationPath}: ${runtime.missingDeclaration}`] };
 
   const images = imageReferences(readFileSync(join(repository, dockerfilePath), "utf8")).filter(
     ({ image }) => image === runtime.image,
   );
-  if (images.length === 0) return [`${dockerfilePath}: no ${runtime.image} image`];
-  return images
+  if (images.length === 0) return { declared, failures: [`${dockerfilePath}: no ${runtime.image} image`] };
+  const failures = images
     .map(({ line, reference, version }) => ({ line, reference, used: runtimeLine(version, runtime.lineLength) }))
     .filter(({ used }) => used !== declared)
     .map(
       ({ line, reference, used }) =>
         `${dockerfilePath}:${line}: ${reference} is ${runtime.name} ${used || "untagged"}, ${declarationPath} declares ${declared}`,
     );
+  return { declared, failures };
 }
 
 function dockerUpdates(repository: string): unknown[] {
@@ -153,9 +170,8 @@ function ignoredUpdateTypes(update: unknown, image: string): string[] {
 function checkDependabot(updates: readonly unknown[], { directory, runtime }: Service): string[] {
   const update = updates.find((candidate) => covers(candidate, directory));
   if (update === undefined) return [`${DEPENDABOT_PATH}: no docker update for /${directory}`];
-  const required = runtime.lineLength === 2 ? [MAJOR, MINOR] : [MAJOR];
   const ignored = ignoredUpdateTypes(update, runtime.image);
-  return required
+  return runtime.ignoredUpdateTypes
     .filter((updateType) => !ignored.includes(updateType))
     .map(
       (updateType) =>
@@ -169,22 +185,32 @@ function fail(lines: readonly string[]): never {
   process.exit(1);
 }
 
+function check(repository: string): ServiceResult[] {
+  const services = serviceDirectories(repository)
+    .map((directory) => readService(repository, directory))
+    .filter((service): service is Service => service !== undefined)
+    .filter(({ directory }) => existsSync(join(repository, directory, "Dockerfile")));
+  const updates = dockerUpdates(repository);
+  return services.map((service) => {
+    const { declared, failures } = checkDockerfile(repository, service);
+    return { service, declared, failures: [...failures, ...checkDependabot(updates, service)] };
+  });
+}
+
 const repository = process.argv[2];
 if (repository === undefined) fail(["usage: runtime-version <repository root>"]);
 
-const services = serviceDirectories(repository)
-  .map((directory) => readService(repository, directory))
-  .filter((service): service is Service => service !== undefined)
-  .filter(({ directory }) => existsSync(join(repository, directory, "Dockerfile")));
-const updates = dockerUpdates(repository);
-const failures = services.flatMap((service) => [
-  ...checkDockerfile(repository, service),
-  ...checkDependabot(updates, service),
-]);
+let results: ServiceResult[];
+try {
+  results = check(repository);
+} catch (error) {
+  fail([error instanceof Error ? error.message : String(error)]);
+}
+
+const failures = results.flatMap(({ failures }) => failures);
 if (failures.length > 0) fail(failures);
 
 console.log("runtime version: ok");
-for (const { directory, runtime } of services) {
-  const declared = runtime.readDeclared(readFileSync(join(repository, directory, runtime.declarationFile), "utf8"));
-  console.log(`  ${directory}: ${runtime.name} ${declared}`);
+for (const { service, declared } of results) {
+  console.log(`  ${service.directory}: ${service.runtime.name} ${declared}`);
 }

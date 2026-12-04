@@ -100,6 +100,7 @@ function checksFor(base: string, targets: readonly string[]): Check[] {
     { command: ["bun", script("workflow-policy"), ".github/workflows"] },
     { command: ["bun", script("compose-budget"), "."] },
     { command: ["bun", script("problem-registry"), ".", "--base", base] },
+    { command: ["bun", script("runtime-version"), "."] },
     ...targets.map((target) => ({ command: ["bun", script("check-comments"), "--base", base, "--head", target] })),
     ...[...services.values()].toSorted((left, right) => left.name.localeCompare(right.name)).flatMap(serviceChecks),
   ];

@@ -239,12 +239,6 @@ jobs:
           restore-keys: maven-${{ runner.os }}-
 
       - if: ${{ matrix.target.language == 'java' }}
-        name: Resolve Maven dependencies and test plugins
-        run: |
-          "$TARGET_PATH/mvnw" -f "$TARGET_PATH/pom.xml" --batch-mode --no-transfer-progress test \
-            -Dtest=NoTestSelected -Dsurefire.failIfNoSpecifiedTests=false
-
-      - if: ${{ matrix.target.language == 'java' }}
         name: static (format, compile, Checkstyle, PMD)
         timeout-minutes: 10
         run: |

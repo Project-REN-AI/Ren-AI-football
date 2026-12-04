@@ -85,7 +85,7 @@ jobs:
         run: gitleaks git --no-banner --redact --log-opts="${BASE_SHA}..HEAD" .
 
       - name: typos
-        uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
       - name: lychee (internal links)
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
@@ -148,7 +148,7 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.11.32"
           enable-cache: false
@@ -314,7 +314,7 @@ jobs:
           go-arch-lint check
 
       - if: ${{ matrix.service.language == 'python' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.11.32"
           enable-cache: false

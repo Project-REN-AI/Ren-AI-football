@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.example.adapter.http;
+
+import ai.renai.scout.example.domain.BlankNameError;
+import ai.renai.scout.example.domain.DomainError;
+import ai.renai.scout.example.domain.ProblemCode;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+/**
+ * The single translator of errors into Problems, as registered in {@code
+ * contracts/problem/codes.yaml}. A {@link DomainError} becomes the Problem of its {@link
+ * ProblemCode}. An exception without a mapping, including a {@code DomainError} whose code has none
+ * and a server error that Spring MVC raises itself, becomes {@code common.internal-error}, logged
+ * once with its cause and never exposed in the response. Client errors that Spring MVC raises keep
+ * its default {@link ProblemDetail}.
+ */
+@RestControllerAdvice
+public class ProblemMapper extends ResponseEntityExceptionHandler {
+
+  private static final String PROBLEM_TYPE_BASE =
+      "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/";
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(ProblemMapper.class);
+  private static final ProblemCode INTERNAL_ERROR = new ProblemCode("common.internal-error");
+  private static final String INTERNAL_ERROR_DETAIL = "The server failed to complete the request.";
+  private static final Map<ProblemCode, RegisteredProblem> REGISTERED_PROBLEMS =
+      Map.of(
+          INTERNAL_ERROR,
+          new RegisteredProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Error"),
+          BlankNameError.CODE,
+          new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Blank Name"));
+
+  private final Tracer tracer;
+
+  /** Creates the mapper that reads the {@code traceId} of each Problem from {@code tracer}. */
+  public ProblemMapper(Tracer tracer) {
+    this.tracer = tracer;
+  }
+
+  @ExceptionHandler
+  ResponseEntity<ProblemDetail> domainErrorToProblem(
+      DomainError error, HttpServletRequest request) {
+    if (!REGISTERED_PROBLEMS.containsKey(error.code())) {
+      LOGGER
+          .atError()
+          .setCause(error)
+          .addKeyValue("problem.code", error.code().value())
+          .log("domain error without problem mapping");
+      return internalError(request.getRequestURI());
+    }
+    return problem(error.code(), error.detail(), request.getRequestURI());
+  }
+
+  @ExceptionHandler
+  ResponseEntity<ProblemDetail> unhandledExceptionToProblem(
+      Exception error, HttpServletRequest request) {
+    LOGGER.atError().setCause(error).log("unhandled exception");
+    return internalError(request.getRequestURI());
+  }
+
+  @Override
+  protected @Nullable ResponseEntity<Object> handleExceptionInternal(
+      Exception error,
+      @Nullable Object body,
+      HttpHeaders headers,
+      HttpStatusCode statusCode,
+      WebRequest request) {
+    if (statusCode.is5xxServerError() && request instanceof ServletWebRequest servletRequest) {
+      LOGGER.atError().setCause(error).log("unhandled exception");
+      return ResponseEntity.status(statusCode)
+          .headers(headers)
+          .body(internalError(servletRequest.getRequest().getRequestURI()).getBody());
+    }
+    return super.handleExceptionInternal(error, body, headers, statusCode, request);
+  }
+
+  private ResponseEntity<ProblemDetail> internalError(String path) {
+    return problem(INTERNAL_ERROR, INTERNAL_ERROR_DETAIL, path);
+  }
+
+  private ResponseEntity<ProblemDetail> problem(ProblemCode code, String detail, String path) {
+    RegisteredProblem registered = REGISTERED_PROBLEMS.get(code);
+    if (registered == null) {
+      throw new IllegalArgumentException("problem code without mapping: " + code);
+    }
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(registered.status(), detail);
+    problem.setType(URI.create(PROBLEM_TYPE_BASE + code.value() + ".md"));
+    problem.setTitle(registered.title());
+    problem.setInstance(URI.create(path));
+    problem.setProperty("code", code.value());
+    Span span = tracer.currentSpan();
+    if (span != null) {
+      problem.setProperty("traceId", span.context().traceId());
+    }
+    return ResponseEntity.status(registered.status()).body(problem);
+  }
+
+  private record RegisteredProblem(HttpStatus status, String title) {}
+}

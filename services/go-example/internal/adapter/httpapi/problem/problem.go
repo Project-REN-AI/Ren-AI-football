@@ -20,7 +20,9 @@ const (
 	typeBase  = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
 	mediaType = "application/problem+json"
 
-	internalErrorDetail = "The server failed to handle the request."
+	internalErrorDetail    = "The server failed to handle the request."
+	notFoundDetail         = "No resource exists at this path."
+	methodNotAllowedDetail = "The resource does not support this method; see the Allow header."
 )
 
 type entry struct {
@@ -30,6 +32,10 @@ type entry struct {
 }
 
 var internalError = entry{code: "common.internal-error", status: http.StatusInternalServerError, title: "Internal Error"}
+
+var notFound = entry{code: "common.not-found", status: http.StatusNotFound, title: "Not Found"}
+
+var methodNotAllowed = entry{code: "common.method-not-allowed", status: http.StatusMethodNotAllowed, title: "Method Not Allowed"}
 
 var invalidRequest = entry{code: "common.invalid-request", status: http.StatusBadRequest, title: "Invalid Request"}
 
@@ -135,6 +141,46 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	pw.logger.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
 	pw.write(w, r, internalError, internalErrorDetail)
 }
+
+// Unrouted returns a handler that serves mux, except that the 404 and 405
+// the ServeMux replies to a request no pattern matches become Problems:
+// common.not-found, and common.method-not-allowed keeping the Allow header
+// the ServeMux computed. Every other ServeMux reply, such as its redirects,
+// passes through unchanged.
+func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fallback, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+
+			return
+		}
+
+		reply := &unroutedReply{header: http.Header{}}
+		fallback.ServeHTTP(reply, r)
+
+		switch reply.status {
+		case http.StatusNotFound:
+			pw.write(w, r, notFound, notFoundDetail)
+		case http.StatusMethodNotAllowed:
+			w.Header().Set("Allow", reply.header.Get("Allow"))
+			pw.write(w, r, methodNotAllowed, methodNotAllowedDetail)
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	})
+}
+
+type unroutedReply struct {
+	header http.Header
+	status int
+}
+
+func (d *unroutedReply) Header() http.Header { return d.header }
+
+func (d *unroutedReply) WriteHeader(status int) { d.status = status }
+
+func (d *unroutedReply) Write(body []byte) (int, error) { return len(body), nil }
 
 // WriteInvalidRequest responds to r with a common.invalid-request Problem
 // listing one FieldError per invalid field, first included, so the list is

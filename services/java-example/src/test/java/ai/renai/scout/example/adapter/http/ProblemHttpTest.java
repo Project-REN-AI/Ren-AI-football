@@ -99,6 +99,7 @@ class ProblemHttpTest {
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, "/invalid-requests/header"),
             hasErrors(parameterError("X-Season", MISSING_PARAMETER)),
+            accessLogLineHasTheTraceIdAndStatus(400),
             hasNoErrorLogLine());
   }
 
@@ -109,6 +110,7 @@ class ProblemHttpTest {
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, "/invalid-requests/matches/first"),
             hasErrors(parameterError("matchId", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
             hasNoErrorLogLine());
   }
 
@@ -119,6 +121,7 @@ class ProblemHttpTest {
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
             hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
             bodyDoesNotContain("three", "Integer"),
             hasNoErrorLogLine());
   }
@@ -129,7 +132,8 @@ class ProblemHttpTest {
     assertThat(exchange(BODY_ROUTE, "{\"match\": ", output))
         .satisfies(
             isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
-            hasErrors(pointerError("", "The body is not valid JSON.")),
+            hasErrors(pointerError("", "The body is missing or is not valid JSON.")),
+            accessLogLineHasTheTraceIdAndStatus(400),
             hasNoErrorLogLine());
   }
 

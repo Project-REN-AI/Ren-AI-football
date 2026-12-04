@@ -4,6 +4,7 @@ package ai.renai.scout.example.adapter.http;
 import ai.renai.scout.example.domain.BlankNameError;
 import ai.renai.scout.example.domain.DomainError;
 import ai.renai.scout.example.domain.ProblemCode;
+import com.fasterxml.jackson.annotation.JsonValue;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,7 +21,6 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingPathVariableException;
-import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -56,7 +56,7 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
       "The request is malformed or has invalid fields.";
   private static final String MISSING_PARAMETER_DETAIL = "The required parameter is missing.";
   private static final String WRONG_TYPE_DETAIL = "The value does not have the expected type.";
-  private static final String UNREADABLE_BODY_DETAIL = "The body is not valid JSON.";
+  private static final String UNREADABLE_BODY_DETAIL = "The body is missing or is not valid JSON.";
   private static final Map<ProblemCode, RegisteredProblem> REGISTERED_PROBLEMS =
       Map.of(
           INTERNAL_ERROR,
@@ -107,12 +107,12 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           .headers(headers)
           .body(internalError(servletRequest.getRequest().getRequestURI()).getBody());
     }
-    if (statusCode.value() == HttpStatus.BAD_REQUEST.value()
+    if (HttpStatus.BAD_REQUEST.isSameCodeAs(statusCode)
         && request instanceof ServletWebRequest servletRequest) {
       ProblemDetail problem =
           problemDetail(
               INVALID_REQUEST, INVALID_REQUEST_DETAIL, servletRequest.getRequest().getRequestURI());
-      List<Map<String, String>> errors = invalidFields(error);
+      List<FieldError> errors = invalidFields(error);
       if (!errors.isEmpty()) {
         problem.setProperty("errors", errors);
       }
@@ -121,46 +121,39 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
     return super.handleExceptionInternal(error, body, headers, statusCode, request);
   }
 
-  private static List<Map<String, String>> invalidFields(Exception error) {
+  private static List<FieldError> invalidFields(Exception error) {
     return switch (error) {
       case MissingServletRequestParameterException missing ->
-          List.of(parameter(missing.getParameterName(), MISSING_PARAMETER_DETAIL));
+          List.of(FieldError.parameter(missing.getParameterName(), MISSING_PARAMETER_DETAIL));
       case MissingRequestHeaderException missing ->
-          List.of(parameter(missing.getHeaderName(), MISSING_PARAMETER_DETAIL));
-      case MissingRequestCookieException missing ->
-          List.of(parameter(missing.getCookieName(), MISSING_PARAMETER_DETAIL));
+          List.of(FieldError.parameter(missing.getHeaderName(), MISSING_PARAMETER_DETAIL));
       case MissingPathVariableException missing ->
-          List.of(parameter(missing.getVariableName(), MISSING_PARAMETER_DETAIL));
+          List.of(FieldError.parameter(missing.getVariableName(), MISSING_PARAMETER_DETAIL));
       case MethodArgumentTypeMismatchException mismatch ->
-          List.of(parameter(mismatch.getName(), WRONG_TYPE_DETAIL));
-      case HttpMessageNotReadableException unreadable -> List.of(bodyField(unreadable));
+          List.of(FieldError.parameter(mismatch.getName(), WRONG_TYPE_DETAIL));
+      case HttpMessageNotReadableException unreadable -> List.of(bodyFieldError(unreadable));
       default -> List.of();
     };
   }
 
-  private static Map<String, String> bodyField(HttpMessageNotReadableException unreadable) {
-    if (unreadable.getCause() instanceof DatabindException mismatch) {
-      return pointer(jsonPointer(mismatch.getPath()), WRONG_TYPE_DETAIL);
+  private static FieldError bodyFieldError(HttpMessageNotReadableException unreadable) {
+    if (unreadable.getCause() instanceof DatabindException databind) {
+      return FieldError.pointer(jsonPointer(databind.getPath()), WRONG_TYPE_DETAIL);
     }
-    return pointer("", UNREADABLE_BODY_DETAIL);
+    return FieldError.pointer("", UNREADABLE_BODY_DETAIL);
   }
 
   private static String jsonPointer(List<JacksonException.Reference> path) {
     StringBuilder pointer = new StringBuilder();
     for (JacksonException.Reference reference : path) {
       String propertyName = reference.getPropertyName();
-      String token = propertyName == null ? String.valueOf(reference.getIndex()) : propertyName;
-      pointer.append('/').append(token.replace("~", "~0").replace("/", "~1"));
+      if (propertyName != null) {
+        pointer.append('/').append(propertyName.replace("~", "~0").replace("/", "~1"));
+      } else if (reference.getIndex() >= 0) {
+        pointer.append('/').append(reference.getIndex());
+      }
     }
     return pointer.toString();
-  }
-
-  private static Map<String, String> parameter(String name, String detail) {
-    return Map.of("parameter", name, "detail", detail);
-  }
-
-  private static Map<String, String> pointer(String pointer, String detail) {
-    return Map.of("pointer", pointer, "detail", detail);
   }
 
   private ResponseEntity<ProblemDetail> internalError(String path) {
@@ -190,4 +183,31 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   }
 
   private record RegisteredProblem(HttpStatus status, String title) {}
+
+  private enum Locator {
+    POINTER("pointer"),
+    PARAMETER("parameter");
+
+    private final String member;
+
+    Locator(String member) {
+      this.member = member;
+    }
+  }
+
+  private record FieldError(Locator locator, String at, String detail) {
+
+    static FieldError parameter(String name, String detail) {
+      return new FieldError(Locator.PARAMETER, name, detail);
+    }
+
+    static FieldError pointer(String pointer, String detail) {
+      return new FieldError(Locator.POINTER, pointer, detail);
+    }
+
+    @JsonValue
+    Map<String, String> toJson() {
+      return Map.of(locator.member, at, "detail", detail);
+    }
+  }
 }

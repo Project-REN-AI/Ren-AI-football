@@ -14,12 +14,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Logs one {@code request completed} line per HTTP request, inside its server span, with its
- * method, path and status. Never logs the query string, headers or body.
+ * method, path and status, except for the health probes. Never logs the query string, headers or
+ * body.
  */
 @Component
 public class AccessLogFilter extends OncePerRequestFilter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(AccessLogFilter.class);
+
+  @Override
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    return HealthProbeConfiguration.isProbe(request);
+  }
 
   @Override
   protected void doFilterInternal(

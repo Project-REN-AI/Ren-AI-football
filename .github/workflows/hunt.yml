@@ -201,7 +201,7 @@ jobs:
         run: |
           bun scripts/hunt/main.ts --result "$RESULT" --layer C3 --sha "$GITHUB_SHA" --run-url "$RUN_URL" --service "$TARGET" \
             --check osv-scanner --kind vulnerability -- \
-            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
+            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles --data-source native --maven-registry https://maven-central.storage-download.googleapis.com/maven2 $TARGET_PATH"
 
       - id: findings
         name: Count findings

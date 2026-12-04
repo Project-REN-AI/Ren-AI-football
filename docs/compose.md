@@ -22,3 +22,35 @@ As portas escutam só em `127.0.0.1`. A UI fica na `3001` do host porque a `3000
 Um serviço manda telemetria para cá com `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318` dentro da rede do Compose, ou `http://localhost:4318` de fora dela.
 
 Para parar: `docker compose down`. Os dados ficam só dentro do container e somem com ele.
+
+## Demonstração com os serviços-exemplo
+
+O profile `examples` sobe os três serviços-exemplo junto com o `otel-lgtm`. Cada um é construído pelo `Dockerfile` do próprio diretório, roda sem root e exporta traces, métricas e logs por OTLP para o `otel-lgtm` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318`), com `OTEL_SERVICE_NAME` igual ao nome do diretório (ADR-0009).
+
+| Serviço          | Porta no host | Porta no container | `mem_limit` |
+| ---------------- | ------------- | ------------------ | ----------- |
+| `go-example`     | `8081`        | `8080`             | `128m`      |
+| `python-example` | `8082`        | `8000`             | `256m`      |
+| `java-example`   | `8083`        | `8080`             | `512m`      |
+
+Com o `otel-lgtm`, o profile soma 2,38 GB dos 10 GB do orçamento. O healthcheck de cada exemplo chama `/readyz` de dentro do container, e esse caminho fica fora de trace, métricas e log de acesso.
+
+1. Suba o profile: `docker compose --profile examples up -d --build`. A primeira construção baixa as dependências de cada linguagem e leva alguns minutos.
+2. Espere os quatro containers ficarem `healthy`: `docker compose --profile examples ps`.
+3. Faça uma requisição a cada exemplo, uma com nome e outra com nome em branco (`422` `example.blank-name`):
+
+   ```sh
+   for port in 8081 8082 8083; do
+     curl -s "http://localhost:$port/greetings?name=Ana"; echo
+     curl -s "http://localhost:$port/greetings?name=%20"; echo
+   done
+   ```
+
+   Guarde o `traceId` de um dos Problemas: é o mesmo id do trace e do log daquela requisição.
+
+4. Abra o Grafana em `http://localhost:3001` e vá em **Explore**:
+   - **Trace:** fonte **Tempo**, aba **Search**, `Service Name` igual a `go-example`, `python-example` ou `java-example`; aparece o span `GET /greetings`. Para achar o do Problema, cole o `traceId` na aba **TraceQL**.
+   - **Métrica:** fonte **Prometheus**, consulta `sum by (job, http_route, http_response_status_code) (http_server_request_duration_seconds_count)`; cada exemplo aparece como `job`, com a rota `/greetings` e os status `200` e `422`. A métrica chega em até um minuto, o intervalo de exportação.
+   - **Log:** fonte **Loki**, consulta `{service_name="go-example"}` (ou outro exemplo); a linha de log de acesso da requisição traz o mesmo `trace_id` do trace.
+
+5. Para parar: `docker compose --profile examples down`.

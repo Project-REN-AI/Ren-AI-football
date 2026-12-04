@@ -10,3 +10,60 @@ services:
       - "127.0.0.1:3001:3000"
       - "127.0.0.1:4317:4317"
       - "127.0.0.1:4318:4318"
+
+  go-example:
+    profiles: [examples]
+    build:
+      context: .
+      dockerfile: services/go-example/Dockerfile
+    mem_limit: 128m
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: go-example
+    ports:
+      - "127.0.0.1:8081:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on: [otel-lgtm]
+
+  python-example:
+    profiles: [examples]
+    build:
+      context: .
+      dockerfile: services/python-example/Dockerfile
+    mem_limit: 256m
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: python-example
+    ports:
+      - "127.0.0.1:8082:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on: [otel-lgtm]
+
+  java-example:
+    profiles: [examples]
+    build:
+      context: .
+      dockerfile: services/java-example/Dockerfile
+    mem_limit: 512m
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: java-example
+    ports:
+      - "127.0.0.1:8083:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    depends_on: [otel-lgtm]

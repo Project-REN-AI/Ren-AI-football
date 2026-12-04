@@ -170,11 +170,11 @@ func checkFile(file *ast.File, info *types.Info, report func(ast.Node, string)) 
 }
 
 func forwardedStatus(decl *ast.FuncDecl, info *types.Info) types.Object {
-	if decl.Recv == nil || decl.Name.Name != "WriteHeader" {
+	if !isWriteHeader(info.Defs[decl.Name]) {
 		return nil
 	}
 	params := decl.Type.Params.List
-	if len(params) != 1 || len(params[0].Names) != 1 {
+	if len(params[0].Names) != 1 {
 		return nil
 	}
 
@@ -199,8 +199,16 @@ func isErrorResponder(fn *types.Func) bool {
 
 func isWriteHeader(object types.Object) bool {
 	fn, ok := object.(*types.Func)
+	if !ok || fn.Name() != "WriteHeader" || fn.Signature().Recv() == nil {
+		return false
+	}
+	params, results := fn.Signature().Params(), fn.Signature().Results()
+	if params.Len() != 1 || results.Len() != 0 {
+		return false
+	}
+	status, isBasic := params.At(0).Type().(*types.Basic)
 
-	return ok && fn.Name() == "WriteHeader" && fn.Signature().Recv() != nil
+	return isBasic && status.Kind() == types.Int
 }
 
 func isNetHTTP(pkg *types.Package) bool {

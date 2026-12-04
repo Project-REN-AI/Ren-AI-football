@@ -85,7 +85,7 @@ jobs:
         run: gitleaks git --no-banner --redact --log-opts="${BASE_SHA}..HEAD" .
 
       - name: typos
-        uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
       - name: lychee (internal links)
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0

@@ -2,7 +2,7 @@
 
 FROM scratch AS maven-home
 
-FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
+FROM eclipse-temurin:27-jdk-alpine-3.24@sha256:3ce6707ba035480069ff65d12265a8806d74fe9fd761987d183dd86362def451 AS build
 WORKDIR /src
 COPY services/java-example/ ./
 RUN --mount=type=cache,target=/root/.m2 \
@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     && ./mvnw --batch-mode --no-transfer-progress -DskipTests package \
     && cp target/java-example-*.jar /tmp/java-example.jar
 
-FROM eclipse-temurin:25.0.5.1_2-jre-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
+FROM eclipse-temurin:27-jre-alpine-3.24@sha256:51f686a5322c0b762dff27e8e94b4b6582d7e71321d3a23b1f3c53b4078aabc5
 WORKDIR /app
 COPY --from=build /tmp/java-example.jar java-example.jar
 USER nobody

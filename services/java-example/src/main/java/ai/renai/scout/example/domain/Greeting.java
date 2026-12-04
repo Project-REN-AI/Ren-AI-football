@@ -7,19 +7,19 @@ public record Greeting(String name) {
   /**
    * Strips surrounding whitespace from {@code name}.
    *
-   * @throws IllegalArgumentException if {@code name} is blank
+   * @throws BlankNameError if {@code name} is blank
    */
   public Greeting {
     name = name.strip();
     if (name.isEmpty()) {
-      throw new IllegalArgumentException("name must not be blank");
+      throw new BlankNameError();
     }
   }
 
   /**
    * Returns a greeting to {@code name} with surrounding whitespace stripped.
    *
-   * @throws IllegalArgumentException if {@code name} is blank
+   * @throws BlankNameError if {@code name} is blank
    */
   public static Greeting to(String name) {
     return new Greeting(name);

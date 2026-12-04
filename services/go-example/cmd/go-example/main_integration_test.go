@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -28,22 +29,25 @@ func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
 	baseURL := startService(t)
 
 	cases := []struct {
-		name       string
-		query      string
-		wantStatus int
-		wantBody   string
+		name            string
+		query           string
+		wantStatus      int
+		wantContentType string
+		wantBody        string
 	}{
-		{name: "addresses the name", query: "name=Scout", wantStatus: http.StatusOK, wantBody: "Hello, Scout!"},
-		{name: "rejects a blank name", query: "name=%20", wantStatus: http.StatusBadRequest, wantBody: "name is blank\n"},
+		{name: "addresses the name", query: "name=Scout", wantStatus: http.StatusOK, wantContentType: "text/plain; charset=utf-8", wantBody: "Hello, Scout!"},
+		{name: "rejects a missing name", query: "", wantStatus: http.StatusBadRequest, wantContentType: "application/problem+json", wantBody: `"parameter":"name"`},
+		{name: "rejects a blank name", query: "name=%20", wantStatus: http.StatusUnprocessableEntity, wantContentType: "application/problem+json", wantBody: `"code":"example.blank-name"`},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			status, body := getText(t, baseURL+"/greetings?"+tc.query)
-			if status != tc.wantStatus || body != tc.wantBody {
-				t.Errorf("GET /greetings?%s = %d %q, want %d %q", tc.query, status, body, tc.wantStatus, tc.wantBody)
+			status, contentType, body := get(t, baseURL+"/greetings?"+tc.query)
+			if status != tc.wantStatus || contentType != tc.wantContentType || !strings.Contains(body, tc.wantBody) {
+				t.Errorf("GET /greetings?%s = %d %q %q, want %d %q containing %q",
+					tc.query, status, contentType, body, tc.wantStatus, tc.wantContentType, tc.wantBody)
 			}
 		})
 	}
@@ -96,7 +100,7 @@ func buildLinuxBinary(t *testing.T) string {
 	return binary
 }
 
-func getText(t *testing.T, url string) (int, string) {
+func get(t *testing.T, url string) (int, string, string) {
 	t.Helper()
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
@@ -116,5 +120,5 @@ func getText(t *testing.T, url string) (int, string) {
 		t.Fatalf("read body: %v", err)
 	}
 
-	return response.StatusCode, string(body)
+	return response.StatusCode, response.Header.Get("Content-Type"), string(body)
 }

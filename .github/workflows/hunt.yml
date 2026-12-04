@@ -180,7 +180,7 @@ jobs:
         run: |
           bun scripts/hunt/main.ts --result "$RESULT" --layer C3 --sha "$GITHUB_SHA" --run-url "$RUN_URL" --service "$TARGET" \
             --check unit --kind test --repeat 2 -- \
-            "$TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer\$Random' '-Djunit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer\$Random' -Djunit.jupiter.execution.order.random.seed=\$SCOUT_TEST_SEED -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed=\$SCOUT_TEST_SEED"
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer\$Random' '-Djunit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer\$Random' -Djunit.jupiter.execution.order.random.seed=\$SCOUT_TEST_SEED -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed=\$SCOUT_TEST_SEED"
 
       - if: ${{ matrix.target.language == 'repository' }}
         name: Install osv-scanner
@@ -201,7 +201,7 @@ jobs:
         run: |
           bun scripts/hunt/main.ts --result "$RESULT" --layer C3 --sha "$GITHUB_SHA" --run-url "$RUN_URL" --service "$TARGET" \
             --check osv-scanner --kind vulnerability -- \
-            "osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
+            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
 
       - id: findings
         name: Count findings

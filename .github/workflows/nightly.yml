@@ -243,13 +243,13 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check static --kind static -- \
-            "$TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check"
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check"
 
       - if: ${{ matrix.target.language == 'java' }}
         name: unit, integration and architecture
         timeout-minutes: 20
         run: |
-          mvn="$TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test"
+          mvn="bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test"
           c4 --check unit --kind test -- "$mvn -DexcludedGroups=architecture,integration"
           c4 --check integration --kind test -- "$mvn -Dgroups=integration"
           c4 --check architecture --kind architecture -- "$mvn -Dgroups=architecture"
@@ -257,7 +257,13 @@ jobs:
       - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.target.path)) != '' }}
         name: image build
         timeout-minutes: 10
-        run: c4 --check image --kind build -- "docker build --file $TARGET_PATH/Dockerfile --tag scout-$TARGET:nightly ."
+        run: |
+          context=""
+          if [ "$LANGUAGE" = java ]; then context="--build-context maven-home=$HOME/.m2"; fi
+          c4 --check image --kind build -- \
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- docker build --progress plain $context --file $TARGET_PATH/Dockerfile --tag scout-$TARGET:nightly ."
+        env:
+          LANGUAGE: ${{ matrix.target.language }}
 
       - if: ${{ matrix.target.language == 'repository' }}
         name: Install gitleaks, lychee and osv-scanner
@@ -299,6 +305,7 @@ jobs:
           c4 --check typos --kind static --fails-on 2 -- "uvx typos==1.52.2"
           c4 --check knip --kind static -- "bun run knip"
           c4 --check compose --kind static -- "docker compose config --quiet && bun scripts/compose-budget/main.ts ."
+          c4 --check problem-registry --kind static -- "bun scripts/problem-registry/main.ts . ${DAY_BASE:+--base $DAY_BASE}"
 
       - if: ${{ matrix.target.language == 'repository' }}
         name: workflows (policy, actionlint, zizmor)
@@ -313,7 +320,7 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check osv-scanner --kind vulnerability -- \
-            "osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
+            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
 
       - if: ${{ matrix.target.language == 'repository' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

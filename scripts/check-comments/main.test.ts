@@ -88,13 +88,12 @@ describe("check-comments on lines added between two refs", () => {
   it.each(LANGUAGES)("accepts each allowed comment in %s", (language) => {
     const mark = LINE_COMMENT[language];
     const repo = createRepo();
-    write(repo, "docs/adr/0004-comentarios-banidos-com-excecoes-fechadas.md", ["# ADR"]);
     const base = commit(repo);
     write(repo, `src/sample.${language}`, [
       SPDX[language],
       `${mark} Retries twice because the provider drops the first call: https://example.com/provider/limits`,
       DECLARATION[language],
-      `${mark} See docs/adr/0004-comentarios-banidos-com-excecoes-fechadas.md`,
+      `${mark} See ADR-0004`,
       DECLARATION[language],
       `${mark} TODO(#42): cache the answer`,
       DECLARATION[language],
@@ -129,14 +128,17 @@ describe("check-comments on lines added between two refs", () => {
     expect(output).toContain(`src/sample.${language}:3:`);
   });
 
-  it("fails an ADR pointer to an ADR that does not exist", () => {
-    const { repo, base } = addedFile("ts", ["// See docs/adr/0099-missing.md", DECLARATION.ts]);
+  it("fails an ADR pointer by path, since ADRs live outside this repository", () => {
+    const { repo, base } = addedFile("ts", [
+      "// See docs/adr/0004-comentarios-banidos-com-excecoes-fechadas.md",
+      DECLARATION.ts,
+    ]);
 
     const { exitCode, output } = checkComments(repo, "--base", base);
 
     expect(exitCode).toBe(1);
     expect(output).toContain("src/sample.ts:2:");
-    expect(output).toContain("docs/adr/0099-missing.md");
+    expect(output).toContain("See ADR-NNNN");
   });
 
   it.each(LANGUAGES)("ignores a violation that was already there before the base in %s", (language) => {
@@ -237,7 +239,7 @@ describe("check-comments on lines added between two refs", () => {
     const separator = language === "java" ? " // " : " -- ";
     const { repo, base } = addedFile(language, [
       `${DECLARATION[language]} ${SUPPRESSION[language]}${separator}#42`,
-      `${DECLARATION[language]} ${SUPPRESSION[language]}${separator}docs/adr/0004-x.md`,
+      `${DECLARATION[language]} ${SUPPRESSION[language]}${separator}ADR-0004`,
       `${DECLARATION[language]} ${SUPPRESSION[language]}${separator}https://github.com/o/r/issues/42`,
     ]);
 

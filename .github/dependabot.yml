@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# See docs/adr/0007-dependabot-no-lugar-do-renovate.md
+# See ADR-0007
 version: 2
 updates:
   - package-ecosystem: bun
@@ -55,7 +55,11 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directory: /web
+    directories:
+      - /web
+      - /services/go-example
+      - /services/python-example
+      - /services/java-example
     schedule:
       interval: weekly
     cooldown:
@@ -65,6 +69,19 @@ updates:
       prefix: chore(deps)
     groups:
       docker:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-compose:
         patterns: ["*"]
 
   - package-ecosystem: github-actions

@@ -3,19 +3,32 @@
 name = "python-example"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["fastapi>=0.165"]
+dependencies = [
+  "fastapi>=0.165",
+  "opentelemetry-api>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+  "opentelemetry-instrumentation-system-metrics>=0.66b3",
+  "opentelemetry-sdk>=1.45.3",
+  "uvicorn>=0.55",
+]
 
 [dependency-groups]
 dev = [
   "httpx2>=2.16.2",
   "import-linter>=2.17",
+  "jsonschema>=4.26.0",
   "mypy>=2.4",
   "psycopg[binary]>=3.3.9",
   "pytest>=9.2",
   "pytest-random-order>=1.2.0",
   "pytest-xdist>=3.8",
+  "pyyaml>=6.0.4",
   "ruff>=0.17",
   "testcontainers[postgres]>=4.15.0",
+  "types-jsonschema>=4.26.0.20261006",
+  "types-pyyaml>=6.0.12.20261122",
 ]
 
 [build-system]
@@ -60,3 +73,9 @@ name = "domain does not import the web framework, its models or HTTP clients"
 type = "forbidden"
 source_modules = ["python_example.domain"]
 forbidden_modules = ["fastapi", "starlette", "pydantic", "httpx2"]
+
+[[tool.importlinter.contracts]]
+name = "domain does not import the OpenTelemetry SDK, its log bridge or the telemetry setup"
+type = "forbidden"
+source_modules = ["python_example.domain"]
+forbidden_modules = ["opentelemetry", "python_example.telemetry"]

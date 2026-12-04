@@ -18,7 +18,29 @@ O Scout reproduz partidas reais em tempo real a partir dos eventos de cada lance
 
 Microsserviços em Java (Spring Boot), Python (FastAPI), Go e TypeScript (Next.js), comunicando por REST, gRPC e eventos no Kafka. Cada tipo de dado fica no banco que serve a ele: PostgreSQL, Cassandra, MongoDB, Redis, Qdrant, OpenSearch e armazenamento de objetos compatível com S3.
 
-O escopo, os domínios e os marcos estão em [`requisitos.md`](./requisitos.md). A linguagem do domínio está em [`GLOSSARY.md`](./GLOSSARY.md). As decisões estão em [`docs/adr/`](./docs/adr/). O ambiente local, com um profile do Docker Compose por fluxo de trabalho, está em [`docs/compose.md`](./docs/compose.md).
+Requisitos, glossário, decisões (ADRs) e specs ficam num repositório privado à parte. O código cita cada decisão como `ADR-NNNN`.
+
+## Ambiente local
+
+O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele tem o `otel-lgtm`, o backend local de traces, métricas e logs, e o profile `examples` com os três serviços-exemplo; como abrir o Grafana e a demonstração com os exemplos estão em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
+
+### Um profile por fluxo de trabalho
+
+- Cada fluxo de trabalho (por exemplo, `ingest`, `live-match`, `assistant`) é um profile do Compose. Sobe-se só o fluxo do dia: `docker compose --profile <fluxo> up`.
+- O serviço que todo fluxo usa fica sem `profiles` e sobe junto com qualquer profile. Ele conta no orçamento de todos.
+- O serviço que só um fluxo usa declara `profiles: [<fluxo>]`. O que serve a mais de um fluxo lista cada um deles.
+- O nome do profile é em inglês, em kebab-case.
+- Um profile por vez. O orçamento é por profile; `--profile "*"` ou dois `--profile` juntos ficam fora dele.
+
+### Orçamento de memória
+
+- Todo serviço declara `mem_limit` (por exemplo, `512m`, `2g`). `0` conta como sem limite, como no Docker.
+- Nenhum profile passa de 10 GB somando os seus serviços e os sem profile. Sobram ~6 GB para IDE, navegador e o próprio Docker.
+
+### O que o CI verifica
+
+- `docker compose config --quiet` valida a sintaxe sem subir container.
+- `bun scripts/compose-budget/main.ts .` lê o que o próprio Compose resolve (`docker compose --profile "*" config`, com `compose.override.yaml`, interpolação e unidades), soma o `mem_limit` por profile e reprova serviço sem limite ou profile acima de 10 GB. O grupo `(no profile)` é o que `docker compose up` sobe sem `--profile`.
 
 ## Hooks locais
 
@@ -29,13 +51,13 @@ git config core.hooksPath .githooks
 ```
 
 - **pre-commit:** `bun fmt --staged` formata só os arquivos em stage.
-- **pre-push:** roda as checagens da C1 que só precisam do Bun, do uv, do JDK e do Go com golangci-lint: formatação, typecheck, lint e teste do workspace `scripts/` e de cada **Serviço Afetado** (os mesmos comandos do job `service` do `ci.yml` no PR), `check-comments` nas linhas adicionadas, a política de workflows e o orçamento do Compose. Os **Serviços Afetados** saem da mesma detecção do CI (`scripts/affected-services`), contra a `develop` do remoto do push. Os checks rodam na árvore de trabalho, então faça push com ela limpa.
+- **pre-push:** roda as checagens da C1 que só precisam do Bun, do uv, do JDK e do Go com golangci-lint: formatação, typecheck, lint e teste do workspace `scripts/` e de cada **Serviço Afetado** (os mesmos comandos do job `service` do `ci.yml` no PR), `check-comments` nas linhas adicionadas, a política de workflows, o orçamento do Compose e o registro de **Códigos de Problema**. Os **Serviços Afetados** saem da mesma detecção do CI (`scripts/affected-services`), contra a `develop` do remoto do push. Os checks rodam na árvore de trabalho, então faça push com ela limpa.
 
 Ficam só no CI as checagens que dependem de ferramenta externa ou do PR: gitleaks, typos, lychee, osv-scanner, govulncheck, `docker compose config`, actionlint, zizmor e o título do PR.
 
 ## Estado
 
-Em fundação (marco M0). Ainda não há código executável.
+Em fundação (marco M0). Por enquanto só os serviços-exemplo rodam, no profile `examples` do Compose.
 
 ## Dados
 

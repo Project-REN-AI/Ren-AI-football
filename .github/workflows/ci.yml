@@ -99,7 +99,9 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           scan() {
             bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- \
-              osv-scanner scan source --recursive --allow-no-lockfiles --format json --output-file "$1" "$2" || [ $? -eq 1 ]
+              osv-scanner scan source --recursive --allow-no-lockfiles \
+                --data-source native --maven-registry https://maven-central.storage-download.googleapis.com/maven2 \
+                --format json --output-file "$1" "$2" || [ $? -eq 1 ]
           }
           scan "$RUNNER_TEMP/osv-base.json" "$RUNNER_TEMP/base"
           scan "$RUNNER_TEMP/osv-head.json" .

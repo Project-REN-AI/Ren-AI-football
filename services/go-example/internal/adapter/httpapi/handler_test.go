@@ -61,6 +61,16 @@ func TestUnknownRouteIsANotFoundProblem(t *testing.T) {
 	}
 }
 
+func TestUncleanPathIsRedirectedNotAProblem(t *testing.T) {
+	t.Parallel()
+
+	got := serveMethod(t, domain.Greet, http.MethodGet, "/x/../greetings?name=Scout")
+
+	if got.status != http.StatusTemporaryRedirect || got.contentType == "application/problem+json" {
+		t.Errorf("GET /x/../greetings = %d %q, want a %d redirect", got.status, got.contentType, http.StatusTemporaryRedirect)
+	}
+}
+
 func TestWrongMethodIsAMethodNotAllowedProblemWithAllow(t *testing.T) {
 	t.Parallel()
 

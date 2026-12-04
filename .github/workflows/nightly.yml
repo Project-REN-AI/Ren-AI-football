@@ -192,7 +192,7 @@ jobs:
         run: c4 --check govulncheck --kind vulnerability --fails-on 3 -- "govulncheck -C $TARGET_PATH ./..."
 
       - if: ${{ matrix.target.language == 'python' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.11.32"
           enable-cache: false
@@ -237,12 +237,6 @@ jobs:
             ~/.m2/wrapper
           key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '**/.mvn/wrapper/maven-wrapper.properties', '.github/workflows/develop-cache.yml') }}
           restore-keys: maven-${{ runner.os }}-
-
-      - if: ${{ matrix.target.language == 'java' }}
-        name: Resolve Maven dependencies and test plugins
-        run: |
-          "$TARGET_PATH/mvnw" -f "$TARGET_PATH/pom.xml" --batch-mode --no-transfer-progress test \
-            -Dtest=NoTestSelected -Dsurefire.failIfNoSpecifiedTests=false
 
       - if: ${{ matrix.target.language == 'java' }}
         name: static (format, compile, Checkstyle, PMD)
@@ -297,7 +291,7 @@ jobs:
           chmod +x "$bin/osv-scanner"
 
       - if: ${{ matrix.target.language == 'repository' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.11.32"
           enable-cache: false
@@ -326,7 +320,7 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check osv-scanner --kind vulnerability -- \
-            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles $TARGET_PATH"
+            "bun scripts/rate-limit-retry/main.ts --attempts 3 --delay 30 -- osv-scanner scan source --recursive --allow-no-lockfiles --data-source native --maven-registry https://maven-central.storage-download.googleapis.com/maven2 $TARGET_PATH"
 
       - if: ${{ matrix.target.language == 'repository' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

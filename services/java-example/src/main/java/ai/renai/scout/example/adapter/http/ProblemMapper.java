@@ -8,6 +8,7 @@ import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -17,19 +18,29 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingPathVariableException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
 
 /**
  * The single translator of errors into Problems, as registered in {@code
  * contracts/problem/codes.yaml}. A {@link DomainError} becomes the Problem of its {@link
  * ProblemCode}. An exception without a mapping, including a {@code DomainError} whose code has none
  * and a server error that Spring MVC raises itself, becomes {@code common.internal-error}, logged
- * once with its cause and never exposed in the response. Client errors that Spring MVC raises keep
- * its default {@link ProblemDetail}.
+ * once with its cause and never exposed in the response. A {@code 400} that Spring MVC raises
+ * becomes {@code common.invalid-request}, with one {@code errors} item per invalid field: a {@code
+ * pointer} into the body or the name of the query, path or header {@code parameter}. Other client
+ * errors that Spring MVC raises keep its default {@link ProblemDetail}.
  */
 @RestControllerAdvice
 public class ProblemMapper extends ResponseEntityExceptionHandler {
@@ -40,10 +51,18 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   private static final Logger LOGGER = LoggerFactory.getLogger(ProblemMapper.class);
   private static final ProblemCode INTERNAL_ERROR = new ProblemCode("common.internal-error");
   private static final String INTERNAL_ERROR_DETAIL = "The server failed to complete the request.";
+  private static final ProblemCode INVALID_REQUEST = new ProblemCode("common.invalid-request");
+  private static final String INVALID_REQUEST_DETAIL =
+      "The request is malformed or has invalid fields.";
+  private static final String MISSING_PARAMETER_DETAIL = "The required parameter is missing.";
+  private static final String WRONG_TYPE_DETAIL = "The value does not have the expected type.";
+  private static final String UNREADABLE_BODY_DETAIL = "The body is not valid JSON.";
   private static final Map<ProblemCode, RegisteredProblem> REGISTERED_PROBLEMS =
       Map.of(
           INTERNAL_ERROR,
           new RegisteredProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Error"),
+          INVALID_REQUEST,
+          new RegisteredProblem(HttpStatus.BAD_REQUEST, "Invalid Request"),
           BlankNameError.CODE,
           new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Blank Name"));
 
@@ -88,7 +107,60 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           .headers(headers)
           .body(internalError(servletRequest.getRequest().getRequestURI()).getBody());
     }
+    if (statusCode.value() == HttpStatus.BAD_REQUEST.value()
+        && request instanceof ServletWebRequest servletRequest) {
+      ProblemDetail problem =
+          problemDetail(
+              INVALID_REQUEST, INVALID_REQUEST_DETAIL, servletRequest.getRequest().getRequestURI());
+      List<Map<String, String>> errors = invalidFields(error);
+      if (!errors.isEmpty()) {
+        problem.setProperty("errors", errors);
+      }
+      return ResponseEntity.status(statusCode).headers(headers).body(problem);
+    }
     return super.handleExceptionInternal(error, body, headers, statusCode, request);
+  }
+
+  private static List<Map<String, String>> invalidFields(Exception error) {
+    return switch (error) {
+      case MissingServletRequestParameterException missing ->
+          List.of(parameter(missing.getParameterName(), MISSING_PARAMETER_DETAIL));
+      case MissingRequestHeaderException missing ->
+          List.of(parameter(missing.getHeaderName(), MISSING_PARAMETER_DETAIL));
+      case MissingRequestCookieException missing ->
+          List.of(parameter(missing.getCookieName(), MISSING_PARAMETER_DETAIL));
+      case MissingPathVariableException missing ->
+          List.of(parameter(missing.getVariableName(), MISSING_PARAMETER_DETAIL));
+      case MethodArgumentTypeMismatchException mismatch ->
+          List.of(parameter(mismatch.getName(), WRONG_TYPE_DETAIL));
+      case HttpMessageNotReadableException unreadable -> List.of(bodyField(unreadable));
+      default -> List.of();
+    };
+  }
+
+  private static Map<String, String> bodyField(HttpMessageNotReadableException unreadable) {
+    if (unreadable.getCause() instanceof DatabindException mismatch) {
+      return pointer(jsonPointer(mismatch.getPath()), WRONG_TYPE_DETAIL);
+    }
+    return pointer("", UNREADABLE_BODY_DETAIL);
+  }
+
+  private static String jsonPointer(List<JacksonException.Reference> path) {
+    StringBuilder pointer = new StringBuilder();
+    for (JacksonException.Reference reference : path) {
+      String propertyName = reference.getPropertyName();
+      String token = propertyName == null ? String.valueOf(reference.getIndex()) : propertyName;
+      pointer.append('/').append(token.replace("~", "~0").replace("/", "~1"));
+    }
+    return pointer.toString();
+  }
+
+  private static Map<String, String> parameter(String name, String detail) {
+    return Map.of("parameter", name, "detail", detail);
+  }
+
+  private static Map<String, String> pointer(String pointer, String detail) {
+    return Map.of("pointer", pointer, "detail", detail);
   }
 
   private ResponseEntity<ProblemDetail> internalError(String path) {
@@ -96,6 +168,11 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   }
 
   private ResponseEntity<ProblemDetail> problem(ProblemCode code, String detail, String path) {
+    ProblemDetail problem = problemDetail(code, detail, path);
+    return ResponseEntity.status(problem.getStatus()).body(problem);
+  }
+
+  private ProblemDetail problemDetail(ProblemCode code, String detail, String path) {
     RegisteredProblem registered = REGISTERED_PROBLEMS.get(code);
     if (registered == null) {
       throw new IllegalArgumentException("problem code without mapping: " + code);
@@ -109,7 +186,7 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
     if (span != null) {
       problem.setProperty("traceId", span.context().traceId());
     }
-    return ResponseEntity.status(registered.status()).body(problem);
+    return problem;
   }
 
   private record RegisteredProblem(HttpStatus status, String title) {}

@@ -106,6 +106,7 @@ describe("pre-push CLI", () => {
     expect(output).toContain("workflow policy: ok");
     expect(output).toContain("compose budget: ok");
     expect(output).toContain("problem registry: ok (1 codes)");
+    expect(output).toContain("runtime version: ok");
     for (const check of ["format:check", "typecheck", "lint", "test"]) expect(output).toContain(`ran web ${check}`);
     expect(output).toContain("affected services: web");
     expect(output).not.toContain("scouting");
@@ -205,6 +206,21 @@ describe("pre-push CLI", () => {
 
     expect(output).toContain(`code common.not-found: removed since ${base}`);
     expect(output).toMatch(/pre-push failed: bun \S+problem-registry\/main\.ts \. --base/);
+    expect(exitCode).toBe(1);
+  });
+
+  it("fails when a Dockerfile leaves the runtime version its service declares", () => {
+    const base = commit("base");
+    write("services/scouting/.python-version", "3.13\n");
+    write("services/scouting/Dockerfile", "FROM python:3.15.2-slim-trixie\n");
+    const target = commit("bump the python image");
+
+    const { exitCode, output } = prePush(pushLine(target), "--base", base);
+
+    expect(output).toContain(
+      "python:3.15.2-slim-trixie is python 3.15, services/scouting/.python-version declares 3.13",
+    );
+    expect(output).toMatch(/pre-push failed: bun \S+runtime-version\/main\.ts \./);
     expect(exitCode).toBe(1);
   });
 

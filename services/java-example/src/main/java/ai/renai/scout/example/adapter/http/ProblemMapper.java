@@ -30,6 +30,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.databind.DatabindException;
 
 /**
@@ -137,10 +138,13 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   }
 
   private static FieldError bodyFieldError(HttpMessageNotReadableException unreadable) {
-    if (unreadable.getCause() instanceof DatabindException databind) {
-      return FieldError.pointer(jsonPointer(databind.getPath()), WRONG_TYPE_DETAIL);
-    }
-    return FieldError.pointer("", UNREADABLE_BODY_DETAIL);
+    return switch (unreadable.getCause()) {
+      case DatabindException invalidValue ->
+          FieldError.pointer(jsonPointer(invalidValue.getPath()), WRONG_TYPE_DETAIL);
+      case InputCoercionException invalidValue ->
+          FieldError.pointer(jsonPointer(invalidValue.getPath()), WRONG_TYPE_DETAIL);
+      case null, default -> FieldError.pointer("", UNREADABLE_BODY_DETAIL);
+    };
   }
 
   private static String jsonPointer(List<JacksonException.Reference> path) {

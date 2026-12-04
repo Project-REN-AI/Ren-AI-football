@@ -127,6 +127,17 @@ class ProblemHttpTest {
   }
 
   @Test
+  void bodyMemberOutOfRangeIsAnInvalidRequestPointingAtTheMember(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange(BODY_ROUTE, "{\"match\": {\"home/away\": [1, 99999999999]}}", output))
+        .satisfies(
+            isRegisteredProblem(INVALID_REQUEST, BODY_ROUTE),
+            hasErrors(pointerError("/match/home~1away/1", WRONG_TYPE)),
+            accessLogLineHasTheTraceIdAndStatus(400),
+            hasNoErrorLogLine());
+  }
+
+  @Test
   void bodyThatIsNotJsonIsAnInvalidRequestPointingAtTheWholeBody(CapturedOutput output)
       throws IOException, InterruptedException {
     assertThat(exchange(BODY_ROUTE, "{\"match\": ", output))

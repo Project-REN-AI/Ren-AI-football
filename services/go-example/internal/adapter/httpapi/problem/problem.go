@@ -7,6 +7,7 @@ package problem
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -19,7 +20,9 @@ const (
 	typeBase  = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
 	mediaType = "application/problem+json"
 
-	internalErrorDetail = "The server failed to handle the request."
+	internalErrorDetail    = "The server failed to handle the request."
+	notFoundDetail         = "No resource exists at this path."
+	methodNotAllowedDetail = "The resource does not support this method; see the Allow header."
 )
 
 type entry struct {
@@ -30,6 +33,12 @@ type entry struct {
 
 var internalError = entry{code: "common.internal-error", status: http.StatusInternalServerError, title: "Internal Error"}
 
+var notFound = entry{code: "common.not-found", status: http.StatusNotFound, title: "Not Found"}
+
+var methodNotAllowed = entry{code: "common.method-not-allowed", status: http.StatusMethodNotAllowed, title: "Method Not Allowed"}
+
+var invalidRequest = entry{code: "common.invalid-request", status: http.StatusBadRequest, title: "Invalid Request"}
+
 var blankName = entry{code: domain.BlankNameCode, status: http.StatusUnprocessableEntity, title: "Blank Name"}
 
 var domainEntries = map[domain.ProblemCode]entry{
@@ -37,13 +46,51 @@ var domainEntries = map[domain.ProblemCode]entry{
 }
 
 type body struct {
-	Type     string `json:"type"`
-	Title    string `json:"title"`
-	Status   int    `json:"status"`
-	Detail   string `json:"detail"`
-	Code     string `json:"code"`
-	TraceID  string `json:"traceId"`
-	Instance string `json:"instance"`
+	Type     string       `json:"type"`
+	Title    string       `json:"title"`
+	Status   int          `json:"status"`
+	Detail   string       `json:"detail"`
+	Code     string       `json:"code"`
+	TraceID  string       `json:"traceId"`
+	Instance string       `json:"instance"`
+	Errors   []FieldError `json:"errors,omitempty"`
+}
+
+// FieldError is one invalid field of a request, located either by a JSON
+// Pointer into the body or by the name of a query, path or header parameter.
+// Build it with BodyFieldError or ParameterError.
+type FieldError struct {
+	locator locator
+	at      string
+	detail  string
+}
+
+type locator string
+
+const (
+	pointerLocator   locator = "pointer"
+	parameterLocator locator = "parameter"
+)
+
+// MarshalJSON encodes f as {"<pointer|parameter>": at, "detail": detail}.
+func (f FieldError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{string(f.locator): f.at, "detail": f.detail})
+}
+
+func BodyFieldError(pointer, detail string) FieldError {
+	return FieldError{locator: pointerLocator, at: pointer, detail: detail}
+}
+
+// MissingParameter returns the ParameterError of the required parameter
+// called name that the request lacks.
+func MissingParameter(name string) FieldError {
+	return ParameterError(name, name+" is required")
+}
+
+// ParameterError returns the FieldError of the query, path or header
+// parameter called name.
+func ParameterError(name, detail string) FieldError {
+	return FieldError{locator: parameterLocator, at: name, detail: detail}
 }
 
 // Writer writes Problems and logs the causes it does not expose.
@@ -56,7 +103,7 @@ func NewWriter(logger *slog.Logger) Writer {
 	return Writer{logger: logger}
 }
 
-func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detail string) {
+func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detail string, fieldErrors ...FieldError) {
 	encoded, _ := json.Marshal(body{
 		Type:     typeBase + string(kind.code) + ".md",
 		Title:    kind.title,
@@ -65,6 +112,7 @@ func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detai
 		Code:     string(kind.code),
 		TraceID:  trace.SpanContextFromContext(r.Context()).TraceID().String(),
 		Instance: r.URL.EscapedPath(),
+		Errors:   fieldErrors,
 	})
 	w.Header().Set("Content-Type", mediaType)
 	w.WriteHeader(kind.status)
@@ -92,4 +140,60 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 
 	pw.logger.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
 	pw.write(w, r, internalError, internalErrorDetail)
+}
+
+// Unrouted returns a handler that serves mux, except that the 404 and 405
+// the ServeMux replies to a request no pattern matches become Problems:
+// common.not-found, and common.method-not-allowed keeping the Allow header
+// the ServeMux computed. Every other ServeMux reply, such as its redirects,
+// passes through unchanged.
+func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fallback, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+
+			return
+		}
+
+		reply := &unroutedReply{header: http.Header{}}
+		fallback.ServeHTTP(reply, r)
+
+		switch reply.status {
+		case http.StatusNotFound:
+			pw.write(w, r, notFound, notFoundDetail)
+		case http.StatusMethodNotAllowed:
+			w.Header().Set("Allow", reply.header.Get("Allow"))
+			pw.write(w, r, methodNotAllowed, methodNotAllowedDetail)
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	})
+}
+
+type unroutedReply struct {
+	header http.Header
+	status int
+}
+
+func (d *unroutedReply) Header() http.Header { return d.header }
+
+func (d *unroutedReply) WriteHeader(status int) { d.status = status }
+
+func (d *unroutedReply) Write(body []byte) (int, error) { return len(body), nil }
+
+// WriteInvalidRequest responds to r with a common.invalid-request Problem
+// listing one FieldError per invalid field, first included, so the list is
+// never empty.
+func (pw Writer) WriteInvalidRequest(w http.ResponseWriter, r *http.Request, first FieldError, rest ...FieldError) {
+	fieldErrors := append([]FieldError{first}, rest...)
+	pw.write(w, r, invalidRequest, invalidRequestDetail(len(fieldErrors)), fieldErrors...)
+}
+
+func invalidRequestDetail(count int) string {
+	if count == 1 {
+		return "The request has 1 invalid field."
+	}
+
+	return fmt.Sprintf("The request has %d invalid fields.", count)
 }

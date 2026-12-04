@@ -4,6 +4,7 @@ workdir: .
 
 excludeFiles:
   - '_test\.go$'
+  - '/testdata/'
 
 allow:
   depOnAnyVendor: false

@@ -33,6 +33,7 @@ const (
 type exchange struct {
 	status      int
 	contentType string
+	allow       string
 	body        []byte
 	problem     map[string]any
 	logLines    []map[string]any
@@ -44,6 +45,68 @@ func TestBlankNameIsAnUnprocessableProblem(t *testing.T) {
 	got := serve(t, domain.Greet, "/greetings?name=%20%20")
 
 	assertProblem(t, got, http.StatusUnprocessableEntity, "example.blank-name")
+	assertLogLine(t, got, "INFO", "")
+}
+
+func TestUnknownRouteIsANotFoundProblem(t *testing.T) {
+	t.Parallel()
+
+	got := serveMethod(t, domain.Greet, http.MethodGet, "/matches?season=2026")
+
+	assertProblemAt(t, got, http.StatusNotFound, "common.not-found", "/matches")
+	assertLogLine(t, got, "INFO", "")
+
+	if got.allow != "" {
+		t.Errorf("Allow = %q, want none on a 404", got.allow)
+	}
+}
+
+func TestServeMuxRepliesOtherThanNotFoundAndMethodNotAllowedPassThrough(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		method, target string
+		wantStatus     int
+	}{
+		{method: http.MethodGet, target: "/x/../greetings?name=Scout", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodPost, target: "/x/../greetings", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodPost, target: "//greetings", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodGet, target: "*", wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
+			t.Parallel()
+
+			got := serveMethod(t, domain.Greet, tc.method, tc.target)
+
+			if got.status != tc.wantStatus || got.contentType == "application/problem+json" {
+				t.Errorf("%s %s = %d %q, want the ServeMux %d", tc.method, tc.target, got.status, got.contentType, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestWrongMethodIsAMethodNotAllowedProblemWithAllow(t *testing.T) {
+	t.Parallel()
+
+	got := serveMethod(t, domain.Greet, http.MethodPost, "/greetings?name=Scout")
+
+	assertProblem(t, got, http.StatusMethodNotAllowed, "common.method-not-allowed")
+	assertLogLine(t, got, "INFO", "")
+
+	if got.allow != "GET, HEAD" {
+		t.Errorf("Allow = %q, want %q", got.allow, "GET, HEAD")
+	}
+}
+
+func TestMissingNameIsAnInvalidRequestPointingAtTheParameter(t *testing.T) {
+	t.Parallel()
+
+	got := serve(t, domain.Greet, "/greetings")
+
+	assertProblem(t, got, http.StatusBadRequest, "common.invalid-request")
+	assertFieldErrors(t, got, map[string]any{"parameter": "name"})
 	assertLogLine(t, got, "INFO", "")
 }
 
@@ -86,6 +149,12 @@ func TestUnmappedDomainErrorIsAnInternalProblemLoggedWithItsCode(t *testing.T) {
 func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	t.Helper()
 
+	return serveMethod(t, greet, http.MethodGet, target)
+}
+
+func serveMethod(t *testing.T, greet httpapi.Greeter, method, target string) exchange {
+	t.Helper()
+
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "go-example", &stdout)
@@ -99,7 +168,7 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 		}
 	})
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	request := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	request.Header.Set("traceparent", knownTraceparent)
 
 	recorder := httptest.NewRecorder()
@@ -108,6 +177,7 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	got := exchange{
 		status:      recorder.Code,
 		contentType: recorder.Header().Get("Content-Type"),
+		allow:       recorder.Header().Get("Allow"),
 		body:        recorder.Body.Bytes(),
 		logLines:    jsonLines(t, stdout.String()),
 	}
@@ -117,6 +187,12 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 }
 
 func assertProblem(t *testing.T, got exchange, status int, code string) {
+	t.Helper()
+
+	assertProblemAt(t, got, status, code, "/greetings")
+}
+
+func assertProblemAt(t *testing.T, got exchange, status int, code, instance string) {
 	t.Helper()
 
 	registered := registryEntry(t, code)
@@ -140,11 +216,33 @@ func assertProblem(t *testing.T, got exchange, status int, code string) {
 		"status":   float64(status),
 		"code":     code,
 		"traceId":  knownTraceID,
-		"instance": "/greetings",
+		"instance": instance,
 	}
 	for key, value := range want {
 		if got.problem[key] != value {
 			t.Errorf("%s = %v, want %v in %s", key, got.problem[key], value, got.body)
+		}
+	}
+}
+
+func assertFieldErrors(t *testing.T, got exchange, want ...map[string]any) {
+	t.Helper()
+
+	items, _ := got.problem["errors"].([]any)
+	if len(items) != len(want) {
+		t.Fatalf("errors = %v, want %d items in %s", got.problem["errors"], len(want), got.body)
+	}
+
+	for i, wantItem := range want {
+		item, _ := items[i].(map[string]any)
+		for key, value := range wantItem {
+			if item[key] != value {
+				t.Errorf("errors[%d].%s = %v, want %v in %s", i, key, item[key], value, got.body)
+			}
+		}
+
+		if detail, _ := item["detail"].(string); detail == "" {
+			t.Errorf("errors[%d] has no detail in %s", i, got.body)
 		}
 	}
 }

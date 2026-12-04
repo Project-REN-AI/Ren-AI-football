@@ -33,10 +33,12 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -70,6 +72,36 @@ class ProblemHttpTest {
             isRegisteredProblem("example.blank-name", "/greetings"),
             problemHas("detail", "name must not be blank"),
             accessLogLineHasTheTraceIdAndStatus(422),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void unknownRouteIsTheNotFoundProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/nowhere?token=abc", output))
+        .satisfies(
+            isRegisteredProblem("common.not-found", "/nowhere"),
+            bodyDoesNotContain("token"),
+            accessLogLineHasTheTraceIdAndStatus(404),
+            hasNoErrorLogLine());
+  }
+
+  @Test
+  void notFoundStatusRaisedByHandlerIsTheNotFoundProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/failures/not-found", output))
+        .satisfies(
+            isRegisteredProblem("common.not-found", "/failures/not-found"), hasNoErrorLogLine());
+  }
+
+  @Test
+  void methodTheRouteDoesNotAcceptIsTheMethodNotAllowedProblem(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("DELETE", "/greetings?name=Ada", output))
+        .satisfies(
+            isRegisteredProblem("common.method-not-allowed", "/greetings"),
+            headerIs("Allow", "GET"),
+            accessLogLineHasTheTraceIdAndStatus(405),
             hasNoErrorLogLine());
   }
 
@@ -136,6 +168,11 @@ class ProblemHttpTest {
     return exchange -> assertThat(exchange.problem()).containsEntry(member, value);
   }
 
+  private static ThrowingConsumer<Exchange> headerIs(String name, String value) {
+    return exchange ->
+        assertThat(exchange.response().headers().allValues(name)).containsExactly(value);
+  }
+
   private static ThrowingConsumer<Exchange> bodyDoesNotContain(String... leaks) {
     return exchange -> assertThat(exchange.response().body()).doesNotContain(leaks);
   }
@@ -182,10 +219,16 @@ class ProblemHttpTest {
 
   private Exchange exchange(String pathAndQuery, CapturedOutput output)
       throws IOException, InterruptedException {
+    return exchange("GET", pathAndQuery, output);
+  }
+
+  private Exchange exchange(String method, String pathAndQuery, CapturedOutput output)
+      throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request =
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
               .header("traceparent", TRACEPARENT)
+              .method(method, HttpRequest.BodyPublishers.noBody())
               .build();
       return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
     }
@@ -239,6 +282,11 @@ class ProblemHttpTest {
     @GetMapping("/failures/missing-path-variable")
     String failWithMissingPathVariable(@PathVariable String absent) {
       return absent;
+    }
+
+    @GetMapping("/failures/not-found")
+    String failWithNotFoundStatus() {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "greeting gone");
     }
 
     @GetMapping("/failures/unmapped-domain-error")

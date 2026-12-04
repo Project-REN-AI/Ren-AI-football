@@ -37,7 +37,7 @@ class HealthProbeHttpTest {
   private static final String TRACEPARENT =
       "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
   private static final String GREETING = "/greetings?name=Scout";
-  private static final String HTTP_SERVER_REQUESTS = "http.server.requests";
+  private static final String REQUEST_DURATION = "http.server.request.duration";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @LocalServerPort private int port;
@@ -84,8 +84,8 @@ class HealthProbeHttpTest {
   }
 
   private List<String> routeMetricUris() {
-    return meters.find(HTTP_SERVER_REQUESTS).meters().stream()
-        .map(meter -> meter.getId().getTag("uri"))
+    return meters.find(REQUEST_DURATION).meters().stream()
+        .map(meter -> meter.getId().getTag("http.route"))
         .toList();
   }
 

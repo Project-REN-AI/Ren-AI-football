@@ -19,7 +19,9 @@ const (
 	typeBase  = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
 	mediaType = "application/problem+json"
 
-	internalErrorDetail = "The server failed to handle the request."
+	internalErrorDetail    = "The server failed to handle the request."
+	notFoundDetail         = "No resource exists at this path."
+	methodNotAllowedDetail = "The resource does not support this method; see the Allow header."
 )
 
 type entry struct {
@@ -29,6 +31,10 @@ type entry struct {
 }
 
 var internalError = entry{code: "common.internal-error", status: http.StatusInternalServerError, title: "Internal Error"}
+
+var notFound = entry{code: "common.not-found", status: http.StatusNotFound, title: "Not Found"}
+
+var methodNotAllowed = entry{code: "common.method-not-allowed", status: http.StatusMethodNotAllowed, title: "Method Not Allowed"}
 
 var blankName = entry{code: domain.BlankNameCode, status: http.StatusUnprocessableEntity, title: "Blank Name"}
 
@@ -93,3 +99,42 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	pw.logger.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
 	pw.write(w, r, internalError, internalErrorDetail)
 }
+
+// Unrouted returns a handler that serves mux, except that a request no
+// pattern of mux matches gets a Problem instead of the ServeMux plain-text
+// reply: common.method-not-allowed, keeping the Allow header the ServeMux
+// computed, when the path matches a pattern under another method, and
+// common.not-found otherwise. Redirects of the ServeMux pass through.
+func (pw Writer) Unrouted(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fallback, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+
+			return
+		}
+
+		reply := &discardedReply{header: http.Header{}}
+		fallback.ServeHTTP(reply, r)
+
+		if reply.status != http.StatusMethodNotAllowed {
+			pw.write(w, r, notFound, notFoundDetail)
+
+			return
+		}
+
+		w.Header().Set("Allow", reply.header.Get("Allow"))
+		pw.write(w, r, methodNotAllowed, methodNotAllowedDetail)
+	})
+}
+
+type discardedReply struct {
+	header http.Header
+	status int
+}
+
+func (d *discardedReply) Header() http.Header { return d.header }
+
+func (d *discardedReply) WriteHeader(status int) { d.status = status }
+
+func (d *discardedReply) Write(body []byte) (int, error) { return len(body), nil }

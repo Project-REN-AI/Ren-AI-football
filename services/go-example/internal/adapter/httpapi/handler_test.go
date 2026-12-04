@@ -33,6 +33,7 @@ const (
 type exchange struct {
 	status      int
 	contentType string
+	allow       string
 	body        []byte
 	problem     map[string]any
 	logLines    []map[string]any
@@ -45,6 +46,32 @@ func TestBlankNameIsAnUnprocessableProblem(t *testing.T) {
 
 	assertProblem(t, got, http.StatusUnprocessableEntity, "example.blank-name")
 	assertLogLine(t, got, "INFO", "")
+}
+
+func TestUnknownRouteIsANotFoundProblem(t *testing.T) {
+	t.Parallel()
+
+	got := serveMethod(t, domain.Greet, http.MethodGet, "/matches?season=2026")
+
+	assertProblemAt(t, got, http.StatusNotFound, "common.not-found", "/matches")
+	assertLogLine(t, got, "INFO", "")
+
+	if got.allow != "" {
+		t.Errorf("Allow = %q, want none on a 404", got.allow)
+	}
+}
+
+func TestWrongMethodIsAMethodNotAllowedProblemWithAllow(t *testing.T) {
+	t.Parallel()
+
+	got := serveMethod(t, domain.Greet, http.MethodPost, "/greetings?name=Scout")
+
+	assertProblem(t, got, http.StatusMethodNotAllowed, "common.method-not-allowed")
+	assertLogLine(t, got, "INFO", "")
+
+	if got.allow != "GET, HEAD" {
+		t.Errorf("Allow = %q, want %q", got.allow, "GET, HEAD")
+	}
 }
 
 func TestUnexpectedErrorIsAnInternalProblemThatHidesTheCause(t *testing.T) {
@@ -86,6 +113,12 @@ func TestUnmappedDomainErrorIsAnInternalProblemLoggedWithItsCode(t *testing.T) {
 func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	t.Helper()
 
+	return serveMethod(t, greet, http.MethodGet, target)
+}
+
+func serveMethod(t *testing.T, greet httpapi.Greeter, method, target string) exchange {
+	t.Helper()
+
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "go-example", &stdout)
@@ -99,7 +132,7 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 		}
 	})
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	request := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	request.Header.Set("traceparent", knownTraceparent)
 
 	recorder := httptest.NewRecorder()
@@ -108,6 +141,7 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 	got := exchange{
 		status:      recorder.Code,
 		contentType: recorder.Header().Get("Content-Type"),
+		allow:       recorder.Header().Get("Allow"),
 		body:        recorder.Body.Bytes(),
 		logLines:    jsonLines(t, stdout.String()),
 	}
@@ -117,6 +151,12 @@ func serve(t *testing.T, greet httpapi.Greeter, target string) exchange {
 }
 
 func assertProblem(t *testing.T, got exchange, status int, code string) {
+	t.Helper()
+
+	assertProblemAt(t, got, status, code, "/greetings")
+}
+
+func assertProblemAt(t *testing.T, got exchange, status int, code, instance string) {
 	t.Helper()
 
 	registered := registryEntry(t, code)
@@ -140,7 +180,7 @@ func assertProblem(t *testing.T, got exchange, status int, code string) {
 		"status":   float64(status),
 		"code":     code,
 		"traceId":  knownTraceID,
-		"instance": "/greetings",
+		"instance": instance,
 	}
 	for key, value := range want {
 		if got.problem[key] != value {

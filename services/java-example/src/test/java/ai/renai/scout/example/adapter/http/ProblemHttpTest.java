@@ -33,7 +33,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -99,6 +101,16 @@ class ProblemHttpTest {
             isRegisteredProblem("common.internal-error", "/failures/unmapped-domain-error"),
             bodyDoesNotContain("never-mapped", "this rule has no problem mapping"),
             errorLineHas("problem.code", "example.never-mapped"));
+  }
+
+  @Test
+  void serverErrorSpringMvcRaisesItselfIsAnInternalErrorLoggedWithItsCause(CapturedOutput output)
+      throws IOException, InterruptedException {
+    assertThat(exchange("/failures/missing-path-variable", output))
+        .satisfies(
+            isRegisteredProblem("common.internal-error", "/failures/missing-path-variable"),
+            bodyDoesNotContain(MissingPathVariableException.class.getSimpleName(), "absent"),
+            errorLineHas("exception.type", MissingPathVariableException.class.getName()));
   }
 
   private static ThrowingConsumer<Exchange> isRegisteredProblem(String code, String instance) {
@@ -222,6 +234,11 @@ class ProblemHttpTest {
     @GetMapping("/failures/unexpected")
     String failUnexpectedly() {
       throw new LeakyFailureException(LEAKED_CAUSE);
+    }
+
+    @GetMapping("/failures/missing-path-variable")
+    String failWithMissingPathVariable(@PathVariable String absent) {
+      return absent;
     }
 
     @GetMapping("/failures/unmapped-domain-error")

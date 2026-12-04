@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.example.domain;
 
+import java.util.Objects;
+
 /**
  * A business rule violation detected by the domain, identified by its {@link ProblemCode}.
  *
@@ -26,6 +28,6 @@ public abstract class DomainError extends RuntimeException {
 
   /** Returns the English detail of this violation, for developers. */
   public String detail() {
-    return String.valueOf(getMessage());
+    return Objects.requireNonNull(getMessage());
   }
 }

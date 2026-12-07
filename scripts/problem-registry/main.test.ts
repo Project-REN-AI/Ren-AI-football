@@ -112,13 +112,40 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
     expect(exitCode).toBe(1);
   });
 
+  it.each([
+    "foundation",
+    "observability",
+    "testing",
+    "catalog",
+    "ingestion",
+    "live",
+    "xg",
+    "style",
+    "search",
+    "rag",
+    "analytics",
+    "agent",
+    "security",
+    "resilience",
+    "platform",
+    "formal",
+    "bonus",
+    "cloud",
+  ])("passes a code prefixed by the %s domain", (domain) => {
+    const code = `${domain}.something-wrong`;
+    const { exitCode, output } = runRegistryCheck({ ...registry(code), ...pages(code) });
+
+    expect(output).toContain("problem registry: ok (1 codes)");
+    expect(exitCode).toBe(0);
+  });
+
   it("fails a well-formed code whose prefix is not a known domain, common or example", () => {
     const { exitCode, output } = runRegistryCheck({
       ...registry("billing.card-declined"),
       ...pages("billing.card-declined"),
     });
 
-    expect(output).toContain("code billing.card-declined: prefix billing is not one of common, example");
+    expect(output).toContain("code billing.card-declined: prefix billing is not one of common, example, foundation");
     expect(exitCode).toBe(1);
   });
 
@@ -261,6 +288,14 @@ describe("problem registry CLI", { timeout: 30_000 }, () => {
         'ATTRIBUTE = "http.route"',
         'MESSAGE = "see example.blank-names for details"',
         'IMPORT = "./common.ts"',
+        'STYLESHEET = "style.css"',
+        'SASS = "style.scss"',
+        'PAGE = "search.html"',
+        'ICON = "live.svg"',
+        'LOGO = "cloud.png"',
+        'NOTICE = "security.txt"',
+        'SCRIPT = "platform.sh"',
+        'BUNDLE = "agent.js"',
         "",
       ].join("\n"),
       "web/src/domain/notes.md": '"common.not-registered"\n',

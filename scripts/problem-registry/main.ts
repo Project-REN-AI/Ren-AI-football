@@ -33,14 +33,55 @@ const FILE_OR_HOST_SUFFIXES: ReadonlySet<string> = new Set([
   "toml",
   "xml",
   "md",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "css",
+  "scss",
+  "html",
+  "svg",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "ico",
+  "txt",
+  "sh",
+  "env",
+  "log",
+  "csv",
+  "sql",
 ]);
 
 const KEBAB_CASE = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 const PROBLEM_CODE_BODY = `(?<domain>${KEBAB_CASE})\\.(?<name>${KEBAB_CASE})`;
 const PROBLEM_CODE = new RegExp(`^${PROBLEM_CODE_BODY}$`);
 const QUOTED_PROBLEM_CODE = new RegExp(`(["'\`])(?<code>${PROBLEM_CODE_BODY})\\1`, "g");
-// See ADR-0008.
-const PROBLEM_CODE_DOMAINS: readonly string[] = ["common", "example"];
+// See ADR-0011.
+const PROBLEM_CODE_DOMAINS: readonly string[] = [
+  "common",
+  "example",
+  "foundation",
+  "observability",
+  "testing",
+  "catalog",
+  "ingestion",
+  "live",
+  "xg",
+  "style",
+  "search",
+  "rag",
+  "analytics",
+  "agent",
+  "security",
+  "resilience",
+  "platform",
+  "formal",
+  "bonus",
+  "cloud",
+];
 
 interface ProblemCodeEntry {
   readonly code: string;

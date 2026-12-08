@@ -129,9 +129,12 @@ jobs:
         run: c4 --check react-doctor --kind static -- "bun run --cwd $TARGET_PATH --if-present doctor:full"
 
       - if: ${{ matrix.target.language == 'typescript' }}
-        name: unit (isolated)
+        name: unit (isolated), integration and architecture
         timeout-minutes: 10
-        run: c4 --check unit --kind test -- "bun run --cwd $TARGET_PATH test --isolate"
+        run: |
+          c4 --check unit --kind test -- "bun run --cwd $TARGET_PATH test:unit --isolate"
+          c4 --check integration --kind test -- "bun run --cwd $TARGET_PATH --if-present test:integration"
+          c4 --check architecture --kind architecture -- "bun run --cwd $TARGET_PATH --if-present test:architecture"
 
       - if: ${{ matrix.target.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

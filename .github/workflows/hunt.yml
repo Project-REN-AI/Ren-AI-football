@@ -87,7 +87,7 @@ jobs:
         run: |
           bun scripts/hunt/main.ts --result "$RESULT" --layer C3 --sha "$GITHUB_SHA" --run-url "$RUN_URL" --service "$TARGET" \
             --check unit --kind test --repeat 3 -- \
-            "bun run --cwd $TARGET_PATH test --sequence.shuffle --sequence.seed=\$SCOUT_TEST_SEED"
+            "bun run --cwd $TARGET_PATH test:unit --sequence.shuffle --sequence.seed=\$SCOUT_TEST_SEED"
 
       - if: ${{ matrix.target.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

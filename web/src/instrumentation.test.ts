@@ -31,7 +31,7 @@ function runProbe(otel: Record<string, string>): Promise<number | null> {
     if (name.startsWith("OTEL_") || name.startsWith("VERCEL")) delete env[name];
   }
   const child = spawn("bun", [probe], {
-    env: { ...env, OTEL_BSP_SCHEDULE_DELAY: "10", ...otel },
+    env: { ...env, ...otel },
     stdio: "ignore",
   });
   return new Promise((resolve) => child.on("exit", resolve));

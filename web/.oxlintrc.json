@@ -11,7 +11,224 @@
     "typescript/await-thenable": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/restrict-template-expressions": "error",
-    "typescript/switch-exhaustiveness-check": "error"
+    "typescript/switch-exhaustiveness-check": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@vitest/spy",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "name": "tinyspy",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "name": "sinon",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "name": "testcontainers",
+            "message": "Testcontainers needs Docker: import it only in a *.integration.test.ts file (ADR-0015)."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["@testcontainers/*"],
+            "message": "Testcontainers needs Docker: import it only in a *.integration.test.ts file (ADR-0015)."
+          }
+        ]
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+      },
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+      }
+    ]
   },
-  "ignorePatterns": ["node_modules", ".next", "next-env.d.ts"]
+  "ignorePatterns": ["node_modules", ".next", "next-env.d.ts"],
+  "overrides": [
+    {
+      "files": ["**/*.test.{ts,tsx,mts,cts}", "**/testing/**", "acceptance/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@vitest/spy",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "tinyspy",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "sinon",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "timers/promises",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "node:timers",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "timers",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "testcontainers",
+                "message": "Testcontainers needs Docker: import it only in a *.integration.test.ts file (ADR-0015)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@testcontainers/*"],
+                "message": "Testcontainers needs Docker: import it only in a *.integration.test.ts file (ADR-0015)."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "vi",
+            "property": "mock",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "object": "vi",
+            "property": "fn",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "object": "vi",
+            "property": "spyOn",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "object": "vi",
+            "property": "doMock",
+            "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+          },
+          {
+            "object": "globalThis",
+            "property": "setTimeout",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "globalThis",
+            "property": "setInterval",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "globalThis",
+            "property": "setImmediate",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "window",
+            "property": "setTimeout",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "window",
+            "property": "setInterval",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "window",
+            "property": "setImmediate",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "object": "Bun",
+            "property": "sleep",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "setTimeout",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "name": "setInterval",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          },
+          {
+            "name": "setImmediate",
+            "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.integration.test.{ts,tsx,mts,cts}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@vitest/spy",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "tinyspy",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "sinon",
+                "message": "Mocks are banned (ADR-0012): write a Fake<Port> of the port and assert on its state."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "timers/promises",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "node:timers",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              },
+              {
+                "name": "timers",
+                "message": "Sleeping in test code is banned: poll with a deadline through vi.waitFor."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

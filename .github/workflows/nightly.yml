@@ -350,7 +350,7 @@ jobs:
           jq -r '.failures[] | "\(.service) \(.check): \(.kind) failure, seed \(.seed)"' "$RESULT"
           exit 1
 
-      - if: ${{ always() && github.event_name != 'pull_request' && steps.findings.outputs.count != '0' }}
+      - if: ${{ always() && github.event_name != 'pull_request' && (steps.findings.outputs.count != '0' || matrix.target.language == 'repository') }}
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -373,6 +373,14 @@ jobs:
         name: Cross-check new confirmed failures against the affected services since the last nightly
         timeout-minutes: 5
         run: bun scripts/skip-cross-check/main.ts --base "$DAY_BASE" --target HEAD "$RUNNER_TEMP/new-confirmed.json"
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+
+      - if: ${{ always() && matrix.target.language == 'repository' && steps.app-token.outcome == 'success' }}
+        name: Sweep pending scenarios whose ticket is closed
+        timeout-minutes: 5
+        run: bun scripts/pending-scenarios/main.ts --layer C4 --run-url "$RUN_URL"
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}

@@ -17,12 +17,17 @@ export interface NewIssue {
   readonly labels: readonly string[];
 }
 
-/** Finds, opens and comments on CI failure issues, identified by the signature marker on the first body line. */
+/**
+ * Finds, opens and comments on CI failure issues, identified by the signature marker on the first body line, and reads
+ * the state of any issue.
+ */
 export interface IssueTracker {
   /** Returns the most recently created issue whose body carries the signature marker, open or closed. */
   findLatestBySignature(signature: FailureSignature): Promise<TrackedIssue | undefined>;
   createIssue(issue: NewIssue): Promise<TrackedIssue>;
   comment(issueNumber: number, body: string): Promise<void>;
+  /** Returns whether the issue is open or closed; throws if it does not exist. */
+  issueState(issueNumber: number): Promise<IssueState>;
 }
 
 /** The invisible HTML marker that carries a failure signature; it must be the first line of the issue body. */

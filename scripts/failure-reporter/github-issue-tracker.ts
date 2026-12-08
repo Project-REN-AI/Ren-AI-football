@@ -64,6 +64,11 @@ export class GitHubIssueTracker implements IssueTracker {
     await this.request("POST", `/issues/${issueNumber}/comments`, { body });
   }
 
+  async issueState(issueNumber: number): Promise<IssueState> {
+    const { state } = await this.request<GitHubIssue>("GET", `/issues/${issueNumber}`);
+    return state;
+  }
+
   private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     const route = `/repos/${this.repository}${path}`;
     const response = await this.fetch(`${API}${route}`, {

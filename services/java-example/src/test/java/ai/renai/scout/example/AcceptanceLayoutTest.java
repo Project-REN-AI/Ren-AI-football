@@ -27,11 +27,13 @@ class AcceptanceLayoutTest {
       Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;.*$");
   private static final TestTag ACCEPTANCE_TAG = TestTag.create("acceptance");
   private static final String UNTAGGED_FEATURE = "acceptance-layout/untagged.feature";
+  private static final Path ACCEPTANCE_DIRECTORY =
+      Path.of(AcceptanceTest.ACCEPTANCE_PACKAGE.replace('.', '/'));
   private static final Path FIXTURES = Path.of("src/test/resources/acceptance-layout");
 
   @Test
-  void everyAcceptanceSourceDeclaresTheAcceptancePackage() throws IOException {
-    assertThat(sourcesOutsideTheAcceptancePackage(Path.of("acceptance"))).isEmpty();
+  void everyAcceptanceSourceAndFeatureIsInTheAcceptancePackage() throws IOException {
+    assertThat(filesOutsideTheAcceptancePackage(Path.of("acceptance"))).isEmpty();
   }
 
   @Test
@@ -41,20 +43,22 @@ class AcceptanceLayoutTest {
   }
 
   @Test
-  void rejectsAScenarioWithoutTheAcceptanceTag() {
+  void rejectsScenarioWithoutTheAcceptanceTag() {
     assertThat(scenariosWithoutTheAcceptanceTag(selectClasspathResource(UNTAGGED_FEATURE)))
         .containsExactly("an untagged scenario");
   }
 
   @Test
-  void rejectsAnAcceptanceSourceDeclaredOutsideTheAcceptancePackage() throws IOException {
-    assertThat(sourcesOutsideTheAcceptancePackage(FIXTURES.resolve("outside")))
-        .containsExactly(FIXTURES.resolve("outside/OutsideSteps.java"));
+  void rejectsSourcesAndFeaturesOutsideTheAcceptancePackage() throws IOException {
+    assertThat(filesOutsideTheAcceptancePackage(FIXTURES.resolve("outside")))
+        .containsExactly(
+            FIXTURES.resolve("outside/OutsideSteps.java"),
+            FIXTURES.resolve("outside/loose.feature"));
   }
 
   @Test
-  void acceptsAnAcceptanceSourceDeclaredInSubpackage() throws IOException {
-    assertThat(sourcesOutsideTheAcceptancePackage(FIXTURES.resolve("inside"))).isEmpty();
+  void acceptsSourcesAndFeaturesInSubpackage() throws IOException {
+    assertThat(filesOutsideTheAcceptancePackage(FIXTURES.resolve("inside"))).isEmpty();
   }
 
   private static List<String> scenariosWithoutTheAcceptanceTag(DiscoverySelector selector) {
@@ -68,21 +72,31 @@ class AcceptanceLayoutTest {
         .toList();
   }
 
-  private static List<Path> sourcesOutsideTheAcceptancePackage(Path root) throws IOException {
+  private static List<Path> filesOutsideTheAcceptancePackage(Path root) throws IOException {
     if (!Files.isDirectory(root)) {
       return List.of();
     }
     try (Stream<Path> paths = Files.walk(root)) {
-      List<Path> sources =
-          paths.filter(path -> path.toString().endsWith(".java")).sorted().toList();
+      List<Path> files = paths.filter(Files::isRegularFile).sorted().toList();
       List<Path> outside = new ArrayList<>();
-      for (Path source : sources) {
-        if (!declaresTheAcceptancePackage(source)) {
-          outside.add(source);
+      for (Path file : files) {
+        if (!isInTheAcceptancePackage(root, file)) {
+          outside.add(file);
         }
       }
       return outside;
     }
+  }
+
+  private static boolean isInTheAcceptancePackage(Path root, Path file) throws IOException {
+    String name = file.getFileName().toString();
+    if (name.endsWith(".java")) {
+      return declaresTheAcceptancePackage(file);
+    }
+    if (name.endsWith(".feature")) {
+      return root.relativize(file).startsWith(ACCEPTANCE_DIRECTORY);
+    }
+    return true;
   }
 
   private static boolean declaresTheAcceptancePackage(Path source) throws IOException {

@@ -353,12 +353,6 @@
       </properties>
     </profile>
     <profile>
-      <id>acceptance</id>
-      <properties>
-        <groups>acceptance</groups>
-      </properties>
-    </profile>
-    <profile>
       <id>architecture</id>
       <properties>
         <groups>architecture</groups>

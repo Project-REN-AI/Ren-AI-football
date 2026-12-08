@@ -34,8 +34,11 @@ const TODO_WITHOUT_ISSUE = "TODO without an issue: open an issue and write `TODO
 
 const SUPPRESSION_WITHOUT_LINK =
   "suppression without a link: fix the cause, or put a link to an issue (#<issue>) or ADR (ADR-NNNN) on the same line";
+const COVERAGE_EXCLUSION =
+  "coverage exclusion marker: Diff Coverage has none, even with a link (ADR-0013); test the line or leave it to the 10% slack";
+const COVERAGE_EXCLUSION_COMMENT = /\b(istanbul|c8|v8) ignore|\bpragma:\s*no\s*cover/i;
 const SUPPRESSION_COMMENT =
-  /@ts-(ignore|expect-error|nocheck)|\b(eslint|oxlint)-(disable|enable)|biome-ignore|prettier-ignore|\b(istanbul|c8|v8) ignore|^nolint\b|\blint:ignore\b|#nosec\b|\bnoqa\b|\btype:\s*ignore\b|\b(pyright|pylint|mypy|ruff|isort|fmt):\s*\w|\bpragma:\s*no\s*cover|NOPMD|CHECKSTYLE.(OFF|ON)|NOSONAR/i;
+  /@ts-(ignore|expect-error|nocheck)|\b(eslint|oxlint)-(disable|enable)|biome-ignore|prettier-ignore|^nolint\b|\blint:ignore\b|#nosec\b|\bnoqa\b|\btype:\s*ignore\b|\b(pyright|pylint|mypy|ruff|isort|fmt):\s*\w|NOPMD|CHECKSTYLE.(OFF|ON)|NOSONAR/i;
 const SUPPRESSION_CODE = /@Suppress\w*Warnings\b/;
 const ISSUE_OR_ADR_LINK = /(^|[\s([,;])#\d+\b|https?:\/\/\S+\/issues\/\d+|\bADR-\d{4}\b/;
 const SPDX = /^SPDX-License-Identifier:/;
@@ -132,9 +135,17 @@ function judgeSuppressions(
     const texts = commentsByLine.get(line) ?? [];
     if (SUPPRESSION_CODE.test(code) || texts.some((text) => SUPPRESSION_COMMENT.test(text))) suppressionLines.add(line);
   });
-  const violations = [...suppressionLines]
-    .filter((line) => !(commentsByLine.get(line) ?? []).some((text) => ISSUE_OR_ADR_LINK.test(text)))
-    .map((line) => ({ line, lines: [line], message: SUPPRESSION_WITHOUT_LINK }));
+  const coverageExclusionLines = new Set(
+    [...commentsByLine]
+      .filter(([, texts]) => texts.some((text) => COVERAGE_EXCLUSION_COMMENT.test(text)))
+      .map(([line]) => line),
+  );
+  for (const line of coverageExclusionLines) suppressionLines.add(line);
+  const violations = [...suppressionLines].flatMap((line): Violation[] => {
+    if (coverageExclusionLines.has(line)) return [{ line, lines: [line], message: COVERAGE_EXCLUSION }];
+    if ((commentsByLine.get(line) ?? []).some((text) => ISSUE_OR_ADR_LINK.test(text))) return [];
+    return [{ line, lines: [line], message: SUPPRESSION_WITHOUT_LINK }];
+  });
   return { violations, suppressionLines };
 }
 

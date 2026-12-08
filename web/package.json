@@ -16,7 +16,8 @@
     "doctor:full": "react-doctor . --scope full --blocking error --no-score --no-telemetry --no-supply-chain",
     "test:unit": "vitest run --project 'unit*'",
     "test:integration": "vitest run --project integration --passWithNoTests",
-    "test:architecture": "vitest run --project architecture"
+    "test:architecture": "vitest run --project architecture",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
@@ -37,6 +38,7 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "ajv": "8.20.0",
     "happy-dom": "21.0.4",
     "oxc-parser": "0.161.0",

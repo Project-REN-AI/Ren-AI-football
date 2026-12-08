@@ -42,6 +42,7 @@
     "oxc-parser": "0.161.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
+    "quickpickle": "1.11.2",
     "react-doctor": "0.9.23",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

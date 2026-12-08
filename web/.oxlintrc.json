@@ -68,6 +68,12 @@
   "ignorePatterns": ["node_modules", ".next", "next-env.d.ts"],
   "overrides": [
     {
+      "files": ["acceptance/**"],
+      "rules": {
+        "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["Given", "When", "Then"] }]
+      }
+    },
+    {
       "files": ["**/*.test.{ts,tsx,mts,cts}", "**/testing/**", "acceptance/**"],
       "rules": {
         "no-restricted-imports": [

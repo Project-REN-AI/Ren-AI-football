@@ -16,35 +16,59 @@ function stringLiteral(node: unknown): string | null {
     : null;
 }
 
-function commonJsSpecifier(node: object): string | null {
+export interface ModuleRequest {
+  readonly specifier: string;
+  readonly literal: boolean;
+}
+
+function request(source: string, node: unknown): ModuleRequest | null {
+  if (typeof node !== "object" || node === null) return null;
+  const literal = stringLiteral(node);
+  if (literal !== null) return { specifier: literal, literal: true };
+  if (!("start" in node) || !("end" in node) || typeof node.start !== "number" || typeof node.end !== "number") {
+    return null;
+  }
+  return { specifier: source.slice(node.start, node.end), literal: false };
+}
+
+function commonJsRequest(source: string, node: object): ModuleRequest | null {
   if (!("type" in node)) return null;
   if (node.type === "CallExpression" && "callee" in node && "arguments" in node && Array.isArray(node.arguments)) {
     const callee = node.callee;
     const isRequire = typeof callee === "object" && callee !== null && "name" in callee && callee.name === "require";
-    return isRequire ? stringLiteral(node.arguments[0]) : null;
+    return isRequire ? request(source, node.arguments[0]) : null;
   }
-  if (node.type === "TSExternalModuleReference" && "expression" in node) return stringLiteral(node.expression);
+  if (node.type === "TSExternalModuleReference" && "expression" in node) return request(source, node.expression);
   return null;
 }
 
-function commonJsSpecifiers(node: unknown): string[] {
+function commonJsRequests(source: string, node: unknown): ModuleRequest[] {
   if (typeof node !== "object" || node === null) return [];
-  if (Array.isArray(node)) return node.flatMap(commonJsSpecifiers);
-  const own = commonJsSpecifier(node);
-  return [...(own === null ? [] : [own]), ...Object.values(node).flatMap(commonJsSpecifiers)];
+  if (Array.isArray(node)) return node.flatMap((child) => commonJsRequests(source, child));
+  const own = commonJsRequest(source, node);
+  return [...(own === null ? [] : [own]), ...Object.values(node).flatMap((child) => commonJsRequests(source, child))];
 }
 
-function importSpecifiers(file: string, source: string): string[] {
+/**
+ * Every module `source` imports, re-exports, imports dynamically or requires. A request whose argument is not a
+ * string literal (a variable, a template with expressions) is `literal: false` and carries the argument's source text.
+ */
+export function moduleRequests(file: string, source: string): ModuleRequest[] {
   const { module, program } = parseSync(file, source);
-  const dynamic = module.dynamicImports.map(({ moduleRequest }) => {
+  const dynamic = module.dynamicImports.map(({ moduleRequest }): ModuleRequest => {
     const expression = source.slice(moduleRequest.start, moduleRequest.end);
-    return /^(["'`])[^"'`$]*\1$/.test(expression) ? expression.slice(1, -1) : expression;
+    return /^(["'`])[^"'`$]*\1$/.test(expression)
+      ? { specifier: expression.slice(1, -1), literal: true }
+      : { specifier: expression, literal: false };
   });
+  const literal = (specifier: string): ModuleRequest => ({ specifier, literal: true });
   return [
-    ...module.staticImports.map((entry) => entry.moduleRequest.value),
-    ...module.staticExports.flatMap((entry) => entry.entries.flatMap((item) => item.moduleRequest?.value ?? [])),
+    ...module.staticImports.map((entry) => literal(entry.moduleRequest.value)),
+    ...module.staticExports.flatMap((entry) =>
+      entry.entries.flatMap((item) => (item.moduleRequest === null ? [] : [literal(item.moduleRequest.value)])),
+    ),
     ...dynamic,
-    ...commonJsSpecifiers(program),
+    ...commonJsRequests(source, program),
   ];
 }
 
@@ -60,7 +84,8 @@ function staysInDomain(file: string, specifier: string): boolean {
  */
 export function findForbiddenDomainImports(domainDirectory: string): ForbiddenImport[] {
   return domainSources(domainDirectory).flatMap(({ file, source }) =>
-    importSpecifiers(file, source)
+    moduleRequests(file, source)
+      .map(({ specifier }) => specifier)
       .filter((specifier) => !staysInDomain(file, specifier))
       .map((specifier) => ({ file, specifier })),
   );

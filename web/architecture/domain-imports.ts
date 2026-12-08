@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { parseSync } from "oxc-parser";
+import { domainSources } from "./domain-sources";
 
 export interface ForbiddenImport {
   readonly file: string;
   readonly specifier: string;
-}
-
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory, { recursive: true, encoding: "utf8" }).filter(
-    (path) => /\.[cm]?tsx?$/.test(path) && !/\.test\.[cm]?tsx?$/.test(path),
-  );
 }
 
 function stringLiteral(node: unknown): string | null {
@@ -65,8 +59,8 @@ function staysInDomain(file: string, specifier: string): boolean {
  * Paths in the result are relative to `domainDirectory`.
  */
 export function findForbiddenDomainImports(domainDirectory: string): ForbiddenImport[] {
-  return sourceFiles(domainDirectory).flatMap((file) =>
-    importSpecifiers(file, readFileSync(join(domainDirectory, file), "utf8"))
+  return domainSources(domainDirectory).flatMap(({ file, source }) =>
+    importSpecifiers(file, source)
       .filter((specifier) => !staysInDomain(file, specifier))
       .map((specifier) => ({ file, specifier })),
   );

@@ -16,6 +16,8 @@ let root: string;
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "test-categories-"));
   copyFileSync(join(web, "vitest.config.ts"), join(root, "vitest.config.ts"));
+  mkdirSync(join(root, "src", "testing"), { recursive: true });
+  copyFileSync(join(web, "src", "testing", "test-seed.ts"), join(root, "src", "testing", "test-seed.ts"));
   symlinkSync(join(web, "node_modules"), join(root, "node_modules"));
   for (const path of [
     "src/domain/scoreboard.test.ts",

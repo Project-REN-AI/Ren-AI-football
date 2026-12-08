@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { findForbiddenDomainImports } from "./domain-imports";
+import { sourceTreeFixture } from "./testing/domain-fixture";
 
 function domainFixture(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "domain-imports-"));
-  for (const [path, source] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), source);
-  }
-  return join(root, "domain");
+  return join(sourceTreeFixture(files), "domain");
 }
 
 describe("findForbiddenDomainImports", () => {

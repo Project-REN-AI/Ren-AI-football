@@ -16,7 +16,12 @@ linters:
     - godox
   exclusions:
     rules:
-      - path-except: _test\.go$
+      - path-except: (_test\.go$|internal/testsupport/|internal/domain/)
+        text: polling with a deadline
+        linters:
+          - forbidigo
+      - path-except: internal/domain/
+        text: Clock port
         linters:
           - forbidigo
   settings:
@@ -33,6 +38,10 @@ linters:
               desc: domain must not import a database driver
             - pkg: go.opentelemetry.io
               desc: domain must not import the OpenTelemetry SDK nor the otelslog log bridge
+            - pkg: math/rand
+              desc: the domain draws randomness only through a generator port
+            - pkg: crypto/rand
+              desc: the domain draws randomness only through a generator port
         test-doubles:
           files:
             - $all
@@ -56,7 +65,9 @@ linters:
       analyze-types: true
       forbid:
         - pattern: ^time\.Sleep$
-          msg: wait by polling with a deadline instead of sleeping in a test
+          msg: wait by polling with a deadline instead of sleeping
+        - pattern: ^time\.(Now|Since|Until|After|AfterFunc|Tick|NewTimer|NewTicker)$
+          msg: the domain reads the time only through the Clock port
     nolintlint:
       require-explanation: true
       require-specific: true

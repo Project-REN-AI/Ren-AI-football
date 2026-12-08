@@ -24,6 +24,8 @@ components:
     in: internal/adapter/httpapi/problem
   main:
     in: cmd/**
+  testsupport:
+    in: internal/testsupport/**
 
 deps:
   adapter:
@@ -40,4 +42,7 @@ deps:
   main:
     mayDependOn:
       - adapter
+      - domain
+  testsupport:
+    mayDependOn:
       - domain

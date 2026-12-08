@@ -5,8 +5,6 @@ import psycopg
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture(scope="module")
 def postgres() -> Iterator[PostgresContainer]:

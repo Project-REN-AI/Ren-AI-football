@@ -132,10 +132,11 @@ describe("pre-push CLI", () => {
 
     const { exitCode, output } = prePush(pushLine(target), "--base", base);
 
-    for (const command of ["ruff format --check .", "ruff check .", "mypy src tests", "pytest"]) {
+    for (const command of ["ruff format --check .", "ruff check .", "mypy src tests conftest.py", "pytest -m unit"]) {
       expect(output).toContain(`--directory services/scouting run --locked ${command}`);
     }
     expect(output).not.toContain("lint-imports");
+    expect(output).not.toContain("-m integration");
     expect(output).not.toContain("ran web");
     expect(exitCode).toBe(0);
   });
@@ -191,7 +192,7 @@ describe("pre-push CLI", () => {
 
     expect(output).toContain("affected services: catalog, matching, scouting, web");
     expect(output).toContain("ran web test");
-    expect(output).toContain("--directory services/scouting run --locked pytest");
+    expect(output).toContain("--directory services/scouting run --locked pytest -m unit");
     expect(output).toContain("ran go in matching test -p 4 ./...");
     expect(exitCode).toBe(0);
   });

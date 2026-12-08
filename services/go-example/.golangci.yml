@@ -4,14 +4,21 @@ version: "2"
 run:
   build-tags:
     - integration
+    - architecture
 
 linters:
   default: standard
   enable:
     - depguard
+    - forbidigo
     - nolintlint
   disable:
     - godox
+  exclusions:
+    rules:
+      - path-except: _test\.go$
+        linters:
+          - forbidigo
   settings:
     depguard:
       rules:
@@ -26,6 +33,30 @@ linters:
               desc: domain must not import a database driver
             - pkg: go.opentelemetry.io
               desc: domain must not import the OpenTelemetry SDK nor the otelslog log bridge
+        test-doubles:
+          files:
+            - $all
+          list-mode: lax
+          deny:
+            - pkg: github.com/golang/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+            - pkg: go.uber.org/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+            - pkg: github.com/stretchr/testify/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+        testcontainers:
+          files:
+            - $all
+            - "!**/*_integration_test.go"
+          list-mode: lax
+          deny:
+            - pkg: github.com/testcontainers/testcontainers-go
+              desc: Testcontainers only in a *_integration_test.go file with the integration build tag (ADR-0015)
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.Sleep$
+          msg: wait by polling with a deadline instead of sleeping in a test
     nolintlint:
       require-explanation: true
       require-specific: true

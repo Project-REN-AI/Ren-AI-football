@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { type ForbiddenImport, importSpecifiers } from "./domain-imports";
 
@@ -8,6 +8,7 @@ const PUBLIC_EDGE = [/^acceptance\//, /^src\/app\//, /^src\/instrumentation(\.[c
 const FAKE_MODULE = /^src\/(.+\/)?testing\/fake[^/]*$/i;
 
 function acceptanceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
   return readdirSync(directory, { recursive: true, encoding: "utf8" }).filter((path) => /\.[cm]?tsx?$/.test(path));
 }
 

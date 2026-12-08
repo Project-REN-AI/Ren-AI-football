@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import { existsSync } from "node:fs";
 import { quickpickle } from "quickpickle";
 import { defineConfig } from "vitest/config";
 
 const integration = "**/*.integration.{test.{ts,tsx},feature}";
 const architecture = "**/*.architecture.test.{ts,tsx}";
-const steps = ["acceptance/steps.ts"];
+const steps = existsSync(new URL("acceptance/steps.ts", import.meta.url)) ? ["acceptance/steps.ts"] : [];
 
 export default defineConfig({
   plugins: [quickpickle({ skipTags: ["@pending"] })],

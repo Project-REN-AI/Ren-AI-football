@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!DOCTYPE module PUBLIC
+    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+    "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <property name="severity" value="error"/>
+
+  <module name="SuppressionSingleFilter">
+    <property name="id" value="sleepInTest"/>
+    <property name="files" value="[\\/]src[\\/]main[\\/]"/>
+  </module>
+
+  <module name="TreeWalker">
+    <module name="IllegalImport">
+      <property name="id" value="mockLibrary"/>
+      <property name="illegalPkgs"
+          value="org.mockito, org.springframework.test.context.bean.override.mockito, org.springframework.boot.test.mock.mockito"/>
+      <message key="import.illegal"
+          value="Mock library ''{0}'' is banned: test against the Fake of the port and assert on its state (See ADR-0012)."/>
+    </module>
+
+    <module name="RegexpSinglelineJava">
+      <property name="id" value="sleepInTest"/>
+      <property name="format" value="\.\s*sleep\s*\(|import\s+static\s+[\w.]+\.sleep\s*;"/>
+      <property name="ignoreComments" value="true"/>
+      <property name="message"
+          value="Sleep is banned in tests: poll with a deadline instead (Awaitility await().atMost(...).untilAsserted(...))."/>
+    </module>
+
+    <module name="SuppressWithNearbyCommentFilter">
+      <property name="commentFormat" value="See ADR-0012"/>
+      <property name="idFormat" value="mockLibrary"/>
+      <property name="influenceFormat" value="0"/>
+    </module>
+  </module>
+</module>

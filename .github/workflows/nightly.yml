@@ -254,9 +254,9 @@ jobs:
         timeout-minutes: 20
         run: |
           mvn="bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test"
-          c4 --check unit --kind test -- "$mvn -DexcludedGroups=architecture,integration"
-          c4 --check integration --kind test -- "$mvn -Dgroups=integration"
-          c4 --check architecture --kind architecture -- "$mvn -Dgroups=architecture"
+          c4 --check unit --kind test -- "$mvn -Punit"
+          c4 --check integration --kind test -- "$mvn -Pintegration"
+          c4 --check architecture --kind architecture -- "$mvn -Parchitecture"
 
       - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.target.path)) != '' }}
         name: image build

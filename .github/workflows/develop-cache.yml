@@ -104,7 +104,7 @@ jobs:
             (
               cd "$path"
               ./mvnw --batch-mode --no-transfer-progress dependency:go-offline spotless:check test-compile checkstyle:check pmd:check
-              ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
+              ./mvnw --batch-mode --no-transfer-progress test -Punit
             )
           done
 

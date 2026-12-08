@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import HomePage from "./page";
 
@@ -10,12 +10,12 @@ describe("HomePage", () => {
   it("names the product in the main heading", () => {
     render(<HomePage />);
 
-    expect(screen.getByRole("heading", { level: 1, name: "Scout" })).toBeDefined();
+    expect(screen.queryByRole("heading", { level: 1, name: "Scout" })).not.toBeNull();
   });
 
-  it("shows the scoreboard inside the main landmark", () => {
+  it("announces the scoreboard by its accessible name", () => {
     render(<HomePage />);
 
-    expect(within(screen.getByRole("main")).getByText("0 x 0")).toBeDefined();
+    expect(screen.getByRole("status", { name: "Placar" }).textContent).toBe("0 x 0");
   });
 });

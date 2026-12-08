@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
+const vitest = join(web, "node_modules", ".bin", "vitest");
 const testSource = 'import { it } from "vitest";\n\nit("runs", () => undefined);\n';
 
 let root: string;
@@ -34,30 +35,26 @@ afterAll(() => {
 });
 
 function filesIn(project: string): string[] {
-  const run = spawnSync(
-    join(web, "node_modules", ".bin", "vitest"),
-    ["list", "--filesOnly", "--json", "--project", project],
-    {
-      cwd: root,
-      encoding: "utf8",
-    },
-  );
+  const run = spawnSync(vitest, ["list", "--filesOnly", "--json", "--project", project], {
+    cwd: root,
+    encoding: "utf8",
+  });
   const listed: { file: string }[] = JSON.parse(run.stdout);
   return listed.map(({ file }) => relative(root, file)).toSorted();
 }
 
-function runUnit(path: string, source: string): number | null {
+function unitExitStatus(path: string, source: string): number | null {
   writeFileSync(join(root, path), source);
   try {
-    return spawnSync(join(web, "node_modules", ".bin", "vitest"), ["run", "--project", "unit*", path], { cwd: root })
-      .status;
+    return spawnSync(vitest, ["run", "--project", "unit*", path], { cwd: root }).status;
   } finally {
     rmSync(join(root, path));
   }
 }
 
-const expectsDocument = (expected: string) =>
-  `import { expect, it } from "vitest";\n\nit("sees the DOM", () => expect(typeof document).toBe("${expected}"));\n`;
+function expectsDocument(expected: string): string {
+  return `import { expect, it } from "vitest";\n\nit("sees the DOM", () => expect(typeof document).toBe("${expected}"));\n`;
+}
 
 describe("web test categories", () => {
   it("puts every test that needs neither Docker nor network, components included, in unit", () => {
@@ -87,7 +84,7 @@ describe("web test categories", () => {
   });
 
   it("gives the *.test.tsx component tests a DOM, and keeps the *.test.ts in Node", () => {
-    expect(runUnit("src/app/dom.test.tsx", expectsDocument("object"))).toBe(0);
-    expect(runUnit("src/app/node.test.ts", expectsDocument("undefined"))).toBe(0);
+    expect(unitExitStatus("src/app/dom.test.tsx", expectsDocument("object"))).toBe(0);
+    expect(unitExitStatus("src/app/node.test.ts", expectsDocument("undefined"))).toBe(0);
   });
 });

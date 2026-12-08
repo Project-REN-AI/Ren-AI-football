@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 
 const integration = "**/*.integration.test.{ts,tsx}";
 const architecture = "**/*.architecture.test.{ts,tsx}";
+const notUnit = [integration, architecture];
 
 export default defineConfig({
   test: {
@@ -16,7 +17,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["**/*.test.ts"],
-          exclude: [integration, architecture],
+          exclude: notUnit,
         },
       },
       {
@@ -24,7 +25,7 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           include: ["**/*.test.tsx"],
-          exclude: [integration, architecture],
+          exclude: notUnit,
           environment: "happy-dom",
         },
       },

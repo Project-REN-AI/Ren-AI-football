@@ -38,7 +38,7 @@ jobs:
       - run: bun run --cwd scripts format:check
       - run: bun run --cwd scripts typecheck
       - run: bun run --cwd scripts lint
-      - run: bun run --cwd scripts test
+      - run: bun run --cwd scripts test:unit
 
   monorepo:
     name: monorepo
@@ -252,7 +252,15 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
 
       - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' }}
-        run: bun run --cwd "$SERVICE_PATH" test
+        run: bun run --cwd "$SERVICE_PATH" test:unit
+
+      - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: vitest (architecture)
+        run: bun run --cwd "$SERVICE_PATH" test:architecture
+
+      - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: vitest (integration)
+        run: bun run --cwd "$SERVICE_PATH" test:integration
 
       - if: ${{ matrix.service.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

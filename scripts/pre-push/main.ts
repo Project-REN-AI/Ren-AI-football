@@ -6,7 +6,7 @@ import { type AffectedService, affectedServicesBetween } from "../affected-servi
 
 const USAGE = "usage: pre-push [<remote> [<url>]] [--base <ref>] < <git pre-push refs>";
 const INTEGRATION_BRANCH = "develop";
-const WORKSPACE_SCRIPTS = ["format:check", "typecheck", "lint", "test"] as const;
+const WORKSPACE_SCRIPTS = ["format:check", "typecheck", "lint", "test:unit"] as const;
 
 function script(name: string): string {
   return fileURLToPath(new URL(`../${name}/main.ts`, import.meta.url));

@@ -115,6 +115,15 @@ describe("GitHub issue tracker", () => {
     ]);
   });
 
+  it("reads the state of an issue by its number", async () => {
+    const github = fakeGitHub(() => ({ status: 200, json: issue(164, "closed", "## What to build") }));
+
+    const state = await tracker(github.fetch).issueState(164);
+
+    expect(state).toBe("closed");
+    expect(github.requests).toEqual([expect.objectContaining({ method: "GET", url: `${API}/issues/164` })]);
+  });
+
   it("throws with the status when GitHub refuses the request", async () => {
     const github = fakeGitHub(() => ({ status: 403, json: { message: "Resource not accessible by integration" } }));
 

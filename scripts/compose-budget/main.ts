@@ -8,6 +8,7 @@ const ALWAYS_ON_GROUP = "(no profile)";
 
 interface ComposeService {
   readonly name: string;
+  readonly pulledImage: string | undefined;
   readonly memLimitBytes: number | undefined;
   readonly profiles: readonly string[];
 }
@@ -36,8 +37,10 @@ function toService(name: string, definition: unknown): ComposeService {
   const fields = isRecord(definition) ? definition : {};
   const memLimit = Number(fields["mem_limit"] ?? 0);
   const profiles = fields["profiles"];
+  const image = fields["image"];
   return {
     name,
+    pulledImage: typeof image === "string" && fields["build"] === undefined ? image : undefined,
     memLimitBytes: memLimit > 0 ? memLimit : undefined,
     profiles: Array.isArray(profiles) ? profiles.map(String) : [],
   };
@@ -62,6 +65,8 @@ function usageByProfile(services: readonly ComposeService[]): ProfileUsage[] {
     })),
   ];
 }
+
+const DIGEST_PIN = /@sha256:[0-9a-f]{64}$/;
 
 function gigabytes(bytes: number): string {
   return `${(bytes / GIGABYTE).toFixed(2)} GB`;
@@ -88,6 +93,13 @@ const failures = [
   ...services
     .filter(({ memLimitBytes }) => memLimitBytes === undefined)
     .map(({ name }) => `service ${name}: no mem_limit`),
+  ...services
+    .filter(({ pulledImage }) => pulledImage !== undefined && !DIGEST_PIN.test(pulledImage))
+    .map(
+      ({ name, pulledImage }) =>
+        `service ${name}: image ${pulledImage} has no @sha256: digest; ` +
+        `pin it as ${pulledImage}@sha256:<digest> (docker buildx imagetools inspect ${pulledImage})`,
+    ),
   ...usages
     .filter(({ bytes }) => bytes > PROFILE_BUDGET_BYTES)
     .map(({ profile, bytes }) => `profile ${profile}: ${gigabytes(bytes)} exceeds ${gigabytes(PROFILE_BUDGET_BYTES)}`),

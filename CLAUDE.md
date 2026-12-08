@@ -37,6 +37,65 @@ apague o comentário: comentário errado é pior que nenhum.
 Esta regra é verificada no CI (`scripts/check-comments`); não dependa só deste texto.
 Decisão no ADR-0004, com o formato do ponteiro no ADR-0010.
 
+## Testes
+
+Teste afirma sobre a saída e o efeito visível pela entrada pública, nunca sobre as
+chamadas que o código faz. Camadas C1–C4 do CI no ADR-0002.
+
+### Categoria
+
+Vem do recurso que o teste usa, não do tamanho (ADR-0015), com o mesmo nome nas quatro
+linguagens e marcada pelo mecanismo nativo de cada uma. O CI escolhe a camada por ela;
+não filtre por nome de teste.
+
+- `unit`: em processo, sem Docker nem rede. A borda HTTP em processo é `unit`.
+- `integration`: precisa de Docker. Testcontainers só se importa aqui.
+- `architecture`: regra estrutural, não comportamento.
+- `acceptance`: marca somada a `unit` ou `integration`.
+
+### Seams obrigatórias
+
+- Script em `scripts/`: testado pela CLI contra um repositório git de fixture.
+- Serviço: **Teste Unitário** do `domain`, teste de borda e, para cada porta, a suíte de
+  contrato rodando contra a Fake (`unit`) e contra o adapter real (`integration`).
+- `web/`: teste de componente com Testing Library, consultando por papel e nome acessível.
+- Contrato entre serviços: schema em `contracts/<nome>/`, no `dependsOn` dos dois lados, e
+  **Teste Unitário** do produtor e do consumidor validando contra ele. Sem Pact.
+
+### Cobertura do Diff
+
+Pelo menos 90% das linhas executáveis de produção que o PR muda num **Serviço Afetado**,
+somando todas as categorias, medida na C2 pelo `scripts/diff-coverage` (ADR-0013). Sem
+marcador de exclusão; exclusão por caminho só de código gerado.
+
+### Só Fake
+
+Biblioteca de mock é banida pelo linter (ADR-0012). Toda porta tem uma `Fake<Port>` em
+memória no suporte de teste do serviço, consultada pelo estado e não pelas chamadas, e a
+suíte de contrato da porta a mantém fiel ao adapter real.
+
+### Determinismo
+
+- O `domain` recebe tempo pela porta `Clock` e aleatoriedade por porta de gerador.
+- Sem sleep em teste: espere por polling com prazo.
+- A seed vem de `SCOUT_TEST_SEED`; sem ela, o helper sorteia uma e a imprime.
+
+### Testcontainers
+
+A imagem vem do `compose.yaml` da raiz, com digest. Precisa de outra? Acrescente ao
+Compose. Um container por suíte, sem `reuse`.
+
+### Teste de Aceitação
+
+Gherkin em inglês, com os steps, em `acceptance/` do serviço, pela borda pública (ADR-0014).
+
+1. Entra antes, num PR `test(acceptance): ...` que só toca `acceptance/`. Cenário novo
+   nasce com `@pending @issue-<n>`: é um **Cenário Pendente**, e o runner o exclui.
+2. O PR de implementação só apaga o `@pending`. Cenário ou step errado não se edita:
+   abra issue contra a aceitação.
+
+O `scripts/acceptance-guard` cobra as duas regras.
+
 ## Fluxo de trabalho
 
 Um ciclo por domínio, um domínio por sessão:

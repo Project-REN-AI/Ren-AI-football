@@ -62,6 +62,12 @@ jobs:
       - name: check-comments (added lines)
         run: bun scripts/check-comments/main.ts --base "$BASE_SHA"
 
+      - name: acceptance-guard
+        if: ${{ github.event_name == 'pull_request' }}
+        run: bun scripts/acceptance-guard/main.ts --base "$BASE_SHA" --target HEAD --title "$PR_TITLE"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+
       - name: Install gitleaks and osv-scanner
         env:
           GITLEAKS_VERSION: 8.30.1

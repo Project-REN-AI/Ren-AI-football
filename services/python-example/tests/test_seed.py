@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import os
 import re
 from pathlib import Path
 
@@ -90,3 +91,40 @@ def test_rejects_a_seed_that_is_not_an_integer(
 
     assert result.ret != 0
     assert f"{SEED_VARIABLE} must be an integer, got 'abc'" in result.stderr.str()
+
+
+def test_the_printed_seed_reproduces_the_shuffled_order_of_the_c3_command(
+    pytester_with_support: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytester_with_support.makepyfile(
+        test_order="""
+import pytest
+from pathlib import Path
+
+
+@pytest.mark.parametrize("name", "abcdefghij")
+def test_records_its_place(name: str) -> None:
+    with Path("order.txt").open("a") as order:
+        order.write(name)
+"""
+    )
+    order = pytester_with_support.path / "order.txt"
+
+    def run_c3_command() -> tuple[str, str]:
+        seed_from_shell = os.environ.get(SEED_VARIABLE, "")
+        result = pytester_with_support.runpytest_subprocess(
+            "-q", "-p", "support.seed", "--random-order-bucket=global", f"--random-order-seed={seed_from_shell}"
+        )
+        result.assert_outcomes(passed=10)
+        printed = re.search(rf"^{SEED_VARIABLE}=(.*)$", result.stdout.str(), re.MULTILINE)
+        assert printed is not None
+        recorded = order.read_text()
+        order.unlink()
+        return printed.group(1), recorded
+
+    monkeypatch.delenv(SEED_VARIABLE, raising=False)
+    drawn, first = run_c3_command()
+    monkeypatch.setenv(SEED_VARIABLE, drawn)
+    _, reproduced = run_c3_command()
+
+    assert reproduced == first

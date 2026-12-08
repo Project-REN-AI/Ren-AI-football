@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const testSource = 'import { it } from "vitest";\n\nit("runs", () => undefined);\n';
+const featureSource = "Feature: Greeting\n\n  Scenario: Greet\n    When a visitor opens the home page\n";
 
 let root: string;
 
@@ -23,9 +24,11 @@ beforeAll(() => {
     "architecture/domain-imports.architecture.test.ts",
     "acceptance/greeting.test.ts",
     "acceptance/greeting-store.integration.test.ts",
+    "acceptance/greeting.feature",
+    "acceptance/greeting-store.integration.feature",
   ]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), testSource);
+    writeFileSync(join(root, path), path.endsWith(".feature") ? featureSource : testSource);
   }
 });
 
@@ -49,14 +52,16 @@ function filesIn(project: string): string[] {
 describe("web test categories", () => {
   it("puts every test that needs neither Docker nor network, components included, in unit", () => {
     expect(filesIn("unit")).toEqual([
+      "acceptance/greeting.feature",
       "acceptance/greeting.test.ts",
       "src/app/page.test.tsx",
       "src/domain/scoreboard.test.ts",
     ]);
   });
 
-  it("puts the *.integration.test.ts files, and only them, in integration", () => {
+  it("puts the *.integration test and feature files, and only them, in integration", () => {
     expect(filesIn("integration")).toEqual([
+      "acceptance/greeting-store.integration.feature",
       "acceptance/greeting-store.integration.test.ts",
       "src/db/repository.integration.test.ts",
     ]);
@@ -68,7 +73,9 @@ describe("web test categories", () => {
 
   it("marks the tests under acceptance/ as acceptance on top of their unit or integration category", () => {
     expect(filesIn("acceptance")).toEqual([
+      "acceptance/greeting-store.integration.feature",
       "acceptance/greeting-store.integration.test.ts",
+      "acceptance/greeting.feature",
       "acceptance/greeting.test.ts",
     ]);
   });

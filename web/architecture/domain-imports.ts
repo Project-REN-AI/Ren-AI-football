@@ -40,7 +40,8 @@ function commonJsSpecifiers(node: unknown): string[] {
   return [...(own === null ? [] : [own]), ...Object.values(node).flatMap(commonJsSpecifiers)];
 }
 
-function importSpecifiers(file: string, source: string): string[] {
+/** Every module specifier `source` imports, re-exports, imports dynamically or requires. */
+export function importSpecifiers(file: string, source: string): string[] {
   const { module, program } = parseSync(file, source);
   const dynamic = module.dynamicImports.map(({ moduleRequest }) => {
     const expression = source.slice(moduleRequest.start, moduleRequest.end);

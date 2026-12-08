@@ -37,6 +37,75 @@ apague o comentário: comentário errado é pior que nenhum.
 Esta regra é verificada no CI (`scripts/check-comments`); não dependa só deste texto.
 Decisão no ADR-0004, com o formato do ponteiro no ADR-0010.
 
+## Testes
+
+Um bom teste exercita a entrada pública e afirma sobre a saída e o efeito visível,
+nunca sobre funções internas nem sobre as chamadas que o código faz.
+
+**Categoria pelo recurso que o teste usa, não pelo tamanho** (ADR-0015), com o mesmo
+nome nas quatro linguagens:
+
+- `unit`: em processo, sem Docker nem rede. A borda HTTP em processo também é `unit`.
+- `integration`: precisa de Docker (Testcontainers). Só aqui se importa Testcontainers.
+- `architecture`: regra estrutural do código, não comportamento.
+- `acceptance`: marca somada a `unit` ou `integration` (ver abaixo).
+
+A marcação é a nativa de cada linguagem: tag JUnit no Java (sem tag é `unit`),
+`*_integration_test.go` com build tag `integration` no Go, diretório marcado pelo
+`conftest` no Python, projeto do Vitest por sufixo de arquivo (`*.integration.test.ts`)
+no TypeScript. O CI escolhe a camada por ela; não filtre por nome de teste.
+
+**Seams obrigatórias por tipo de módulo:**
+
+- Script em `scripts/`: a CLI sobre um repositório git de fixture.
+- Serviço: um **Teste Unitário** do `domain`, um teste de borda e uma suíte de contrato
+  por porta, rodando contra a Fake (`unit`) e contra o adapter real (`integration`).
+- `web/`: teste de componente com Testing Library no Vitest (`*.test.tsx`, `happy-dom`),
+  consultando por papel e nome acessível; `data-testid` só quando não há papel.
+- Contrato entre serviços: schema em `contracts/<nome>/`, declarado no `dependsOn` do
+  `service.json` dos dois lados, e **Teste Unitário** do produtor e do consumidor
+  validando contra ele a mensagem que produz e a que aceita. Pact não entra.
+
+**Cobertura do Diff de 90%** (ADR-0013): das linhas executáveis de produção que o PR
+adiciona ou altera num **Serviço Afetado**, pelo menos 90% executadas por algum teste,
+somando todas as categorias. Medida na C2 pelo `scripts/diff-coverage` e bloqueia o
+`gate`. Não existe marcador de exclusão (`pragma: no cover` e afins): a folga de 10% é
+para a linha que não dá para cobrir. Exclusão por caminho, só de código gerado.
+
+**Só Fake, nunca mock** (ADR-0012). Mockito, `unittest.mock`, `pytest-mock`, gomock,
+`testify/mock`, `vi.mock`, `vi.fn` e `vi.spyOn` são banidos pelo linter. Toda porta tem
+uma `Fake<Porta>` em memória no suporte de teste do serviço, com estado consultado por
+métodos próprios, e uma suíte de contrato da porta escrita uma vez e rodada contra a
+Fake e contra o adapter real. Testar "publicou o evento" é afirmar que a Fake tem o
+evento. Espiar efeito de plataforma (stdout) é a única exceção, com a supressão na
+mesma linha e `See ADR-0012`.
+
+**Determinismo:**
+
+- O `domain` não usa o relógio nem a aleatoriedade da plataforma: tempo entra pela porta
+  `Clock`, aleatoriedade por porta de gerador, cada uma com sua Fake.
+- Sleep é banido em teste (`Thread.sleep`, `time.sleep`, `time.Sleep`, `setTimeout`).
+  Espere por polling com prazo: Awaitility, helper de suporte no Python,
+  `assert.Eventually`, `vi.waitFor`.
+- A seed vem de `SCOUT_TEST_SEED`; sem ela, o helper de suporte sorteia uma e a imprime.
+
+**Testcontainers pelo Compose:** a imagem vem do `compose.yaml` da raiz, lida pelo helper
+de suporte de cada linguagem, com digest `@sha256:`. Precisa de outra imagem? Acrescente
+ao Compose. Um container por suíte, sem `reuse`.
+
+**Teste de Aceitação** (ADR-0014): Gherkin em inglês, com os steps, em `acceptance/` na
+raiz do serviço, exercitando só a borda pública (importa só o ponto de subida, as Fakes
+e `contracts/`).
+
+1. Entra antes da implementação, num PR próprio de título `test(acceptance): ...` que só
+   toca `acceptance/`. Todo cenário novo nasce com `@pending @issue-<n>`, citando o
+   ticket que vai fazê-lo passar: é um **Cenário Pendente**, e o runner o exclui.
+2. No PR de implementação, a única mudança permitida em `acceptance/` é apagar o
+   `@pending`. Cenário ou step errado não se edita: abra issue contra a aceitação.
+
+O `scripts/acceptance-guard` cobra as duas regras na C1, e a C4 abre issue quando o
+ticket de um **Cenário Pendente** já fechou.
+
 ## Fluxo de trabalho
 
 Um ciclo por domínio, um domínio por sessão:

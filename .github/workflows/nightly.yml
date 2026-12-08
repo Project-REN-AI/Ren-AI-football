@@ -216,15 +216,16 @@ jobs:
         run: |
           c4 --check format --kind static -- "uv run --directory $TARGET_PATH --locked ruff format --check ."
           c4 --check lint --kind static -- "uv run --directory $TARGET_PATH --locked ruff check ."
-          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests"
+          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests conftest.py"
 
       - if: ${{ matrix.target.language == 'python' }}
         name: unit, integration and architecture
         timeout-minutes: 10
         run: |
-          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest"
+          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest -m unit"
           c4 --check integration --kind test -- "uv run --directory $TARGET_PATH --locked pytest -n 0 -m integration"
-          c4 --check architecture --kind architecture -- "uv run --directory $TARGET_PATH --locked lint-imports"
+          c4 --check architecture --kind architecture -- \
+            "uv run --directory $TARGET_PATH --locked lint-imports && uv run --directory $TARGET_PATH --locked pytest -m architecture"
 
       - if: ${{ matrix.target.language == 'java' }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -353,7 +354,7 @@ jobs:
           jq -r '.failures[] | "\(.service) \(.check): \(.kind) failure, seed \(.seed)"' "$RESULT"
           exit 1
 
-      - if: ${{ always() && github.event_name != 'pull_request' && steps.findings.outputs.count != '0' }}
+      - if: ${{ always() && github.event_name != 'pull_request' && (steps.findings.outputs.count != '0' || matrix.target.language == 'repository') }}
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -376,6 +377,14 @@ jobs:
         name: Cross-check new confirmed failures against the affected services since the last nightly
         timeout-minutes: 5
         run: bun scripts/skip-cross-check/main.ts --base "$DAY_BASE" --target HEAD "$RUNNER_TEMP/new-confirmed.json"
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+
+      - if: ${{ always() && matrix.target.language == 'repository' && steps.app-token.outcome == 'success' }}
+        name: Sweep pending scenarios whose ticket is closed
+        timeout-minutes: 5
+        run: bun scripts/pending-scenarios/main.ts --layer C4 --run-url "$RUN_URL"
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}

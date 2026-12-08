@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+extend = "../../ruff.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"testcontainers".msg = "Testcontainers needs Docker: only integration tests use it, under tests/integration. See ADR-0015"
+"datetime.datetime.now".msg = "The domain reads the time only through the Clock port"
+"datetime.datetime.utcnow".msg = "The domain reads the time only through the Clock port"
+"datetime.datetime.today".msg = "The domain reads the time only through the Clock port"
+"datetime.date.today".msg = "The domain reads the time only through the Clock port"
+"time".msg = "The domain reads the time only through the Clock port"
+"random".msg = "The domain draws randomness only through a generator port"
+"secrets".msg = "The domain draws randomness only through a generator port"
+"os.urandom".msg = "The domain draws randomness only through a generator port"
+"os.getrandom".msg = "The domain draws randomness only through a generator port"
+"ssl.RAND_bytes".msg = "The domain draws randomness only through a generator port"
+"uuid.uuid1".msg = "The domain draws randomness only through a generator port"
+"uuid.uuid4".msg = "The domain draws randomness only through a generator port"

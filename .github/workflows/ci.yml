@@ -356,7 +356,7 @@ jobs:
         run: |
           uv run --locked ruff format --check .
           uv run --locked ruff check .
-          uv run --locked mypy src tests conftest.py
+          uv run --locked mypy .
 
       - if: ${{ matrix.service.language == 'python' && matrix.category == 'test' }}
         name: pytest (unit)

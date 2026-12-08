@@ -33,6 +33,10 @@ export class InMemoryIssueTracker implements IssueTracker {
     this.issue(issueNumber).comments.push(body);
   }
 
+  async issueState(issueNumber: number): Promise<IssueState> {
+    return this.issue(issueNumber).state;
+  }
+
   close(issueNumber: number): void {
     this.issue(issueNumber).state = "closed";
   }

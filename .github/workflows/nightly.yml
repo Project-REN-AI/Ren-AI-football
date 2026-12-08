@@ -183,8 +183,8 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check unit --kind test -- "go -C $TARGET_PATH test -p 4 ./..."
-          c4 --check integration --kind test -- "go -C $TARGET_PATH test -p 4 -tags integration -run Container ./cmd/..."
-          c4 --check architecture --kind architecture -- "cd $TARGET_PATH && go-arch-lint check"
+          c4 --check integration --kind test -- "go -C $TARGET_PATH test -p 4 -tags integration ./..."
+          c4 --check architecture --kind architecture -- "cd $TARGET_PATH && go-arch-lint check && go test -p 4 -tags architecture ./..."
 
       - if: ${{ matrix.target.language == 'go' }}
         name: govulncheck (full)

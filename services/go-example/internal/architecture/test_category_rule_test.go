@@ -5,10 +5,8 @@
 package architecture_test
 
 import (
-	"bufio"
-	"go/build/constraint"
+	"go/build"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -80,28 +78,21 @@ func misplacedIntegrationTests(root string) ([]string, error) {
 }
 
 func requiresIntegrationTag(path string) (bool, error) {
-	file, err := os.Open(path)
+	dir, name := filepath.Split(path)
+
+	withoutTag := build.Default
+	withoutTag.BuildTags = nil
+	withTag := build.Default
+	withTag.BuildTags = []string{integrationTag}
+
+	builtWithout, err := withoutTag.MatchFile(dir, name)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = file.Close() }()
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "package ") {
-			break
-		}
-		if !constraint.IsGoBuild(line) {
-			continue
-		}
-		expr, err := constraint.Parse(line)
-		if err != nil {
-			return false, err
-		}
-
-		return !expr.Eval(func(tag string) bool { return tag != integrationTag }), nil
+	builtWith, err := withTag.MatchFile(dir, name)
+	if err != nil {
+		return false, err
 	}
 
-	return false, scanner.Err()
+	return builtWith && !builtWithout, nil
 }

@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from python_example.api.app import create_app
 
-pytest_plugins = ["pytester"]
+pytest_plugins = ["pytester", "support.seed"]
 
 UNIT = "unit"
 INTEGRATION = "integration"

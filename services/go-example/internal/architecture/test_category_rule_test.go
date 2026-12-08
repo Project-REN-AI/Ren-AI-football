@@ -43,6 +43,7 @@ func TestCategoryRuleRejectsAnIntegrationSuffixWithoutTheTagAndTheTagWithoutTheS
 	}
 }
 
+// See ADR-0015
 func misplacedIntegrationTests(root string) ([]string, error) {
 	var misplaced []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {

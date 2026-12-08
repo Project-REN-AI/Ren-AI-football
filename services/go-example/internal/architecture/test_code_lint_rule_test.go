@@ -6,6 +6,7 @@ package architecture_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +66,7 @@ func TestLinterMessagesSayWhatToUseInstead(t *testing.T) {
 	}
 }
 
+// See ADR-0012
 func lintFixture(t *testing.T, fixture string) []lintIssue {
 	t.Helper()
 
@@ -95,7 +97,8 @@ func lintFixture(t *testing.T, fixture string) []lintIssue {
 }
 
 func stderrOf(err error) []byte {
-	if exit, ok := err.(*exec.ExitError); ok {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
 		return exit.Stderr
 	}
 

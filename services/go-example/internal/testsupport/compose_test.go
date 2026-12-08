@@ -37,7 +37,7 @@ func writeCompose(t *testing.T) string {
 	return path
 }
 
-func TestComposeImageReturnsTheImageOfTheService(t *testing.T) {
+func TestComposeImageFromReturnsTheImageOfTheService(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
@@ -60,7 +60,7 @@ func TestComposeImageReturnsTheImageOfTheService(t *testing.T) {
 	}
 }
 
-func TestComposeImageFailsForAServiceWithoutImage(t *testing.T) {
+func TestComposeImageFromFailsForAServiceWithoutImage(t *testing.T) {
 	t.Parallel()
 
 	for _, service := range []string{"go-example", "placeholder", "missing"} {
@@ -75,7 +75,7 @@ func TestComposeImageFailsForAServiceWithoutImage(t *testing.T) {
 	}
 }
 
-func TestComposeImageFailsForAMissingFile(t *testing.T) {
+func TestComposeImageFromFailsForAMissingFile(t *testing.T) {
 	t.Parallel()
 
 	missing := filepath.Join(t.TempDir(), "compose.yaml")

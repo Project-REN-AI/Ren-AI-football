@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
-const C3_COMMAND = "vitest run --project unit --sequence.shuffle --sequence.seed=$SCOUT_TEST_SEED";
+const C3_COMMAND = "vitest run --project 'unit*' --sequence.shuffle --sequence.seed=$SCOUT_TEST_SEED";
 const fixtures: string[] = [];
 let runs = 0;
 
@@ -74,7 +74,7 @@ describe("SCOUT_TEST_SEED in the web test run", () => {
   it("prints a drawn seed that reproduces the run through the C3 command", () => {
     const root = suiteFixture();
 
-    const drawn = runSuite(root, "vitest run --project unit --sequence.shuffle");
+    const drawn = runSuite(root, "vitest run --project 'unit*' --sequence.shuffle");
     const seed = /SCOUT_TEST_SEED=(\d+)/.exec(drawn.stderr)?.[1];
 
     expect(seed).toBeDefined();

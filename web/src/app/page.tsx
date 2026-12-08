@@ -6,7 +6,7 @@ export default function HomePage() {
   return (
     <main>
       <h1>Scout</h1>
-      <p>{formatScoreboard({ home: 0, away: 0 })}</p>
+      <output aria-label="Placar">{formatScoreboard({ home: 0, away: 0 })}</output>
     </main>
   );
 }

@@ -5,6 +5,7 @@ import { testSeed } from "./src/testing/test-seed.ts";
 
 const integration = "**/*.integration.test.{ts,tsx}";
 const architecture = "**/*.architecture.test.{ts,tsx}";
+const notUnit = [integration, architecture];
 const seed = testSeed();
 
 export default defineConfig({
@@ -15,7 +16,23 @@ export default defineConfig({
     env: { SCOUT_TEST_SEED: String(seed) },
     sequence: { seed },
     projects: [
-      { extends: true, test: { name: "unit", include: ["**/*.test.{ts,tsx}"], exclude: [integration, architecture] } },
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["**/*.test.ts"],
+          exclude: notUnit,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-dom",
+          include: ["**/*.test.tsx"],
+          exclude: notUnit,
+          environment: "happy-dom",
+        },
+      },
       { extends: true, test: { name: "integration", include: [integration] } },
       { extends: true, test: { name: "architecture", include: [architecture] } },
       { extends: true, test: { name: "acceptance", include: ["acceptance/**/*.test.{ts,tsx}"] } },

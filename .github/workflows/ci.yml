@@ -383,7 +383,7 @@ jobs:
           if [ "$EVENT_NAME" = merge_group ]; then
             "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress package
           else
-            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test -DexcludedGroups=architecture,integration
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test -Punit
           fi
         env:
           EVENT_NAME: ${{ github.event_name }}

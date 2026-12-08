@@ -1318,6 +1318,7 @@ dependencies = [
     { name = "opentelemetry-instrumentation-logging" },
     { name = "opentelemetry-instrumentation-system-metrics" },
     { name = "opentelemetry-sdk" },
+    { name = "psycopg", extra = ["binary"] },
     { name = "uvicorn" },
 ]
 
@@ -1327,7 +1328,6 @@ dev = [
     { name = "import-linter" },
     { name = "jsonschema" },
     { name = "mypy" },
-    { name = "psycopg", extra = ["binary"] },
     { name = "pytest" },
     { name = "pytest-bdd" },
     { name = "pytest-random-order" },
@@ -1348,6 +1348,7 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-logging", specifier = ">=0.66b3" },
     { name = "opentelemetry-instrumentation-system-metrics", specifier = ">=0.66b3" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.3" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "uvicorn", specifier = ">=0.55" },
 ]
 
@@ -1357,7 +1358,6 @@ dev = [
     { name = "import-linter", specifier = ">=2.17" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mypy", specifier = ">=2.4" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "pytest", specifier = ">=9.2" },
     { name = "pytest-bdd", specifier = ">=9.0.1" },
     { name = "pytest-random-order", specifier = ">=1.2.0" },

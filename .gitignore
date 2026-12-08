@@ -33,6 +33,8 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .ipynb_checkpoints/
+.coverage
+.coverage.*
 *.egg-info/
 dist/
 

@@ -8,6 +8,9 @@ on:
 
 permissions: {}
 
+env:
+  DIFF_COVERAGE_LANGUAGES: '["python"]'
+
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -358,22 +361,25 @@ jobs:
           uv run --locked ruff check .
           uv run --locked mypy .
 
-      - if: ${{ matrix.service.language == 'python' && matrix.category == 'test' }}
+      - if: ${{ matrix.service.language == 'python' && matrix.category == 'test' && github.event_name != 'merge_group' }}
         name: pytest (unit)
         working-directory: ${{ matrix.service.path }}
         run: uv run --locked pytest -m unit
 
       - if: ${{ matrix.service.language == 'python' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: import-linter and pytest (architecture)
+        name: import-linter
         working-directory: ${{ matrix.service.path }}
-        run: |
-          uv run --locked lint-imports
-          uv run --locked pytest -m architecture
+        run: uv run --locked lint-imports
 
       - if: ${{ matrix.service.language == 'python' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: pytest (integration, Testcontainers)
+        name: pytest with coverage (unit, architecture, then integration with Testcontainers)
         working-directory: ${{ matrix.service.path }}
-        run: uv run --locked pytest -n 0 -m integration
+        run: |
+          uv run --locked coverage run -m pytest -m unit
+          uv run --locked coverage run -m pytest -m architecture
+          uv run --locked coverage run -m pytest -n 0 -m integration
+          uv run --locked coverage combine
+          uv run --locked coverage lcov -o "$RUNNER_TEMP/diff-coverage/lcov.info"
 
       - if: ${{ matrix.service.language == 'java' }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -443,10 +449,70 @@ jobs:
           docker logs smoke
           exit 1
 
+      - if: ${{ matrix.category == 'test' && github.event_name == 'merge_group' && contains(fromJSON(env.DIFF_COVERAGE_LANGUAGES), matrix.service.language) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diff-coverage-${{ matrix.service.name }}
+          path: ${{ runner.temp }}/diff-coverage/
+          if-no-files-found: error
+          retention-days: 1
+
+  diff-coverage:
+    name: ${{ matrix.service.name }} / diff-coverage
+    needs: [affected, service]
+    if: ${{ github.event_name == 'merge_group' && fromJSON(needs.affected.outputs.verdict).services[0] != null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.verdict).services }}
+    steps:
+      - name: Diff Coverage collected for the language
+        id: collected
+        run: |
+          if [ "$COLLECTED" = true ]; then
+            echo "value=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::no Diff Coverage collection for $LANGUAGE services yet; add it to the service job in ci.yml and the language to DIFF_COVERAGE_LANGUAGES"
+          fi
+        env:
+          COLLECTED: ${{ contains(fromJSON(env.DIFF_COVERAGE_LANGUAGES), matrix.service.language) }}
+          LANGUAGE: ${{ matrix.service.language }}
+
+      - if: ${{ steps.collected.outputs.value == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - if: ${{ steps.collected.outputs.value == 'true' }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - if: ${{ steps.collected.outputs.value == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: diff-coverage-${{ matrix.service.name }}
+          path: ${{ runner.temp }}/diff-coverage
+
+      - if: ${{ steps.collected.outputs.value == 'true' }}
+        name: diff-coverage (changed lines of production code)
+        run: |
+          mapfile -t reports < <(find "$RUNNER_TEMP/diff-coverage" -type f)
+          bun scripts/diff-coverage/main.ts --base "$BASE_SHA" --target HEAD --service "$SERVICE_PATH" "${reports[@]}"
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          SERVICE_PATH: ${{ matrix.service.path }}
+
   gate:
     name: gate
     if: ${{ always() }}
-    needs: [scripts, monorepo, pr-title, workflows, affected, service]
+    needs: [scripts, monorepo, pr-title, workflows, affected, service, diff-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

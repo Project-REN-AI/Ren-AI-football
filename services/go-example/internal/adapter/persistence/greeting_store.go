@@ -50,10 +50,8 @@ func (s *PostgresGreetingStore) Save(ctx context.Context, message string) error 
 
 // Messages returns the saved messages in save order.
 func (s *PostgresGreetingStore) Messages(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, "SELECT message FROM greetings ORDER BY id")
-	if err != nil {
-		return nil, fmt.Errorf("query greetings: %w", err)
-	}
+	// pgx reports a failed Query again through the Rows it returns: https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query
+	rows, _ := s.pool.Query(ctx, "SELECT message FROM greetings ORDER BY id")
 
 	messages, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {

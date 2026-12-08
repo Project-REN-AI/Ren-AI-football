@@ -19,7 +19,7 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/testsupport"
 )
 
-func TestPostgresGreetingStoreKeepsTheGreetingStoreContract(t *testing.T) {
+func TestPostgresGreetingStore(t *testing.T) {
 	t.Parallel()
 
 	container, err := postgres.Run(t.Context(), testsupport.ComposeImage(t, "postgres"), postgres.BasicWaitStrategies())
@@ -36,28 +36,71 @@ func TestPostgresGreetingStoreKeepsTheGreetingStoreContract(t *testing.T) {
 
 	var databases atomic.Int64
 
-	testsupport.GreetingStoreContract(t, func(t *testing.T) domain.GreetingStore {
+	newDatabase := func(t *testing.T) string {
 		t.Helper()
 
 		database := fmt.Sprintf("greeting_store_%d", databases.Add(1))
 		createDatabase(t, adminURL, database)
 
-		storeURL, err := url.Parse(adminURL)
-		if err != nil {
-			t.Fatalf("parse connection string: %v", err)
-		}
+		return databaseURL(t, adminURL, database)
+	}
 
-		storeURL.Path = "/" + database
+	testsupport.GreetingStoreContract(t, func(t *testing.T) domain.GreetingStore {
+		t.Helper()
 
-		store, err := persistence.OpenPostgresGreetingStore(t.Context(), storeURL.String())
-		if err != nil {
-			t.Fatalf("open store: %v", err)
-		}
-
-		t.Cleanup(store.Close)
-
-		return store
+		return openStore(t, newDatabase(t))
 	})
+
+	t.Run("fails to open a database that does not exist", func(t *testing.T) {
+		t.Parallel()
+
+		store, err := persistence.OpenPostgresGreetingStore(t.Context(), databaseURL(t, adminURL, "missing"))
+		if err == nil {
+			store.Close()
+			t.Fatal("OpenPostgresGreetingStore(missing database) returned no error")
+		}
+	})
+
+	t.Run("fails to save or read once closed", func(t *testing.T) {
+		t.Parallel()
+
+		store := openStore(t, newDatabase(t))
+		store.Close()
+
+		if err := store.Save(t.Context(), "Hello, Scout!"); err == nil {
+			t.Error("Save() on a closed store returned no error")
+		}
+
+		if messages, err := store.Messages(t.Context()); err == nil {
+			t.Errorf("Messages() on a closed store = %q, want an error", messages)
+		}
+	})
+}
+
+func openStore(t *testing.T, connString string) *persistence.PostgresGreetingStore {
+	t.Helper()
+
+	store, err := persistence.OpenPostgresGreetingStore(t.Context(), connString)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+
+	t.Cleanup(store.Close)
+
+	return store
+}
+
+func databaseURL(t *testing.T, adminURL, database string) string {
+	t.Helper()
+
+	parsed, err := url.Parse(adminURL)
+	if err != nil {
+		t.Fatalf("parse connection string: %v", err)
+	}
+
+	parsed.Path = "/" + database
+
+	return parsed.String()
 }
 
 func createDatabase(t *testing.T, adminURL, database string) {

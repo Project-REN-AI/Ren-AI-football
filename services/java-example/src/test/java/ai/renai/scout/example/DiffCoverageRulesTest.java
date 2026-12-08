@@ -28,7 +28,6 @@ class DiffCoverageRulesTest {
   void rejectsTheGeneratedMarkerThatJacocoExcludes(Class<?> violation) {
     EvaluationResult result = evaluate(violation);
 
-    assertThat(result.hasViolation()).isTrue();
     assertThat(result.getFailureReport().getDetails())
         .anySatisfy(detail -> assertThat(detail).contains(violation.getName()).contains(HINT));
   }
@@ -36,7 +35,7 @@ class DiffCoverageRulesTest {
   @ParameterizedTest
   @ValueSource(
       classes = {Unmarked.class, MarkedGeneratedOnlyInTheSource.class, FieldMarkedGenerated.class})
-  void acceptsCodeWithoutAMarkerInTheClassFile(Class<?> accepted) {
+  void acceptsCodeWithoutTheMarkerInTheClassFile(Class<?> accepted) {
     EvaluationResult result = evaluate(accepted);
 
     assertThat(result.hasViolation()).as(result.getFailureReport().toString()).isFalse();

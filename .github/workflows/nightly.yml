@@ -216,7 +216,7 @@ jobs:
         run: |
           c4 --check format --kind static -- "uv run --directory $TARGET_PATH --locked ruff format --check ."
           c4 --check lint --kind static -- "uv run --directory $TARGET_PATH --locked ruff check ."
-          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests conftest.py acceptance"
+          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy ."
 
       - if: ${{ matrix.target.language == 'python' }}
         name: unit, integration and architecture

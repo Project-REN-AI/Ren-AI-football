@@ -28,7 +28,6 @@ def visitor() -> None:
 def service(pytester: pytest.Pytester) -> pytest.Pytester:
     pytester.makeconftest((SERVICE_ROOT / "conftest.py").read_text())
     acceptance = pytester.mkdir("acceptance")
-    (acceptance / "conftest.py").write_text((SERVICE_ROOT / "acceptance" / "conftest.py").read_text())
     (acceptance / "greeting.feature").write_text(FEATURE)
     (acceptance / "test_pending_scenario_fixture.py").write_text(STEPS)
     return pytester

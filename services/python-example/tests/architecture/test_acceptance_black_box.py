@@ -8,6 +8,9 @@ import pytest
 SERVICE_ROOT = Path(__file__).parents[2]
 ACCEPTANCE = "acceptance"
 ENTRY_POINT = "python_example.api.app"
+ENTRY_POINT_NAMES = frozenset({"create_app"})
+DYNAMIC_IMPORT_MODULES = frozenset({"importlib", "runpy"})
+DYNAMIC_IMPORT_BUILTIN = "__import__"
 PRODUCTION_PACKAGE = "python_example"
 FAKE_PREFIX = "Fake"
 SERVICE_LAYOUT = {
@@ -32,7 +35,7 @@ def find_imports_past_the_public_edge(service_root: Path) -> list[AcceptanceImpo
         AcceptanceImport(path.relative_to(service_root).as_posix(), node.lineno, module)
         for path in sorted((service_root / ACCEPTANCE).rglob("*.py"))
         for node in ast.walk(ast.parse(path.read_text()))
-        if isinstance(node, ast.Import | ast.ImportFrom)
+        if isinstance(node, ast.Import | ast.ImportFrom | ast.Name)
         for module in _modules_past_the_edge(node, service_modules)
     ]
 
@@ -42,21 +45,25 @@ def _service_top_level_modules(service_root: Path) -> frozenset[str]:
     return frozenset(
         path.stem
         for path in candidates
-        if not path.name.startswith((".", "_"))
-        and path.name not in {"src", ACCEPTANCE}
-        and (path.is_dir() or path.suffix == ".py")
+        if not path.name.startswith((".", "_")) and path.name != ACCEPTANCE and (path.is_dir() or path.suffix == ".py")
     )
 
 
-def _modules_past_the_edge(node: ast.Import | ast.ImportFrom, service_modules: frozenset[str]) -> list[str]:
+def _modules_past_the_edge(node: ast.Import | ast.ImportFrom | ast.Name, service_modules: frozenset[str]) -> list[str]:
+    if isinstance(node, ast.Name) and node.id == DYNAMIC_IMPORT_BUILTIN:
+        return [DYNAMIC_IMPORT_BUILTIN]
     if isinstance(node, ast.Import):
         return [
             alias.name
             for alias in node.names
-            if _is_service_module(alias.name, service_modules) and alias.name != ENTRY_POINT
+            if _is_service_module(alias.name, service_modules | DYNAMIC_IMPORT_MODULES)
         ]
-    if node.level == 0 and node.module:
-        if not _is_service_module(node.module, service_modules) or node.module == ENTRY_POINT:
+    if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+        if _is_service_module(node.module, DYNAMIC_IMPORT_MODULES):
+            return [node.module]
+        if not _is_service_module(node.module, service_modules):
+            return []
+        if node.module == ENTRY_POINT and all(alias.name in ENTRY_POINT_NAMES for alias in node.names):
             return []
         imports_only_fakes = all(alias.name.startswith(FAKE_PREFIX) for alias in node.names)
         if imports_only_fakes and node.module.split(".")[0] != PRODUCTION_PACKAGE:
@@ -88,6 +95,16 @@ def write_service(root: Path, acceptance_steps: str) -> Path:
         ("from tests.support.fakes import FakeClock, build_clock\n", ["tests.support.fakes"]),
         ("import tests.support.fakes\n", ["tests.support.fakes"]),
         ("from conftest import client\n", ["conftest"]),
+        ("from src.python_example.domain.greeting import greet\n", ["src.python_example.domain.greeting"]),
+        ("from python_example.api.app import greet\n", ["python_example.api.app"]),
+        ("from python_example.api.app import create_app, greet\n", ["python_example.api.app"]),
+        ("from python_example.api.app import *\n", ["python_example.api.app"]),
+        ("import python_example.api.app\n", ["python_example.api.app"]),
+        ("import python_example.api.app as app\n", ["python_example.api.app"]),
+        ("import importlib\n", ["importlib"]),
+        ("from importlib import import_module\n", ["importlib"]),
+        ("import runpy\n", ["runpy"]),
+        ("greet = __import__('python_example.domain.greeting')\n", ["__import__"]),
         (
             "def steps() -> None:\n    from python_example.domain.greeting import greet\n",
             ["python_example.domain.greeting"],
@@ -102,6 +119,16 @@ def write_service(root: Path, acceptance_steps: str) -> Path:
         "test helper next to a fake",
         "test support module",
         "root conftest",
+        "service module through the src directory",
+        "domain function re-exported by the entry point",
+        "entry point factory next to a re-exported name",
+        "every name of the entry point",
+        "entry point module, reaching its imports by attribute",
+        "aliased entry point module",
+        "dynamic import module",
+        "dynamic import function",
+        "module runner",
+        "dynamic import builtin",
         "import inside a step",
     ],
 )
@@ -123,12 +150,18 @@ def test_reports_the_file_and_line_of_the_import(tmp_path: Path) -> None:
     "source",
     [
         "from python_example.api.app import create_app\n",
-        "import python_example.api.app\n",
+        "from python_example.api.app import create_app as build_app\n",
         "from tests.support.fakes import FakeClock, FakeRandom\n",
         "import json\nfrom pathlib import Path\n\nimport pytest\nfrom fastapi.testclient import TestClient\n",
         "from .steps import ask_for_greeting\n",
     ],
-    ids=["entry point", "entry point module", "fakes", "standard library and third parties", "acceptance module"],
+    ids=[
+        "entry point factory",
+        "aliased entry point factory",
+        "fakes",
+        "standard library and third parties",
+        "acceptance module",
+    ],
 )
 def test_accepts_acceptance_using_only_the_public_edge(tmp_path: Path, source: str) -> None:
     assert find_imports_past_the_public_edge(write_service(tmp_path, source)) == []

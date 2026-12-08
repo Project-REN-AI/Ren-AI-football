@@ -80,6 +80,7 @@ patch = ["subprocess"]
 
 [tool.coverage.report]
 exclude_lines = []
+include_namespace_packages = true
 
 [tool.importlinter]
 root_packages = ["python_example"]

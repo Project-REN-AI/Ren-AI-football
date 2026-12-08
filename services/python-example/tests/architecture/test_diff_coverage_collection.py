@@ -15,6 +15,14 @@ def test_reports_a_production_module_that_no_test_imports(tmp_path: Path) -> Non
     assert f"SF:{PACKAGE}/untested.py\nDA:1,0\n" in report
 
 
+def test_reports_a_production_module_in_a_directory_without_init(tmp_path: Path) -> None:
+    sources = {**EMPTY_PACKAGE, f"{PACKAGE}/namespace/untested.py": "ANSWER = 42\n"}
+
+    report = lcov_report(tmp_path, sources, script="")
+
+    assert f"SF:{PACKAGE}/namespace/untested.py\nDA:1,0\n" in report
+
+
 def test_counts_a_line_marked_with_an_exclusion_comment(tmp_path: Path) -> None:
     excluded = "def answer() -> int:\n    return 42  # pragma: no cover\n"
     sources = {**EMPTY_PACKAGE, f"{PACKAGE}/excluded.py": excluded}

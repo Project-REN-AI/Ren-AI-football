@@ -21,6 +21,9 @@ vendors:
   yaml:
     in:
       - go.yaml.in/yaml/v3
+  godog:
+    in:
+      - github.com/cucumber/godog
 
 components:
   domain:
@@ -33,6 +36,8 @@ components:
     in: internal/adapter/persistence
   testsupport:
     in: internal/testsupport
+  app:
+    in: internal/app
   main:
     in: cmd/**
 
@@ -58,7 +63,12 @@ deps:
       - domain
     canUse:
       - yaml
-  main:
+      - godog
+  app:
     mayDependOn:
       - adapter
       - domain
+  main:
+    mayDependOn:
+      - adapter
+      - app

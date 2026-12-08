@@ -24,6 +24,10 @@ linters:
         text: Clock port
         linters:
           - forbidigo
+      - path-except: _test\.go$
+        text: testsupport\.RunScenarios
+        linters:
+          - forbidigo
   settings:
     depguard:
       rules:
@@ -68,6 +72,9 @@ linters:
           msg: wait by polling with a deadline instead of sleeping
         - pattern: ^time\.(Now|Since|Until|After|AfterFunc|Tick|NewTimer|NewTicker)$
           msg: the domain reads the time only through the Clock port
+        - pattern: ^godog\.(TestSuite|RunWithOptions)$
+          pkg: ^github\.com/cucumber/godog$
+          msg: run the scenarios with testsupport.RunScenarios, which leaves out @pending (ADR-0014)
     nolintlint:
       require-explanation: true
       require-specific: true

@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 
 class FakeClock:
-    """Clock that stands still at ``start`` until the test advances it."""
+    """Clock that stands still at ``start``, told in UTC, until the test advances it."""
 
     def __init__(self, start: datetime) -> None:
-        if start.utcoffset() != timedelta(0):
-            raise ValueError(f"the clock tells the time in UTC, got {start!r}")
-        self._now = start
+        if start.utcoffset() is None:
+            raise ValueError(f"the clock needs a start with a time zone, got {start!r}")
+        self._now = start.astimezone(UTC)
 
     def now(self) -> datetime:
         return self._now

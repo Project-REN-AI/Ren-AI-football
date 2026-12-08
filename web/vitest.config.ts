@@ -11,7 +11,23 @@ export default defineConfig({
     isolate: false,
     maxWorkers: 4,
     projects: [
-      { extends: true, test: { name: "unit", include: ["**/*.test.{ts,tsx}"], exclude: [integration, architecture] } },
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["**/*.test.ts"],
+          exclude: [integration, architecture],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-dom",
+          include: ["**/*.test.tsx"],
+          exclude: [integration, architecture],
+          environment: "happy-dom",
+        },
+      },
       { extends: true, test: { name: "integration", include: [integration] } },
       { extends: true, test: { name: "architecture", include: [architecture] } },
       { extends: true, test: { name: "acceptance", include: ["acceptance/**/*.test.{ts,tsx}"] } },

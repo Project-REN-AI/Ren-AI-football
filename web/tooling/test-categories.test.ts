@@ -46,9 +46,22 @@ function filesIn(project: string): string[] {
   return listed.map(({ file }) => relative(root, file)).toSorted();
 }
 
+function runUnit(path: string, source: string): number | null {
+  writeFileSync(join(root, path), source);
+  try {
+    return spawnSync(join(web, "node_modules", ".bin", "vitest"), ["run", "--project", "unit*", path], { cwd: root })
+      .status;
+  } finally {
+    rmSync(join(root, path));
+  }
+}
+
+const expectsDocument = (expected: string) =>
+  `import { expect, it } from "vitest";\n\nit("sees the DOM", () => expect(typeof document).toBe("${expected}"));\n`;
+
 describe("web test categories", () => {
   it("puts every test that needs neither Docker nor network, components included, in unit", () => {
-    expect(filesIn("unit")).toEqual([
+    expect(filesIn("unit*")).toEqual([
       "acceptance/greeting.test.ts",
       "src/app/page.test.tsx",
       "src/domain/scoreboard.test.ts",
@@ -71,5 +84,10 @@ describe("web test categories", () => {
       "acceptance/greeting-store.integration.test.ts",
       "acceptance/greeting.test.ts",
     ]);
+  });
+
+  it("gives the *.test.tsx component tests a DOM, and keeps the *.test.ts in Node", () => {
+    expect(runUnit("src/app/dom.test.tsx", expectsDocument("object"))).toBe(0);
+    expect(runUnit("src/app/node.test.ts", expectsDocument("undefined"))).toBe(0);
   });
 });

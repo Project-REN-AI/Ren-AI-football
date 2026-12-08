@@ -133,7 +133,12 @@ describe("pre-push CLI", () => {
 
     const { exitCode, output } = prePush(pushLine(target), "--base", base);
 
-    for (const command of ["ruff format --check .", "ruff check .", "mypy src tests conftest.py", "pytest -m unit"]) {
+    for (const command of [
+      "ruff format --check .",
+      "ruff check .",
+      "mypy src tests conftest.py acceptance",
+      "pytest -m unit",
+    ]) {
       expect(output).toContain(`--directory services/scouting run --locked ${command}`);
     }
     expect(output).not.toContain("lint-imports");

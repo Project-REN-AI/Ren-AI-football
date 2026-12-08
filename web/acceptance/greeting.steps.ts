@@ -17,6 +17,12 @@ function textOf(markup: string): string {
     .trim();
 }
 
+function scoreboards(markup: string): string[] {
+  return [...markup.matchAll(/<output[^>]*aria-label="Placar"[^>]*>(.*?)<\/output>/gs)].map(([, inner = ""]) =>
+    textOf(inner),
+  );
+}
+
 function headings(markup: string): string[] {
   return [...markup.matchAll(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gs)].map(([, inner = ""]) => textOf(inner));
 }
@@ -30,5 +36,5 @@ Then("the page shows the heading {string}", (world: GreetingWorld, heading: stri
 });
 
 Then("the page shows the scoreboard {string}", (world: GreetingWorld, scoreboard: string) => {
-  expect(textOf(world.page)).toContain(scoreboard);
+  expect(scoreboards(world.page)).toEqual([scoreboard]);
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package main
+package app_test
 
 import (
 	"bytes"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/app"
 )
 
 var healthPaths = []string{"/livez", "/readyz"}
@@ -42,18 +44,18 @@ func TestHealthChecksExportNoSpan(t *testing.T) {
 
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", receiver.URL+"/v1/traces")
 
-	svc, err := newService(t.Context(), io.Discard)
+	svc, err := app.New(t.Context(), io.Discard)
 	if err != nil {
-		t.Fatalf("newService: %v", err)
+		t.Fatalf("app.New: %v", err)
 	}
 
 	for _, target := range append([]string{"/greetings?name=Scout"}, healthPaths...) {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		request.Header.Set("traceparent", knownTraceparent)
-		svc.handler.ServeHTTP(httptest.NewRecorder(), request)
+		svc.Handler.ServeHTTP(httptest.NewRecorder(), request)
 	}
 
-	if err := svc.shutdown(context.WithoutCancel(t.Context())); err != nil {
+	if err := svc.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
 

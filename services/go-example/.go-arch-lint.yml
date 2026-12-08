@@ -14,6 +14,16 @@ vendors:
   otel:
     in:
       - go.opentelemetry.io/**
+  pgx:
+    in:
+      - github.com/jackc/pgx/v5
+      - github.com/jackc/pgx/v5/**
+  yaml:
+    in:
+      - go.yaml.in/yaml/v3
+  godog:
+    in:
+      - github.com/cucumber/godog
 
 components:
   domain:
@@ -22,6 +32,12 @@ components:
     in: internal/adapter/**
   problem:
     in: internal/adapter/httpapi/problem
+  persistence:
+    in: internal/adapter/persistence
+  testsupport:
+    in: internal/testsupport
+  app:
+    in: internal/app
   main:
     in: cmd/**
 
@@ -37,7 +53,22 @@ deps:
       - domain
     canUse:
       - otel
-  main:
+  persistence:
+    mayDependOn:
+      - domain
+    canUse:
+      - pgx
+  testsupport:
+    mayDependOn:
+      - domain
+    canUse:
+      - yaml
+      - godog
+  app:
     mayDependOn:
       - adapter
       - domain
+  main:
+    mayDependOn:
+      - adapter
+      - app

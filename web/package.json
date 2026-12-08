@@ -14,7 +14,7 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "doctor": "react-doctor . --scope changed --base develop --blocking error --no-score --no-telemetry --no-supply-chain",
     "doctor:full": "react-doctor . --scope full --blocking error --no-score --no-telemetry --no-supply-chain",
-    "test:unit": "vitest run --project unit",
+    "test:unit": "vitest run --project 'unit*'",
     "test:integration": "vitest run --project integration --passWithNoTests",
     "test:architecture": "vitest run --project architecture"
   },
@@ -32,10 +32,13 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "ajv": "8.20.0",
+    "happy-dom": "21.0.4",
     "oxc-parser": "0.161.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",

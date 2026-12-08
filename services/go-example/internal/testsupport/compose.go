@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Package testsupport holds what the tests of the service share: the Fake of
-// each port, the contract suite of each port and the helpers that read the
-// root compose.yaml.
+// each port, the contract suite of each port, the helpers that read the
+// root compose.yaml and the runner of the acceptance scenarios.
 package testsupport
 
 import (

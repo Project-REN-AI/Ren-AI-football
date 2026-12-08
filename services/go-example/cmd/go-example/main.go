@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,38 +12,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/httpapi"
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/adapter/telemetry"
-	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/domain"
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/app"
 )
 
 const (
-	serviceName     = "go-example"
 	listenAddress   = ":8080"
 	shutdownTimeout = 10 * time.Second
 )
 
-type service struct {
-	handler  http.Handler
-	logger   *slog.Logger
-	shutdown func(context.Context) error
-}
-
-func newService(ctx context.Context, stdout io.Writer) (*service, error) {
-	signals, err := telemetry.Setup(ctx, serviceName, stdout)
-	if err != nil {
-		return nil, err
-	}
-
-	return &service{
-		handler:  signals.Instrument(httpapi.NewHandler(domain.Greet, signals.Logger()), httpapi.HealthPaths()...),
-		logger:   signals.Logger(),
-		shutdown: signals.Shutdown,
-	}, nil
-}
-
 func main() {
-	slog.SetDefault(telemetry.NewStdoutLogger(os.Stdout, serviceName))
+	slog.SetDefault(telemetry.NewStdoutLogger(os.Stdout, app.ServiceName))
 
 	if err := run(); err != nil {
 		slog.Error("service stopped", slog.Any("error", err))
@@ -56,24 +34,24 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	svc, err := newService(ctx, os.Stdout)
+	svc, err := app.New(ctx, os.Stdout)
 	if err != nil {
 		return err
 	}
 
-	slog.SetDefault(svc.logger)
+	slog.SetDefault(svc.Logger)
 
 	server := &http.Server{
 		Addr:              listenAddress,
-		Handler:           svc.handler,
+		Handler:           svc.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ErrorLog:          slog.NewLogLogger(svc.logger.Handler(), slog.LevelError),
+		ErrorLog:          slog.NewLogLogger(svc.Logger.Handler(), slog.LevelError),
 	}
 
 	served := make(chan error, 1)
 	go func() { served <- server.ListenAndServe() }()
 
-	svc.logger.InfoContext(ctx, "service started", slog.String("address", listenAddress))
+	svc.Logger.InfoContext(ctx, "service started", slog.String("address", listenAddress))
 
 	select {
 	case err = <-served:
@@ -87,7 +65,7 @@ func run() error {
 	return errors.Join(
 		ignoreServerClosed(err),
 		server.Shutdown(shutdownCtx),
-		svc.shutdown(shutdownCtx),
+		svc.Shutdown(shutdownCtx),
 	)
 }
 

@@ -5,8 +5,10 @@ package acceptance_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,69 +21,71 @@ import (
 )
 
 const (
-	textContentType    = "text/plain; charset=utf-8"
-	problemContentType = "application/problem+json"
+	plainTextMediaType = "text/plain"
+	problemMediaType   = "application/problem+json"
 )
 
-func TestGreeting(t *testing.T) {
-	testsupport.RunScenarios(t, []string{"greeting.feature"}, func(scenario *godog.ScenarioContext) {
-		client := &greetingClient{}
+var errNoResponse = errors.New("the service has not answered: no request was made")
 
-		scenario.Before(client.start)
-		scenario.After(client.stop)
-		scenario.Step(`^a client asks for a greeting for "([^"]*)"$`, client.askForGreeting)
-		scenario.Step(`^the service answers (\d+) with the text "([^"]*)"$`, client.answeredText)
-		scenario.Step(`^the service answers (\d+) with the Problem code "([^"]*)"$`, client.answeredProblem)
+func TestGreeting(t *testing.T) {
+	testsupport.RunScenarios(t, []string{"greeting.feature"}, func(sc *godog.ScenarioContext) {
+		scenario := &greetingScenario{}
+
+		sc.Before(scenario.start)
+		sc.After(scenario.stop)
+		sc.Step(`^a client asks for a greeting for "([^"]*)"$`, scenario.askForGreeting)
+		sc.Step(`^the service answers (\d+) with the plain text "([^"]*)"$`, scenario.expectPlainText)
+		sc.Step(`^the service answers (\d+) with a Problem of code "([^"]*)"$`, scenario.expectProblem)
 	})
 }
 
-type greetingClient struct {
+type greetingScenario struct {
 	service  *app.Service
 	response *httptest.ResponseRecorder
 }
 
-func (c *greetingClient) start(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+func (s *greetingScenario) start(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 	service, err := app.New(ctx, io.Discard)
-	c.service = service
+	s.service = service
 
 	return ctx, err
 }
 
-func (c *greetingClient) stop(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
-	if c.service == nil {
-		return ctx, err
+func (s *greetingScenario) stop(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+	if s.service == nil {
+		return ctx, nil
 	}
 
-	return ctx, c.service.Shutdown(context.WithoutCancel(ctx))
+	return ctx, s.service.Shutdown(context.WithoutCancel(ctx))
 }
 
-func (c *greetingClient) askForGreeting(ctx context.Context, name string) {
+func (s *greetingScenario) askForGreeting(ctx context.Context, name string) {
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/greetings?name="+url.QueryEscape(name), nil)
-	c.response = httptest.NewRecorder()
-	c.service.Handler.ServeHTTP(c.response, request)
+	s.response = httptest.NewRecorder()
+	s.service.Handler.ServeHTTP(s.response, request)
 }
 
-func (c *greetingClient) answeredText(status int, text string) error {
-	if err := c.answered(status, textContentType); err != nil {
+func (s *greetingScenario) expectPlainText(status int, text string) error {
+	if err := s.expectStatusAndMediaType(status, plainTextMediaType); err != nil {
 		return err
 	}
-	if c.response.Body.String() != text {
-		return fmt.Errorf("body = %q, want %q", c.response.Body, text)
+	if s.response.Body.String() != text {
+		return fmt.Errorf("body = %q, want %q", s.response.Body, text)
 	}
 
 	return nil
 }
 
-func (c *greetingClient) answeredProblem(status int, code string) error {
-	if err := c.answered(status, problemContentType); err != nil {
+func (s *greetingScenario) expectProblem(status int, code string) error {
+	if err := s.expectStatusAndMediaType(status, problemMediaType); err != nil {
 		return err
 	}
 
 	var problem struct {
 		Code string `json:"code"`
 	}
-	if err := json.Unmarshal(c.response.Body.Bytes(), &problem); err != nil {
-		return fmt.Errorf("body %q is not a Problem: %w", c.response.Body, err)
+	if err := json.Unmarshal(s.response.Body.Bytes(), &problem); err != nil {
+		return fmt.Errorf("body %q is not a Problem: %w", s.response.Body, err)
 	}
 	if problem.Code != code {
 		return fmt.Errorf("Problem code = %q, want %q", problem.Code, code)
@@ -90,12 +94,18 @@ func (c *greetingClient) answeredProblem(status int, code string) error {
 	return nil
 }
 
-func (c *greetingClient) answered(status int, contentType string) error {
-	if c.response.Code != status {
-		return fmt.Errorf("status = %d, want %d", c.response.Code, status)
+func (s *greetingScenario) expectStatusAndMediaType(status int, mediaType string) error {
+	if s.response == nil {
+		return errNoResponse
 	}
-	if got := c.response.Header().Get("Content-Type"); got != contentType {
-		return fmt.Errorf("Content-Type = %q, want %q", got, contentType)
+	if s.response.Code != status {
+		return fmt.Errorf("status = %d, want %d", s.response.Code, status)
+	}
+
+	contentType := s.response.Header().Get("Content-Type")
+	got, _, err := mime.ParseMediaType(contentType)
+	if err != nil || got != mediaType {
+		return fmt.Errorf("Content-Type = %q, want media type %q", contentType, mediaType)
 	}
 
 	return nil

@@ -13,7 +13,10 @@ const TEST_CODE: Readonly<Record<string, (path: string) => boolean>> = {
       name === "conftest.py"
     );
   },
-  go: (path) => path.endsWith("_test.go") || path.split("/").includes("testdata"),
+  go: (path) => {
+    const segments = path.split("/");
+    return path.endsWith("_test.go") || segments.includes("testdata") || segments.includes("testsupport");
+  },
   typescript: (path) => /\.test\.[cm]?[jt]sx?$/.test(path),
 };
 

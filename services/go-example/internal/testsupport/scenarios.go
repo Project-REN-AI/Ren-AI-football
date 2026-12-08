@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// Package testsupport holds what the tests of the service share, the
-// acceptance runner included.
 package testsupport
 
 import (

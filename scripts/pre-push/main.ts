@@ -56,7 +56,7 @@ function mavenChecks(path: string): Check[] {
   const mvnw = ["./mvnw", "--batch-mode", "--no-transfer-progress"];
   return [
     { command: [...mvnw, "spotless:check", "test-compile", "checkstyle:check", "pmd:check"], cwd: path },
-    { command: [...mvnw, "test", "-DexcludedGroups=architecture"], cwd: path },
+    { command: [...mvnw, "test", "-Punit"], cwd: path },
   ];
 }
 

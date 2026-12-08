@@ -152,9 +152,7 @@ describe("pre-push CLI", () => {
     expect(output).toContain(
       "ran mvnw in catalog --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check",
     );
-    expect(output).toContain(
-      "ran mvnw in catalog --batch-mode --no-transfer-progress test -DexcludedGroups=architecture",
-    );
+    expect(output).toContain("ran mvnw in catalog --batch-mode --no-transfer-progress test -Punit");
     expect(output).not.toContain("ran web");
     expect(exitCode).toBe(0);
   });

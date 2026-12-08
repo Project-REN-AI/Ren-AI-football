@@ -34,7 +34,7 @@ func TestAcceptanceImportsOnlyTheStartupPointAndTheTestSupport(t *testing.T) {
 	}
 
 	for _, v := range violations {
-		t.Errorf("%s: acceptance/ imports only %q, the standard library and third-party packages", v, publicEdge)
+		t.Errorf("%s: acceptance/ imports only %q, its own packages, the standard library and third-party packages", v, publicEdge)
 	}
 }
 
@@ -52,7 +52,8 @@ func TestBlackBoxRuleRejectsEveryOtherServicePackageWhateverTheBuildTagOrImportF
 		"forbidden_test.go:13 " + modulePath + "/internal/application",
 		"forbidden_test.go:14 " + modulePath + "/internal/domain",
 		"forbidden_test.go:15 " + modulePath + "/internal/domain",
-		"nested/steps_integration_test.go:10 " + modulePath + "/internal/domain",
+		"nested/steps_integration_test.go:11 " + modulePath + "/acceptanceextra",
+		"nested/steps_integration_test.go:12 " + modulePath + "/internal/domain",
 		"world.go:6 " + modulePath + "/internal/adapter/httpapi",
 	}
 	if !slices.Equal(got, want) {
@@ -88,7 +89,7 @@ func importsPastThePublicEdge(dir string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if isServicePackage(imported) && !slices.Contains(publicEdge, imported) {
+			if isServicePackage(imported) && !slices.Contains(publicEdge, imported) && !isAcceptancePackage(imported) {
 				violations = append(violations, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), fset.Position(spec.Pos()).Line, imported))
 			}
 		}
@@ -100,6 +101,12 @@ func importsPastThePublicEdge(dir string) ([]string, error) {
 	}
 
 	return violations, err
+}
+
+func isAcceptancePackage(path string) bool {
+	acceptance := modulePath + "/" + acceptanceDir
+
+	return path == acceptance || strings.HasPrefix(path, acceptance+"/")
 }
 
 func isServicePackage(path string) bool {

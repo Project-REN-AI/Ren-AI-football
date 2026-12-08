@@ -26,7 +26,7 @@ type lintIssue struct {
 	}
 }
 
-func TestLinterRejectsMocksSleepTestcontainersOutsideIntegrationAndUnfilteredScenarios(t *testing.T) {
+func TestLinterRejectsForbiddenTestCode(t *testing.T) {
 	issues := lintFixture(t, testRulesFixture)
 
 	got := make([]string, 0, len(issues))

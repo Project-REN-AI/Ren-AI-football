@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// Package app is the startup point of the service: it wires the domain, the
-// HTTP adapter and the telemetry into one handler.
+// Package app is the startup point of the service, the only package of the
+// service its acceptance tests may start it through.
 package app
 
 import (

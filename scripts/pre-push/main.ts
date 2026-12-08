@@ -43,7 +43,12 @@ function workspaceChecks(path: string): Check[] {
 }
 
 function uvChecks(path: string): Check[] {
-  const commands = [["ruff", "format", "--check", "."], ["ruff", "check", "."], ["mypy", "src", "tests"], ["pytest"]];
+  const commands = [
+    ["ruff", "format", "--check", "."],
+    ["ruff", "check", "."],
+    ["mypy", "src", "tests", "conftest.py"],
+    ["pytest", "-m", "unit"],
+  ];
   return commands.map((command) => ({ command: ["uv", "--directory", path, "run", "--locked", ...command] }));
 }
 

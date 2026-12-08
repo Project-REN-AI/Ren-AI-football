@@ -32,7 +32,7 @@ class AcceptanceBlackBoxTest {
   static final ArchRule acceptanceTalksToTheServiceOnlyThroughItsPublicEdge =
       acceptanceReachesTheServiceOnlyThroughItsPublicEdge(
               JavaClass.Predicates.resideInAPackage(AcceptanceTest.ACCEPTANCE_PACKAGE + ".."))
-          .allowEmptyShould(true);
+          .allowEmptyShould(false);
 
   static ArchRule acceptanceReachesTheServiceOnlyThroughItsPublicEdge(
       DescribedPredicate<JavaClass> acceptanceCode) {

@@ -14,6 +14,9 @@ vendors:
   otel:
     in:
       - go.opentelemetry.io/**
+  godog:
+    in:
+      - github.com/cucumber/godog
 
 components:
   domain:
@@ -22,6 +25,10 @@ components:
     in: internal/adapter/**
   problem:
     in: internal/adapter/httpapi/problem
+  app:
+    in: internal/app
+  testsupport:
+    in: internal/testsupport/**
   main:
     in: cmd/**
 
@@ -37,7 +44,14 @@ deps:
       - domain
     canUse:
       - otel
-  main:
+  app:
     mayDependOn:
       - adapter
       - domain
+  testsupport:
+    canUse:
+      - godog
+  main:
+    mayDependOn:
+      - adapter
+      - app

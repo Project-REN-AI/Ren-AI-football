@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package main
+package app_test
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/app"
 )
 
 const (
@@ -73,13 +75,13 @@ func serve(t *testing.T, request *http.Request) (*httptest.ResponseRecorder, str
 
 	var stdout bytes.Buffer
 
-	svc, err := newService(t.Context(), &stdout)
+	svc, err := app.New(t.Context(), &stdout)
 	if err != nil {
-		t.Fatalf("newService: %v", err)
+		t.Fatalf("app.New: %v", err)
 	}
 
 	t.Cleanup(func() {
-		if err := svc.shutdown(context.WithoutCancel(t.Context())); err != nil {
+		if err := svc.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("shutdown: %v", err)
 		}
 	})
@@ -87,7 +89,7 @@ func serve(t *testing.T, request *http.Request) (*httptest.ResponseRecorder, str
 	request.Header.Set("traceparent", knownTraceparent)
 
 	response := httptest.NewRecorder()
-	svc.handler.ServeHTTP(response, request)
+	svc.Handler.ServeHTTP(response, request)
 
 	return response, stdout.String()
 }

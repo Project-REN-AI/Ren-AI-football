@@ -57,6 +57,9 @@ linters:
       forbid:
         - pattern: ^time\.Sleep$
           msg: wait by polling with a deadline instead of sleeping in a test
+        - pattern: ^godog\.(TestSuite|RunWithOptions)$
+          pkg: ^github\.com/cucumber/godog$
+          msg: run the scenarios with testsupport.RunScenarios, which leaves out @pending (ADR-0014)
     nolintlint:
       require-explanation: true
       require-specific: true

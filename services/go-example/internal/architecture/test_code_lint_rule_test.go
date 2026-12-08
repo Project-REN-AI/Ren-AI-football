@@ -26,7 +26,7 @@ type lintIssue struct {
 	}
 }
 
-func TestLinterRejectsMocksSleepAndTestcontainersOutsideIntegration(t *testing.T) {
+func TestLinterRejectsMocksSleepTestcontainersOutsideIntegrationAndUnfilteredScenarios(t *testing.T) {
 	issues := lintFixture(t, testRulesFixture)
 
 	got := make([]string, 0, len(issues))
@@ -41,6 +41,8 @@ func TestLinterRejectsMocksSleepAndTestcontainersOutsideIntegration(t *testing.T
 		"forbidden_test.go:12 depguard",
 		"forbidden_test.go:16 forbidigo",
 		"forbidden_test.go:9 depguard",
+		"runner_test.go:12 forbidigo",
+		"runner_test.go:13 forbidigo",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lint issues = %q, want %q", got, want)
@@ -56,6 +58,8 @@ func TestLinterMessagesSayWhatToUseInstead(t *testing.T) {
 		"github.com/stretchr/testify/mock":         "Fake",
 		"github.com/testcontainers/testcontainers": "_integration_test.go",
 		"time.Sleep":                               "polling with a deadline",
+		"godog.TestSuite":                          "testsupport.RunScenarios",
+		"godog.RunWithOptions":                     "testsupport.RunScenarios",
 	}
 	for subject, advice := range guidance {
 		if !slices.ContainsFunc(issues, func(issue lintIssue) bool {

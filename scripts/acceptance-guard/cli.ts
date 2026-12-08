@@ -2,7 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { parseFeature } from "./gherkin";
+import { type Feature, parseFeature, UnreadableFeature } from "./gherkin";
 
 const SCRIPT = "acceptance-guard";
 const USAGE = `usage: ${SCRIPT} --base <ref> --target <ref> --title <pull request title>`;
@@ -18,6 +18,7 @@ const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 const HUNK_HEADER = /^@@ -(?<removedAt>\d+)(?:,\d+)? \+(?<addedAt>\d+)(?:,(?<addedCount>\d+))? @@/;
 const LEADING_PENDING = /^(\s*)@pending\s+/;
 const INNER_PENDING = /\s+@pending(?=\s|$)/;
+const MISSING_BLOB = /^0+$/;
 
 export interface AcceptanceGuardPorts {
   readonly cwd: string;
@@ -47,6 +48,12 @@ interface Comparison {
   readonly target: string;
 }
 
+interface ChangedFile {
+  readonly path: string;
+  readonly before: string | undefined;
+  readonly after: string | undefined;
+}
+
 function tryGit(
   cwd: string,
   args: readonly string[],
@@ -61,10 +68,18 @@ function git(cwd: string, ...args: string[]): string {
   return stdout;
 }
 
-function changedPaths({ cwd, mergeBase, target }: Comparison): string[] {
-  return git(cwd, "diff", "--no-renames", "--name-only", "-z", mergeBase, target)
-    .split("\0")
-    .filter((path) => path !== "");
+function blobOf(sha: string | undefined): string | undefined {
+  return sha === undefined || MISSING_BLOB.test(sha) ? undefined : sha;
+}
+
+function changedFiles({ cwd, mergeBase, target }: Comparison): ChangedFile[] {
+  const fields = git(cwd, "diff", "--no-renames", "--raw", "--no-abbrev", "-z", mergeBase, target).split("\0");
+  const files: ChangedFile[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const [, , before, after] = (fields[index] ?? "").split(" ");
+    files.push({ path: fields[index + 1] ?? "", before: blobOf(before), after: blobOf(after) });
+  }
+  return files;
 }
 
 function isAcceptance(path: string): boolean {
@@ -75,20 +90,40 @@ function isFeature(path: string): boolean {
   return path.endsWith(".feature");
 }
 
-function contentAt({ cwd }: Comparison, ref: string, path: string): string | undefined {
-  const { ok, stdout } = tryGit(cwd, ["show", `${ref}:${path}`]);
-  return ok ? stdout : undefined;
+function contentOf({ cwd }: Comparison, blob: string | undefined): string | undefined {
+  return blob === undefined ? undefined : git(cwd, "cat-file", "blob", blob);
 }
 
-function untaggedNewScenarios(comparison: Comparison, path: string): Violation[] {
-  const feature = contentAt(comparison, comparison.target, path);
-  if (feature === undefined) return [];
+function featureOrViolation(path: string, content: string): Feature | Violation {
+  try {
+    return parseFeature(content);
+  } catch (error) {
+    if (error instanceof UnreadableFeature) return { path, message: error.message };
+    throw error;
+  }
+}
+
+function scenarioNamesOf(content: string | undefined): string[] {
+  if (content === undefined) return [];
+  try {
+    return parseFeature(content).scenarios.map(({ name }) => name);
+  } catch (error) {
+    if (error instanceof UnreadableFeature) return [];
+    throw error;
+  }
+}
+
+function untaggedNewScenarios(comparison: Comparison, { path, before, after }: ChangedFile): Violation[] {
+  const content = contentOf(comparison, after);
+  if (content === undefined) return [];
+  const feature = featureOrViolation(path, content);
+  if (!("scenarios" in feature)) return [feature];
   const existing = new Map<string, number>();
-  for (const { name } of parseFeature(contentAt(comparison, comparison.mergeBase, path) ?? "").scenarios) {
+  for (const name of scenarioNamesOf(contentOf(comparison, before))) {
     existing.set(name, (existing.get(name) ?? 0) + 1);
   }
-  return parseFeature(feature)
-    .scenarios.filter(({ name }) => {
+  return feature.scenarios
+    .filter(({ name }) => {
       const count = existing.get(name) ?? 0;
       existing.set(name, count - 1);
       return count <= 0;
@@ -105,9 +140,9 @@ function untaggedNewScenarios(comparison: Comparison, path: string): Violation[]
 }
 
 function acceptancePrViolations(comparison: Comparison): Violation[] {
-  return changedPaths(comparison).flatMap((path) => {
-    if (!isAcceptance(path)) return [{ path, message: "outside acceptance/" }];
-    return isFeature(path) ? untaggedNewScenarios(comparison, path) : [];
+  return changedFiles(comparison).flatMap((file) => {
+    if (!isAcceptance(file.path)) return [{ path: file.path, message: "outside acceptance/" }];
+    return isFeature(file.path) ? untaggedNewScenarios(comparison, file) : [];
   });
 }
 
@@ -149,16 +184,16 @@ function onlyRemovesPending({ removedAt, removed, added }: Hunk, tagLines: Reado
   return added.length === remaining.length && added.every((line, index) => line === remaining[index]);
 }
 
-function protectedFileViolations(comparison: Comparison, path: string): Violation[] {
-  const { cwd, mergeBase, target } = comparison;
-  const before = contentAt(comparison, mergeBase, path);
-  if (before === undefined || contentAt(comparison, target, path) === undefined) {
-    return [{ path, message: ONLY_PENDING_REMOVAL }];
-  }
-  const tagLines = isFeature(path) ? parseFeature(before).tagLines : new Set<number>();
-  const hunks = hunksOf(
-    git(cwd, "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0", mergeBase, target, "--", path),
-  );
+function tagLinesOf(path: string, content: string): ReadonlySet<number> {
+  if (!isFeature(path)) return new Set();
+  const feature = featureOrViolation(path, content);
+  return "tagLines" in feature ? feature.tagLines : new Set();
+}
+
+function protectedFileViolations(comparison: Comparison, { path, before, after }: ChangedFile): Violation[] {
+  if (before === undefined || after === undefined) return [{ path, message: ONLY_PENDING_REMOVAL }];
+  const tagLines = tagLinesOf(path, contentOf(comparison, before) ?? "");
+  const hunks = hunksOf(git(comparison.cwd, "diff", "--no-color", "--no-ext-diff", "-U0", before, after));
   if (hunks.length === 0) return [{ path, message: ONLY_PENDING_REMOVAL }];
   return hunks
     .filter((hunk) => !onlyRemovesPending(hunk, tagLines))
@@ -166,9 +201,9 @@ function protectedFileViolations(comparison: Comparison, path: string): Violatio
 }
 
 function otherPrViolations(comparison: Comparison): Violation[] {
-  return changedPaths(comparison)
-    .filter(isAcceptance)
-    .flatMap((path) => protectedFileViolations(comparison, path));
+  return changedFiles(comparison)
+    .filter(({ path }) => isAcceptance(path))
+    .flatMap((file) => protectedFileViolations(comparison, file));
 }
 
 function report(violations: readonly Violation[], advice: string): string {

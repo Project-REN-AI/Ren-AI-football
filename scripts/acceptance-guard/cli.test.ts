@@ -153,6 +153,59 @@ describe("acceptance guard CLI", () => {
       expect(output).toContain(`${FEATURE}:7: new scenario "Greeting a visitor" missing @pending and @issue-<n>`);
     });
 
+    it("fails an untagged scenario after a description line that only looks like a doc string", () => {
+      const base = commit("base");
+      write(
+        FEATURE,
+        GREETING.replace("Feature: Greeting\n", 'Feature: Greeting\n  """\n') +
+          "\n  Scenario: Sneaky untagged\n    When a visitor asks for a greeting\n",
+      );
+      const target = commit("hide a scenario");
+
+      const { exitCode, output } = guard(base, target, ACCEPTANCE_TITLE);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain(`new scenario "Sneaky untagged" missing @pending and @issue-<n>`);
+    });
+
+    it.each([
+      [
+        "in another language",
+        "# language: pt\nFuncionalidade: Saudação\n\n  Cenário: Saudar visitante\n",
+        "Gherkin in English",
+      ],
+      ["without a Feature", "Funcionalidade: Saudação\n\n  Cenário: Saudar visitante\n", "no Feature"],
+      [
+        "with an open doc string",
+        'Feature: Farewell\n\n  Scenario: Leaving\n    When a visitor leaves\n      """\n',
+        "open doc string",
+      ],
+    ])("fails a feature %s, which it cannot judge", (_, content, message) => {
+      const base = commit("base");
+      write("services/go-example/acceptance/other.feature", content);
+      const target = commit("add feature");
+
+      const { exitCode, output } = guard(base, target, ACCEPTANCE_TITLE);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain(`services/go-example/acceptance/other.feature: ${message}`);
+    });
+
+    it("judges a feature whose path is not valid UTF-8", () => {
+      const base = commit("base");
+      const directory = join(repo, "services/go-example/acceptance");
+      writeFileSync(
+        Buffer.concat([Buffer.from(`${directory}/a`), Buffer.from([0xff]), Buffer.from(".feature")]),
+        GREETING,
+      );
+      const target = commit("add feature with an odd name");
+
+      const { exitCode, output } = guard(base, target, ACCEPTANCE_TITLE);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain(`new scenario "Greeting a visitor" missing @pending and @issue-<n>`);
+    });
+
     it("passes a new feature whose tags every scenario inherits", () => {
       const base = commit("base");
       write(
@@ -247,6 +300,21 @@ Feature: Farewell
 
       expect(exitCode).toBe(1);
       expect(output).toContain(`${FEATURE}:11: only removing @pending is allowed under acceptance/`);
+    });
+
+    it("fails removing an @pending line from a real doc string after a description line that looks like one", () => {
+      const withDocString = PENDING_GREETING.replace("Feature: Greeting\n", 'Feature: Greeting\n  """\n').replace(
+        '    When "Ada" asks for a greeting\n',
+        '    When "Ada" asks for a greeting with the note\n      """\n      @pending\n      """\n',
+      );
+      write(FEATURE, withDocString);
+      const base = commit("pending scenario");
+      write(FEATURE, withDocString.replace('      """\n      @pending\n', '      """\n'));
+      const target = commit("change the step argument");
+
+      const { exitCode } = guard(base, target, IMPLEMENTATION_TITLE);
+
+      expect(exitCode).toBe(1);
     });
 
     it("fails a new scenario", () => {

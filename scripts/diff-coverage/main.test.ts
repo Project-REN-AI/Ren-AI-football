@@ -262,6 +262,7 @@ describe("diff coverage CLI", () => {
     },
     { service: GO, production: "internal/feed/feed.go", ignored: ["internal/feed/feed_test.go", "testdata/x.go"] },
     { service: GO, production: "internal/feed/feed.go", ignored: ["acceptance/steps_test.go", "acceptance/world.go"] },
+    { service: GO, production: "internal/feed/feed.go", ignored: ["internal/testsupport/fake_feed.go"] },
     { service: "web", production: "src/app.ts", ignored: ["src/app.test.ts", "src/page.test.tsx"] },
     { service: "web", production: "src/app.ts", ignored: ["src/db.integration.test.ts", "acceptance/steps.ts"] },
   ])("ignores lines of $ignored in $service", ({ service, production, ignored }) => {

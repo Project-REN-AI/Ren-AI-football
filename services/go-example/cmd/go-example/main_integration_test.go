@@ -15,12 +15,13 @@ import (
 
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/testsupport"
 )
 
 const (
-	runtimeImage = "gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab"
-	binaryPath   = "/go-example"
-	httpPort     = "8080/tcp"
+	binaryPath = "/go-example"
+	httpPort   = "8080/tcp"
 )
 
 func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
@@ -60,7 +61,7 @@ func startService(t *testing.T) string {
 
 	container, err := testcontainers.Run(
 		t.Context(),
-		runtimeImage,
+		testsupport.ComposeImage(t, "go-example-runtime"),
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath:      binary,
 			ContainerFilePath: binaryPath,

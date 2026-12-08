@@ -29,6 +29,11 @@ services:
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
 
+  go-example-runtime:
+    image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+    profiles: [test-images]
+    mem_limit: 128m
+
   go-example:
     <<: *example
     build:

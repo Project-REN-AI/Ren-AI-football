@@ -24,7 +24,15 @@ class DomainDeterminismRulesTest {
         "JapaneseDateNow",
         "PlatformClock",
         "CurrentTimeMillis",
-        "NanoTime"
+        "NanoTime",
+        "InstantNowReference",
+        "LocalDateNowReference",
+        "CurrentTimeMillisReference",
+        "NanoTimeReference",
+        "NewDate",
+        "CalendarInstance",
+        "NewGregorianCalendar",
+        "ChronologyDateNow"
       })
   void rejectsThePlatformClockInTheDomainAndPointsToTheClockPort(String fixture) {
     assertViolates(fixture, "the domain reads the time only through the Clock port");
@@ -39,7 +47,13 @@ class DomainDeterminismRulesTest {
         "DefaultRandomGenerator",
         "MathRandom",
         "RandomUuid",
-        "ShuffleWithoutGenerator"
+        "ShuffleWithoutGenerator",
+        "RandomUuidReference",
+        "MathRandomReference",
+        "SplittableGeneratorOf",
+        "JumpableGeneratorOf",
+        "LeapableGeneratorOf",
+        "StreamableGeneratorOf"
       })
   void rejectsPlatformRandomnessInTheDomainAndPointsToTheGeneratorPort(String fixture) {
     assertViolates(fixture, "the domain draws randomness only through a generator port");

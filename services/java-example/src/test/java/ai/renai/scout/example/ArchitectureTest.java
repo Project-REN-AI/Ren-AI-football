@@ -12,7 +12,7 @@ import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
-import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -26,11 +26,14 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.security.SecureRandom;
 import java.time.InstantSource;
+import java.util.Calendar;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
@@ -59,7 +62,9 @@ class ArchitectureTest {
   private static final String RANDOMNESS_HINT =
       ": the domain draws randomness only through a generator port";
   private static final List<Class<?>> PLATFORM_CLOCKS =
-      List.of(java.time.Clock.class, InstantSource.class);
+      List.of(InstantSource.class, Date.class, Calendar.class, TimeZone.class);
+  private static final Set<String> CLOCK_READS = Set.of("now", "dateNow");
+  private static final Set<String> GENERATOR_FACTORIES = Set.of("of", "getDefault");
   private static final List<Class<?>> PLATFORM_RANDOMNESS =
       List.of(
           Random.class,
@@ -139,17 +144,17 @@ class ArchitectureTest {
       public void check(JavaClass javaClass, ConditionEvents events) {
         for (Dependency dependency : javaClass.getDirectDependenciesFromSelf()) {
           JavaClass target = dependency.getTargetClass();
-          if (PLATFORM_CLOCKS.stream().anyMatch(target::isEquivalentTo)) {
+          if (PLATFORM_CLOCKS.stream().anyMatch(target::isAssignableTo)) {
             events.add(violation(dependency, dependency.getDescription(), CLOCK_HINT));
-          } else if (PLATFORM_RANDOMNESS.stream().anyMatch(target::isEquivalentTo)) {
+          } else if (PLATFORM_RANDOMNESS.stream().anyMatch(target::isAssignableTo)) {
             events.add(violation(dependency, dependency.getDescription(), RANDOMNESS_HINT));
           }
         }
-        for (JavaMethodCall call : javaClass.getMethodCallsFromSelf()) {
-          if (readsThePlatformClock(call)) {
-            events.add(violation(call, call.getDescription(), CLOCK_HINT));
-          } else if (drawsPlatformRandomness(call)) {
-            events.add(violation(call, call.getDescription(), RANDOMNESS_HINT));
+        for (JavaCodeUnitAccess<?> access : javaClass.getCodeUnitAccessesFromSelf()) {
+          if (readsThePlatformClock(access)) {
+            events.add(violation(access, access.getDescription(), CLOCK_HINT));
+          } else if (drawsPlatformRandomness(access)) {
+            events.add(violation(access, access.getDescription(), RANDOMNESS_HINT));
           }
         }
       }
@@ -160,25 +165,24 @@ class ArchitectureTest {
     return SimpleConditionEvent.violated(source, description + hint);
   }
 
-  private static boolean readsThePlatformClock(JavaMethodCall call) {
-    JavaClass owner = call.getTargetOwner();
-    String name = call.getName();
-    return (owner.getPackageName().startsWith("java.time") && name.equals("now"))
+  private static boolean readsThePlatformClock(JavaCodeUnitAccess<?> access) {
+    JavaClass owner = access.getTargetOwner();
+    String name = access.getName();
+    return (owner.getPackageName().startsWith("java.time") && CLOCK_READS.contains(name))
         || (owner.isEquivalentTo(System.class)
             && (name.equals("currentTimeMillis") || name.equals("nanoTime")));
   }
 
-  private static boolean drawsPlatformRandomness(JavaMethodCall call) {
-    JavaClass owner = call.getTargetOwner();
-    String name = call.getName();
+  private static boolean drawsPlatformRandomness(JavaCodeUnitAccess<?> access) {
+    JavaClass owner = access.getTargetOwner();
+    String name = access.getName();
     return ((owner.isEquivalentTo(Math.class) || owner.isEquivalentTo(StrictMath.class))
             && name.equals("random"))
         || (owner.isEquivalentTo(UUID.class) && name.equals("randomUUID"))
-        || (owner.isEquivalentTo(RandomGenerator.class)
-            && (name.equals("getDefault") || name.equals("of")))
+        || (owner.isAssignableTo(RandomGenerator.class) && GENERATOR_FACTORIES.contains(name))
         || (owner.isEquivalentTo(Collections.class)
             && name.equals("shuffle")
-            && call.getTarget().getRawParameterTypes().size() == 1);
+            && access.getTarget().getRawParameterTypes().size() == 1);
   }
 
   private static DescribedPredicate<JavaClass> insideTheProblemMapper() {

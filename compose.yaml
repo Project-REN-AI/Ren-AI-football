@@ -22,6 +22,13 @@ services:
       - "127.0.0.1:4317:4317"
       - "127.0.0.1:4318:4318"
 
+  postgres:
+    image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    profiles: [examples]
+    mem_limit: 256m
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+
   go-example:
     <<: *example
     build:

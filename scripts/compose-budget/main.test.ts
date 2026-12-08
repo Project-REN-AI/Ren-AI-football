@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const CLI = fileURLToPath(new URL("./main.ts", import.meta.url));
+const DIGEST = `@sha256:${"0".repeat(64)}`;
 
 function runComposeBudget(files: Readonly<Record<string, string>>): { exitCode: number | null; output: string } {
   const project = mkdtempSync(join(tmpdir(), "compose-budget-"));
@@ -26,14 +27,14 @@ describe("compose budget CLI", { timeout: 30_000 }, () => {
       "compose.yaml": `
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18${DIGEST}
     mem_limit: 1g
   api:
-    image: scout/api
+    image: scout/api${DIGEST}
     mem_limit: 6g
     profiles: [api]
   ingest:
-    image: scout/ingest
+    image: scout/ingest${DIGEST}
     mem_limit: 512m
     profiles: [ingest, api]
 `,
@@ -58,7 +59,7 @@ services:
       "compose.yaml": `
 services:
   model:
-    image: scout/model
+    image: scout/model${DIGEST}
     mem_limit: 10GiB
     profiles: [ml]
 `,
@@ -73,14 +74,14 @@ services:
       "compose.yaml": `
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18${DIGEST}
     mem_limit: 2g
   model:
-    image: scout/model
+    image: scout/model${DIGEST}
     mem_limit: 8704m
     profiles: [ml]
   api:
-    image: scout/api
+    image: scout/api${DIGEST}
     mem_limit: 1g
     profiles: [api]
 `,
@@ -94,7 +95,7 @@ services:
 
   it("counts the override file that Compose merges on its own", () => {
     const { exitCode, output } = runComposeBudget({
-      "compose.yaml": "services:\n  postgres:\n    image: postgres:18\n    mem_limit: 1g\n",
+      "compose.yaml": `services:\n  postgres:\n    image: postgres:18${DIGEST}\n    mem_limit: 1g\n`,
       "compose.override.yaml": "services:\n  postgres:\n    mem_limit: 12g\n",
     });
 
@@ -107,10 +108,10 @@ services:
       "compose.yaml": `
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18${DIGEST}
     mem_limit: 1g
   redis:
-    image: redis:8
+    image: redis:8${DIGEST}
     profiles: [cache]
 `,
     });
@@ -123,16 +124,74 @@ services:
 
   it("fails a mem_limit of zero, which Docker reads as no limit", () => {
     const { exitCode, output } = runComposeBudget({
-      "compose.yaml": 'services:\n  redis:\n    image: redis:8\n    mem_limit: "0"\n',
+      "compose.yaml": `services:\n  redis:\n    image: redis:8${DIGEST}\n    mem_limit: "0"\n`,
     });
 
     expect(exitCode).toBe(1);
     expect(output).toContain("service redis: no mem_limit");
   });
 
+  it("fails and names the service whose image has no digest, saying how to pin it", () => {
+    const { exitCode, output } = runComposeBudget({
+      "compose.yaml": `
+services:
+  postgres:
+    image: postgres:18-alpine
+    mem_limit: 256m
+  redis:
+    image: redis:8${DIGEST}
+    mem_limit: 128m
+`,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose budget: fail");
+    expect(output).toContain(
+      "service postgres: image postgres:18-alpine has no @sha256: digest; pin it as postgres:18-alpine@sha256:<digest> (docker buildx imagetools inspect postgres:18-alpine)",
+    );
+    expect(output).not.toContain("service redis:");
+  });
+
+  it("passes an image pinned by digest and a service built from a Dockerfile", () => {
+    const { exitCode, output } = runComposeBudget({
+      "compose.yaml": `
+services:
+  postgres:
+    image: postgres:18-alpine${DIGEST}
+    mem_limit: 256m
+  api:
+    build: .
+    mem_limit: 128m
+`,
+      Dockerfile: "FROM scratch\n",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(output).toContain("compose budget: ok");
+  });
+
+  it("fails an image whose digest is not a full sha256", () => {
+    const { exitCode, output } = runComposeBudget({
+      "compose.yaml": "services:\n  postgres:\n    image: postgres@sha256:abc\n    mem_limit: 256m\n",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("service postgres: image postgres@sha256:abc has no @sha256: digest");
+  });
+
+  it("passes the local tag of a service built from a Dockerfile", () => {
+    const { exitCode, output } = runComposeBudget({
+      "compose.yaml": "services:\n  api:\n    build: .\n    image: scout/api:dev\n    mem_limit: 128m\n",
+      Dockerfile: "FROM scratch\n",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(output).toContain("compose budget: ok");
+  });
+
   it("fails when Compose rejects the file", () => {
     const { exitCode, output } = runComposeBudget({
-      "compose.yaml": "services:\n  redis:\n    image: redis:8\n    mem_limit: lots\n",
+      "compose.yaml": `services:\n  redis:\n    image: redis:8${DIGEST}\n    mem_limit: lots\n`,
     });
 
     expect(exitCode).toBe(1);

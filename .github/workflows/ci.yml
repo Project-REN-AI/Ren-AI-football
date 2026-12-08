@@ -9,7 +9,7 @@ on:
 permissions: {}
 
 env:
-  DIFF_COVERAGE_LANGUAGES: '["python", "go", "java"]'
+  DIFF_COVERAGE_LANGUAGES: '["python", "go", "java", "typescript"]'
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -255,16 +255,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
 
-      - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' }}
+      - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' && github.event_name != 'merge_group' }}
+        name: vitest (unit)
         run: bun run --cwd "$SERVICE_PATH" test:unit
 
       - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: vitest (architecture)
-        run: bun run --cwd "$SERVICE_PATH" test:architecture
-
-      - if: ${{ matrix.service.language == 'typescript' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: vitest (integration)
-        run: bun run --cwd "$SERVICE_PATH" test:integration
+        name: vitest with coverage over every project (unit, architecture, integration and acceptance)
+        run: bun run --cwd "$SERVICE_PATH" test:coverage --coverage.reportsDirectory="$RUNNER_TEMP/diff-coverage"
 
       - if: ${{ matrix.service.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

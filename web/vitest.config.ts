@@ -21,6 +21,7 @@ export default defineConfig({
     maxWorkers: 4,
     env: { SCOUT_TEST_SEED: String(seed) },
     sequence: { seed },
+    coverage: { provider: "v8", include: ["src/**/*.{ts,tsx}", "architecture/**/*.ts"], reporter: ["lcovonly"] },
     projects: [
       {
         extends: true,

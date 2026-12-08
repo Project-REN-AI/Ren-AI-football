@@ -40,7 +40,7 @@ O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa m
 ### O que o CI verifica
 
 - `docker compose config --quiet` valida a sintaxe sem subir container.
-- `bun scripts/compose-budget/main.ts .` lê o que o próprio Compose resolve (`docker compose --profile "*" config`, com `compose.override.yaml`, interpolação e unidades), soma o `mem_limit` por profile e reprova serviço sem limite ou profile acima de 10 GB. O grupo `(no profile)` é o que `docker compose up` sobe sem `--profile`.
+- `bun scripts/compose-budget/main.ts .` lê o que o próprio Compose resolve (`docker compose --profile "*" config`, com `compose.override.yaml`, interpolação e unidades), soma o `mem_limit` por profile e reprova serviço sem limite, profile acima de 10 GB e `image` baixada de registry sem `@sha256:` (a de serviço com `build` é só a tag local). O grupo `(no profile)` é o que `docker compose up` sobe sem `--profile`.
 
 ### Versão de runtime das imagens
 

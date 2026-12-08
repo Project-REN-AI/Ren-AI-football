@@ -20,20 +20,18 @@ import java.util.List;
 
 @ArchTag("architecture")
 @AnalyzeClasses(
-    packages = AcceptanceBlackBoxTest.ACCEPTANCE_PACKAGE,
+    packages = AcceptanceTest.ACCEPTANCE_PACKAGE,
     importOptions = ImportOption.OnlyIncludeTests.class)
 class AcceptanceBlackBoxTest {
 
-  static final String ACCEPTANCE_PACKAGE = "ai.renai.scout.example.acceptance";
-
-  private static final String SERVICE_PACKAGE = "ai.renai.scout.example";
+  private static final String SERVICE_PACKAGE = JavaExampleApplication.class.getPackageName();
   private static final String FAKE_PREFIX = "Fake";
   private static final ImportOption TEST_CODE = new ImportOption.OnlyIncludeTests();
 
   @ArchTest
   static final ArchRule acceptanceTalksToTheServiceOnlyThroughItsPublicEdge =
       acceptanceReachesTheServiceOnlyThroughItsPublicEdge(
-              JavaClass.Predicates.resideInAPackage(ACCEPTANCE_PACKAGE + ".."))
+              JavaClass.Predicates.resideInAPackage(AcceptanceTest.ACCEPTANCE_PACKAGE + ".."))
           .allowEmptyShould(true);
 
   static ArchRule acceptanceReachesTheServiceOnlyThroughItsPublicEdge(

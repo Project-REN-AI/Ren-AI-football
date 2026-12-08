@@ -18,27 +18,33 @@ class AcceptanceRunnerTest {
   private static final String FIXTURE = "acceptance-runner/runner.feature";
 
   @Test
-  void leavesPendingScenariosOutAndCarriesTheCategoryTagOfEachScenario() {
-    Map<String, Set<String>> started =
-        EngineTestKit.engine("cucumber")
-            .enableImplicitConfigurationParameters(true)
-            .selectors(selectClasspathResource(FIXTURE))
-            .execute()
-            .testEvents()
-            .started()
-            .stream()
-            .map(Event::getTestDescriptor)
-            .collect(
-                Collectors.toMap(
-                    TestDescriptor::getDisplayName,
-                    descriptor ->
-                        descriptor.getTags().stream()
-                            .map(TestTag::getName)
-                            .collect(Collectors.toSet())));
+  void leavesPendingScenariosOut() {
+    assertThat(startedScenarioTags())
+        .containsOnlyKeys("a unit scenario", "an integration scenario");
+  }
 
-    assertThat(started)
-        .containsOnlyKeys("a unit scenario", "an integration scenario")
-        .containsEntry("an integration scenario", Set.of("integration"))
-        .containsEntry("a unit scenario", Set.of());
+  @Test
+  void carriesTheGherkinTagsOfEachScenarioAsJunitTags() {
+    assertThat(startedScenarioTags())
+        .containsEntry("a unit scenario", Set.of("acceptance"))
+        .containsEntry("an integration scenario", Set.of("acceptance", "integration"));
+  }
+
+  private static Map<String, Set<String>> startedScenarioTags() {
+    return EngineTestKit.engine("cucumber")
+        .enableImplicitConfigurationParameters(true)
+        .selectors(selectClasspathResource(FIXTURE))
+        .execute()
+        .testEvents()
+        .started()
+        .stream()
+        .map(Event::getTestDescriptor)
+        .collect(
+            Collectors.toMap(
+                TestDescriptor::getDisplayName,
+                descriptor ->
+                    descriptor.getTags().stream()
+                        .map(TestTag::getName)
+                        .collect(Collectors.toSet())));
   }
 }

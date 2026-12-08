@@ -10,6 +10,14 @@ import org.junit.platform.suite.api.Suite;
 
 @Suite(failIfNoTests = false)
 @IncludeEngines("cucumber")
-@SelectPackages(AcceptanceBlackBoxTest.ACCEPTANCE_PACKAGE)
-@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = AcceptanceBlackBoxTest.ACCEPTANCE_PACKAGE)
-class AcceptanceTest {}
+@SelectPackages(AcceptanceTest.ACCEPTANCE_PACKAGE)
+@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = AcceptanceTest.ACCEPTANCE_PACKAGE)
+class AcceptanceTest {
+
+  static final String ACCEPTANCE_PACKAGE = "ai.renai.scout.example.acceptance";
+
+  static boolean isInTheAcceptancePackage(String packageName) {
+    return packageName.equals(ACCEPTANCE_PACKAGE)
+        || packageName.startsWith(ACCEPTANCE_PACKAGE + ".");
+  }
+}

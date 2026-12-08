@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import re
+from collections.abc import Callable
+
 import pytest
 from fastapi.testclient import TestClient
 
 from python_example.api.app import create_app
 
-pytest_plugins = ["pytester"]
+pytest_plugins = ["pytester", "support.seed"]
 
 UNIT = "unit"
 INTEGRATION = "integration"
@@ -16,11 +19,25 @@ CATEGORIES = {
     ARCHITECTURE: "checks a structural rule of the code; lives under an architecture directory (C2)",
     ACCEPTANCE: "Gherkin scenario under acceptance/, also unit or integration by its directory",
 }
+PENDING = "pending"
+ISSUE = "issue"
+ISSUE_TAG = re.compile(r"issue-(\d+)")
+SCENARIO_TAGS = {
+    PENDING: "Pending Scenario, excluded from every run until the ticket it cites lands",
+    f"{ISSUE}(number)": "the ticket a Pending Scenario cites with @issue-<n>",
+}
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    for name, description in CATEGORIES.items():
+    for name, description in (CATEGORIES | SCENARIO_TAGS).items():
         config.addinivalue_line("markers", f"{name}: {description}")
+
+
+def pytest_bdd_apply_tag(tag: str, function: Callable[..., object]) -> bool | None:
+    if issue := ISSUE_TAG.fullmatch(tag):
+        pytest.mark.issue(int(issue.group(1)))(function)
+        return True
+    return None
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -29,6 +46,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         item.add_marker(_resource_category(directories))
         if directories[:1] == (ACCEPTANCE,):
             item.add_marker(ACCEPTANCE)
+    pending = [item for item in items if item.get_closest_marker(PENDING)]
+    if pending:
+        config.hook.pytest_deselected(items=pending)
+        items[:] = [item for item in items if not item.get_closest_marker(PENDING)]
 
 
 def _resource_category(directories: tuple[str, ...]) -> str:

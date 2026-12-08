@@ -54,3 +54,7 @@ Com o `otel-lgtm`, o profile soma 2,38 GB dos 10 GB do orçamento. O healthcheck
    - **Log:** fonte **Loki**, consulta `{service_name="go-example"}` (ou outro exemplo); a linha de log de acesso da requisição traz o mesmo `trace_id` do trace.
 
 5. Para parar: `docker compose --profile examples down`.
+
+## Imagens dos testes de integração
+
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o do profile `examples`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`), fica no profile `test-images`, que não se sobe.

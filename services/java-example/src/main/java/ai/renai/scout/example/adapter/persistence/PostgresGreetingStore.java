@@ -29,38 +29,54 @@ public final class PostgresGreetingStore implements GreetingStore {
    */
   public PostgresGreetingStore(DataSource dataSource) {
     this.dataSource = dataSource;
-    try (Connection connection = dataSource.getConnection();
-        Statement statement = connection.createStatement()) {
-      statement.execute(CREATE_TABLE);
-    } catch (SQLException e) {
-      throw new IllegalStateException("could not create the greetings table", e);
-    }
+    withConnection(
+        "could not create the greetings table",
+        connection -> {
+          try (Statement statement = connection.createStatement()) {
+            return statement.execute(CREATE_TABLE);
+          }
+        });
   }
 
   @Override
   public void save(String message) {
-    try (Connection connection = dataSource.getConnection();
-        PreparedStatement insert =
-            connection.prepareStatement("insert into greetings (message) values (?)")) {
-      insert.setString(1, message);
-      insert.executeUpdate();
-    } catch (SQLException e) {
-      throw new IllegalStateException("could not save a greeting", e);
-    }
+    withConnection(
+        "could not save a greeting",
+        connection -> {
+          try (PreparedStatement insert =
+              connection.prepareStatement("insert into greetings (message) values (?)")) {
+            insert.setString(1, message);
+            return insert.executeUpdate();
+          }
+        });
   }
 
   @Override
   public List<String> messages() {
-    try (Connection connection = dataSource.getConnection();
-        Statement select = connection.createStatement();
-        ResultSet rows = select.executeQuery("select message from greetings order by id")) {
-      List<String> messages = new ArrayList<>();
-      while (rows.next()) {
-        messages.add(rows.getString("message"));
-      }
-      return messages;
+    return withConnection(
+        "could not read the greetings",
+        connection -> {
+          try (Statement select = connection.createStatement();
+              ResultSet rows = select.executeQuery("select message from greetings order by id")) {
+            List<String> messages = new ArrayList<>();
+            while (rows.next()) {
+              messages.add(rows.getString("message"));
+            }
+            return messages;
+          }
+        });
+  }
+
+  private <T> T withConnection(String failure, SqlWork<T> work) {
+    try (Connection connection = dataSource.getConnection()) {
+      return work.apply(connection);
     } catch (SQLException e) {
-      throw new IllegalStateException("could not read the greetings", e);
+      throw new IllegalStateException(failure, e);
     }
+  }
+
+  @FunctionalInterface
+  private interface SqlWork<T> {
+    T apply(Connection connection) throws SQLException;
   }
 }

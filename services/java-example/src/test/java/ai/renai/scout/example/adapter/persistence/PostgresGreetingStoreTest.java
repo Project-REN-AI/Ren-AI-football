@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.example.adapter.persistence;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import ai.renai.scout.example.domain.GreetingStore;
 import ai.renai.scout.example.support.ComposeFile;
 import ai.renai.scout.example.support.GreetingStoreContract;
@@ -9,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,6 +38,16 @@ class PostgresGreetingStoreTest extends GreetingStoreContract {
       throw new IllegalStateException("could not create database " + database, e);
     }
     return new PostgresGreetingStore(dataSource(database));
+  }
+
+  @Test
+  void failsWhenItCannotReachItsDatabase() {
+    PGSimpleDataSource missingDatabase = dataSource("missing_database");
+
+    assertThatThrownBy(() -> new PostgresGreetingStore(missingDatabase))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("could not create the greetings table")
+        .hasCauseInstanceOf(SQLException.class);
   }
 
   private static PGSimpleDataSource dataSource(String database) {

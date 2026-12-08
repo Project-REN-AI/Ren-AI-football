@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -27,13 +28,13 @@ class AcceptanceLayoutTest {
       Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;.*$");
   private static final TestTag ACCEPTANCE_TAG = TestTag.create("acceptance");
   private static final String UNTAGGED_FEATURE = "acceptance-layout/untagged.feature";
-  private static final Path ACCEPTANCE_DIRECTORY =
-      Path.of(AcceptanceTest.ACCEPTANCE_PACKAGE.replace('.', '/'));
+  private static final String FIXTURE_PACKAGE = "ai.renai.scout.example.layoutfixture";
   private static final Path FIXTURES = Path.of("src/test/resources/acceptance-layout");
 
   @Test
   void everyAcceptanceSourceAndFeatureIsInTheAcceptancePackage() throws IOException {
-    assertThat(filesOutsideTheAcceptancePackage(Path.of("acceptance"))).isEmpty();
+    assertThat(filesOutsidePackage(Path.of("acceptance"), AcceptanceTest.ACCEPTANCE_PACKAGE))
+        .isEmpty();
   }
 
   @Test
@@ -50,7 +51,7 @@ class AcceptanceLayoutTest {
 
   @Test
   void rejectsSourcesAndFeaturesOutsideTheAcceptancePackage() throws IOException {
-    assertThat(filesOutsideTheAcceptancePackage(FIXTURES.resolve("outside")))
+    assertThat(filesOutsidePackage(FIXTURES.resolve("outside"), FIXTURE_PACKAGE))
         .containsExactly(
             FIXTURES.resolve("outside/OutsideSteps.java"),
             FIXTURES.resolve("outside/loose.feature"));
@@ -58,7 +59,7 @@ class AcceptanceLayoutTest {
 
   @Test
   void acceptsSourcesAndFeaturesInSubpackage() throws IOException {
-    assertThat(filesOutsideTheAcceptancePackage(FIXTURES.resolve("inside"))).isEmpty();
+    assertThat(filesOutsidePackage(FIXTURES.resolve("inside"), FIXTURE_PACKAGE)).isEmpty();
   }
 
   private static List<String> scenariosWithoutTheAcceptanceTag(DiscoverySelector selector) {
@@ -72,7 +73,7 @@ class AcceptanceLayoutTest {
         .toList();
   }
 
-  private static List<Path> filesOutsideTheAcceptancePackage(Path root) throws IOException {
+  private static List<Path> filesOutsidePackage(Path root, String packageName) throws IOException {
     if (!Files.isDirectory(root)) {
       return List.of();
     }
@@ -80,7 +81,7 @@ class AcceptanceLayoutTest {
       List<Path> files = paths.filter(Files::isRegularFile).sorted().toList();
       List<Path> outside = new ArrayList<>();
       for (Path file : files) {
-        if (!isInTheAcceptancePackage(root, file)) {
+        if (!isInPackage(root, file, packageName)) {
           outside.add(file);
         }
       }
@@ -88,26 +89,30 @@ class AcceptanceLayoutTest {
     }
   }
 
-  private static boolean isInTheAcceptancePackage(Path root, Path file) throws IOException {
+  private static boolean isInPackage(Path root, Path file, String packageName) throws IOException {
     String name = file.getFileName().toString();
     if (name.endsWith(".java")) {
-      return declaresTheAcceptancePackage(file);
+      return declaredPackage(file)
+          .filter(declared -> isDeclaredIn(declared, packageName))
+          .isPresent();
     }
     if (name.endsWith(".feature")) {
-      return root.relativize(file).startsWith(ACCEPTANCE_DIRECTORY);
+      return root.relativize(file).startsWith(Path.of(packageName.replace('.', '/')));
     }
     return true;
   }
 
-  private static boolean declaresTheAcceptancePackage(Path source) throws IOException {
+  private static Optional<String> declaredPackage(Path source) throws IOException {
     try (Stream<String> lines = Files.lines(source)) {
       return lines
           .map(PACKAGE_DECLARATION::matcher)
           .filter(Matcher::matches)
           .findFirst()
-          .map(declaration -> declaration.group(1))
-          .filter(AcceptanceTest::isInTheAcceptancePackage)
-          .isPresent();
+          .map(declaration -> declaration.group(1));
     }
+  }
+
+  private static boolean isDeclaredIn(String declared, String packageName) {
+    return declared.equals(packageName) || declared.startsWith(packageName + ".");
   }
 }

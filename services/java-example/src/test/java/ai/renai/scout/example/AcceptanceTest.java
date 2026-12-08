@@ -15,9 +15,4 @@ import org.junit.platform.suite.api.Suite;
 class AcceptanceTest {
 
   static final String ACCEPTANCE_PACKAGE = "ai.renai.scout.example.acceptance";
-
-  static boolean isInTheAcceptancePackage(String packageName) {
-    return packageName.equals(ACCEPTANCE_PACKAGE)
-        || packageName.startsWith(ACCEPTANCE_PACKAGE + ".");
-  }
 }

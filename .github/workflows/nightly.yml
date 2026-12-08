@@ -213,15 +213,16 @@ jobs:
         run: |
           c4 --check format --kind static -- "uv run --directory $TARGET_PATH --locked ruff format --check ."
           c4 --check lint --kind static -- "uv run --directory $TARGET_PATH --locked ruff check ."
-          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests"
+          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests conftest.py"
 
       - if: ${{ matrix.target.language == 'python' }}
         name: unit, integration and architecture
         timeout-minutes: 10
         run: |
-          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest"
+          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest -m unit"
           c4 --check integration --kind test -- "uv run --directory $TARGET_PATH --locked pytest -n 0 -m integration"
-          c4 --check architecture --kind architecture -- "uv run --directory $TARGET_PATH --locked lint-imports"
+          c4 --check architecture --kind architecture -- \
+            "uv run --directory $TARGET_PATH --locked lint-imports && uv run --directory $TARGET_PATH --locked pytest -m architecture"
 
       - if: ${{ matrix.target.language == 'java' }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

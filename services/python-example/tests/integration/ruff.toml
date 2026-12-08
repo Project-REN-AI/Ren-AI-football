@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+extend = "../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"unittest.mock".msg = "Mocks are banned in tests: use the Fake of the port (Fake<Port>), checked by its contract suite. See ADR-0012"
+"pytest_mock".msg = "Mocks are banned in tests: use the Fake of the port (Fake<Port>), checked by its contract suite. See ADR-0012"
+"time.sleep".msg = "Sleeping is banned in tests: poll the condition with a deadline instead"

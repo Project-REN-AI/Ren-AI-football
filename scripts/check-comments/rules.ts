@@ -36,7 +36,8 @@ const SUPPRESSION_WITHOUT_LINK =
   "suppression without a link: fix the cause, or put a link to an issue (#<issue>) or ADR (ADR-NNNN) on the same line";
 const COVERAGE_EXCLUSION =
   "coverage exclusion marker: Diff Coverage has none, even with a link (ADR-0013); test the line or leave it to the 10% slack";
-const COVERAGE_EXCLUSION_COMMENT = /\b(istanbul|c8|v8) ignore|\bpragma:\s*no\s*cover/i;
+const COVERAGE_EXCLUSION_COMMENT =
+  /\b(?:istanbul|[cv]8)\s+ignore\b|node:coverage\s+ignore\b|\bpragma[:\s]?\s*no\s*cover/i;
 const SUPPRESSION_COMMENT =
   /@ts-(ignore|expect-error|nocheck)|\b(eslint|oxlint)-(disable|enable)|biome-ignore|prettier-ignore|^nolint\b|\blint:ignore\b|#nosec\b|\bnoqa\b|\btype:\s*ignore\b|\b(pyright|pylint|mypy|ruff|isort|fmt):\s*\w|NOPMD|CHECKSTYLE.(OFF|ON)|NOSONAR/i;
 const SUPPRESSION_CODE = /@Suppress\w*Warnings\b/;

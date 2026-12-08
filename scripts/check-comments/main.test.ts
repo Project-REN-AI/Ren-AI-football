@@ -253,7 +253,11 @@ describe("check-comments on lines added between two refs", () => {
     ["ts", "/* v8 ignore next -- #42 */"],
     ["ts", "/* istanbul ignore next -- ADR-0004 */"],
     ["ts", "/* c8 ignore next -- https://github.com/o/r/issues/42 */"],
+    ["ts", "/* node:coverage ignore next -- #42 */"],
+    ["ts", "/* v8  ignore next -- #42 */"],
+    ["ts", "/* v8\tignore next -- #42 */"],
     ["py", "# pragma: no cover -- #42"],
+    ["py", "# pragma no cover -- #42"],
   ] as const)("fails a coverage exclusion marker in %s even with a link: %s", (language, marker) => {
     const { repo, base } = addedFile(language, [`${DECLARATION[language]} ${marker}`]);
 

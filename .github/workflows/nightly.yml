@@ -129,9 +129,12 @@ jobs:
         run: c4 --check react-doctor --kind static -- "bun run --cwd $TARGET_PATH --if-present doctor:full"
 
       - if: ${{ matrix.target.language == 'typescript' }}
-        name: unit (isolated)
+        name: unit (isolated), integration and architecture
         timeout-minutes: 10
-        run: c4 --check unit --kind test -- "bun run --cwd $TARGET_PATH test --isolate"
+        run: |
+          c4 --check unit --kind test -- "bun run --cwd $TARGET_PATH test:unit --isolate"
+          c4 --check integration --kind test -- "bun run --cwd $TARGET_PATH --if-present test:integration"
+          c4 --check architecture --kind architecture -- "bun run --cwd $TARGET_PATH --if-present test:architecture"
 
       - if: ${{ matrix.target.language == 'go' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -213,15 +216,16 @@ jobs:
         run: |
           c4 --check format --kind static -- "uv run --directory $TARGET_PATH --locked ruff format --check ."
           c4 --check lint --kind static -- "uv run --directory $TARGET_PATH --locked ruff check ."
-          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests"
+          c4 --check typecheck --kind static -- "uv run --directory $TARGET_PATH --locked mypy src tests conftest.py"
 
       - if: ${{ matrix.target.language == 'python' }}
         name: unit, integration and architecture
         timeout-minutes: 10
         run: |
-          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest"
+          c4 --check unit --kind test -- "uv run --directory $TARGET_PATH --locked pytest -m unit"
           c4 --check integration --kind test -- "uv run --directory $TARGET_PATH --locked pytest -n 0 -m integration"
-          c4 --check architecture --kind architecture -- "uv run --directory $TARGET_PATH --locked lint-imports"
+          c4 --check architecture --kind architecture -- \
+            "uv run --directory $TARGET_PATH --locked lint-imports && uv run --directory $TARGET_PATH --locked pytest -m architecture"
 
       - if: ${{ matrix.target.language == 'java' }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

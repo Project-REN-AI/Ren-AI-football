@@ -44,7 +44,7 @@ function commit(message: string): string {
 
 function stubScripts(prefix: string, overrides: Record<string, string> = {}): string {
   const scripts = Object.fromEntries(
-    ["format:check", "typecheck", "lint", "test"].map((name) => [name, `echo ran ${prefix} ${name}`]),
+    ["format:check", "typecheck", "lint", "test:unit"].map((name) => [name, `echo ran ${prefix} ${name}`]),
   );
   return `${JSON.stringify({ name: prefix, private: true, scripts: { ...scripts, ...overrides } })}\n`;
 }
@@ -102,12 +102,13 @@ describe("pre-push CLI", () => {
     const { exitCode, output } = prePush(pushLine(target), "--base", base);
 
     expect(output).toContain("ran scripts format:check");
-    expect(output).toContain("ran scripts test");
+    expect(output).toContain("ran scripts test:unit");
     expect(output).toContain("workflow policy: ok");
     expect(output).toContain("compose budget: ok");
     expect(output).toContain("problem registry: ok (1 codes)");
     expect(output).toContain("runtime version: ok");
-    for (const check of ["format:check", "typecheck", "lint", "test"]) expect(output).toContain(`ran web ${check}`);
+    for (const check of ["format:check", "typecheck", "lint", "test:unit"])
+      expect(output).toContain(`ran web ${check}`);
     expect(output).toContain("affected services: web");
     expect(output).not.toContain("scouting");
     expect(exitCode).toBe(0);
@@ -122,7 +123,7 @@ describe("pre-push CLI", () => {
 
     expect(exitCode).toBe(1);
     expect(output).toContain("pre-push failed: bun run --cwd web lint");
-    expect(output).not.toContain("pre-push failed: bun run --cwd web test");
+    expect(output).not.toContain("pre-push failed: bun run --cwd web test:unit");
   });
 
   it("runs the C1 checks of an affected Python service through uv, as CI does", () => {
@@ -132,10 +133,11 @@ describe("pre-push CLI", () => {
 
     const { exitCode, output } = prePush(pushLine(target), "--base", base);
 
-    for (const command of ["ruff format --check .", "ruff check .", "mypy src tests", "pytest"]) {
+    for (const command of ["ruff format --check .", "ruff check .", "mypy src tests conftest.py", "pytest -m unit"]) {
       expect(output).toContain(`--directory services/scouting run --locked ${command}`);
     }
     expect(output).not.toContain("lint-imports");
+    expect(output).not.toContain("-m integration");
     expect(output).not.toContain("ran web");
     expect(exitCode).toBe(0);
   });
@@ -179,7 +181,7 @@ describe("pre-push CLI", () => {
 
     const { output } = prePush(`HEAD ${target} refs/heads/feat/x ${ZERO}\n`, "--base", base);
 
-    expect(output).toContain("ran web test");
+    expect(output).toContain("ran web test:unit");
   });
 
   it("checks every service when the monorepo root changed", () => {
@@ -190,8 +192,8 @@ describe("pre-push CLI", () => {
     const { exitCode, output } = prePush(pushLine(target), "--base", base);
 
     expect(output).toContain("affected services: catalog, matching, scouting, web");
-    expect(output).toContain("ran web test");
-    expect(output).toContain("--directory services/scouting run --locked pytest");
+    expect(output).toContain("ran web test:unit");
+    expect(output).toContain("--directory services/scouting run --locked pytest -m unit");
     expect(output).toContain("ran go in matching test -p 4 ./...");
     expect(exitCode).toBe(0);
   });
@@ -274,8 +276,8 @@ describe("pre-push CLI", () => {
 
     const { exitCode, output } = prePush(pushLine(first) + pushLine(second), "--base", base);
 
-    expect(output.match(/^ran scripts test$/gm)).toHaveLength(1);
-    expect(output.match(/^ran web test$/gm)).toHaveLength(1);
+    expect(output.match(/^ran scripts test:unit$/gm)).toHaveLength(1);
+    expect(output.match(/^ran web test:unit$/gm)).toHaveLength(1);
     expect(exitCode).toBe(0);
   });
 

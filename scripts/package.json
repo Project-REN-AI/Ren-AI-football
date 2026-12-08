@@ -6,7 +6,7 @@
     "format:check": "bun fmt --check .",
     "typecheck": "bun check",
     "lint": "oxlint --type-aware --deny-warnings",
-    "test": "vitest run"
+    "test:unit": "vitest run"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

@@ -29,6 +29,9 @@ describe("findForbiddenAcceptanceImports", () => {
         'import { visitor } from "./support/visitor";',
         'import { Then } from "quickpickle";',
         'import { renderToStaticMarkup } from "react-dom/server";',
+        'import { readFileSync } from "node:fs";',
+        'import { definePlugin } from "@scope/package/sub/path.js";',
+        'export const lazy = () => import("quickpickle");',
       ].join("\n"),
       "web/acceptance/support/visitor.ts": 'export { greet } from "../../src/app/greeting/page";\n',
     });
@@ -65,6 +68,58 @@ describe("findForbiddenAcceptanceImports", () => {
         { file: "support/world.mts", specifier: "../../src/observability/logger" },
         { file: "support/load.cts", specifier: "../../src/domain/scoreboard" },
         { file: "greeting.test.tsx", specifier: "../src/domain/problem" },
+      ]),
+    );
+  });
+
+  it("rejects imports whose specifier is not a literal, dynamic or CommonJS", () => {
+    const web = serviceFixture({
+      "web/acceptance/greeting.steps.ts": [
+        'const path = "../src/domain/scoreboard.ts";',
+        "export const byVariable = () => import(path);",
+        'export const byTemplate = () => import(`../src/${"domain"}/scoreboard.ts`);',
+      ].join("\n"),
+      "web/acceptance/support/load.cts": 'const path = "../../src/domain/scoreboard";\nexport = require(path);\n',
+    });
+
+    expect(findForbiddenAcceptanceImports(web)).toEqual(
+      expect.arrayContaining([
+        { file: "greeting.steps.ts", specifier: "path" },
+        { file: "greeting.steps.ts", specifier: '`../src/${"domain"}/scoreboard.ts`' },
+        { file: "support/load.cts", specifier: "path" },
+      ]),
+    );
+    expect(findForbiddenAcceptanceImports(web)).toHaveLength(3);
+  });
+
+  it("rejects absolute, file: and subpath-import specifiers", () => {
+    const web = serviceFixture({
+      "web/acceptance/greeting.steps.ts": [
+        'import { formatScoreboard } from "/src/domain/scoreboard";',
+        'import { problem } from "file:///web/src/domain/problem.ts";',
+        'import { logger } from "#observability/logger";',
+      ].join("\n"),
+    });
+
+    expect(findForbiddenAcceptanceImports(web)).toEqual([
+      { file: "greeting.steps.ts", specifier: "/src/domain/scoreboard" },
+      { file: "greeting.steps.ts", specifier: "file:///web/src/domain/problem.ts" },
+      { file: "greeting.steps.ts", specifier: "#observability/logger" },
+    ]);
+  });
+
+  it("reads JavaScript files in acceptance/ too", () => {
+    const web = serviceFixture({
+      "web/acceptance/support/load.js": 'export { formatScoreboard } from "../../src/domain/scoreboard.ts";\n',
+      "web/acceptance/support/view.jsx": 'export { problem } from "../../src/domain/problem";\n',
+      "web/acceptance/support/legacy.cjs": 'module.exports = require("../../src/http/problem-response");\n',
+    });
+
+    expect(findForbiddenAcceptanceImports(web)).toEqual(
+      expect.arrayContaining([
+        { file: "support/load.js", specifier: "../../src/domain/scoreboard.ts" },
+        { file: "support/view.jsx", specifier: "../../src/domain/problem" },
+        { file: "support/legacy.cjs", specifier: "../../src/http/problem-response" },
       ]),
     );
   });

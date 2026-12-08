@@ -8,12 +8,15 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noCodeUnits;
 
 import ai.renai.scout.example.adapter.http.ProblemMapper;
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.base.HasDescription;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.domain.properties.HasAnnotations;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTag;
@@ -65,6 +68,8 @@ class ArchitectureTest {
       List.of(InstantSource.class, Date.class, Calendar.class, TimeZone.class);
   private static final Set<String> CLOCK_READS = Set.of("now", "dateNow");
   private static final Set<String> GENERATOR_FACTORIES = Set.of("of", "getDefault");
+  private static final String GENERATED_MARKER_HINT =
+      ": JaCoCo leaves code annotated as generated out of the Diff Coverage, see ADR-0013";
   private static final List<Class<?>> PLATFORM_RANDOMNESS =
       List.of(
           Random.class,
@@ -137,6 +142,35 @@ class ArchitectureTest {
           .areDeclaredInClassesThat(outsideTheProblemMapper())
           .should(buildAnErrorResponse())
           .allowEmptyShould(false);
+
+  @ArchTest
+  static final ArchRule noCodeIsMarkedAsGenerated =
+      classes().should(notBeMarkedAsGenerated()).allowEmptyShould(false);
+
+  private static ArchCondition<JavaClass> notBeMarkedAsGenerated() {
+    return new ArchCondition<>("not be marked as generated") {
+      @Override
+      public void check(JavaClass javaClass, ConditionEvents events) {
+        reportGeneratedMarkers(javaClass, events);
+        for (JavaCodeUnit codeUnit : javaClass.getCodeUnits()) {
+          reportGeneratedMarkers(codeUnit, events);
+        }
+      }
+    };
+  }
+
+  private static <T extends HasAnnotations<?> & HasDescription> void reportGeneratedMarkers(
+      T owner, ConditionEvents events) {
+    for (JavaAnnotation<?> annotation : owner.getAnnotations()) {
+      if (annotation.getRawType().getSimpleName().contains("Generated")) {
+        events.add(
+            violation(
+                owner,
+                owner.getDescription() + " is annotated with @" + annotation.getRawType().getName(),
+                GENERATED_MARKER_HINT));
+      }
+    }
+  }
 
   private static ArchCondition<JavaClass> readNeitherThePlatformClockNorRandomness() {
     return new ArchCondition<>("read neither the platform clock nor randomness") {

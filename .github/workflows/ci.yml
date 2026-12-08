@@ -9,7 +9,7 @@ on:
 permissions: {}
 
 env:
-  DIFF_COVERAGE_LANGUAGES: '["python", "go"]'
+  DIFF_COVERAGE_LANGUAGES: '["python", "go", "java"]'
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -405,11 +405,14 @@ jobs:
             ./mvnw --batch-mode --no-transfer-progress spotless:check test-compile checkstyle:check pmd:check
 
       - if: ${{ matrix.service.language == 'java' && matrix.category == 'test' }}
+        name: mvnw (unit; in the merge queue, package with coverage of every category)
         working-directory: ${{ matrix.service.path }}
         run: |
           retry=(bun "$GITHUB_WORKSPACE/scripts/rate-limit-retry/main.ts" --attempts 2 --delay 30 --)
           if [ "$EVENT_NAME" = merge_group ]; then
-            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress package
+            "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress package -Pcoverage
+            mkdir -p "$RUNNER_TEMP/diff-coverage"
+            cp target/site/jacoco/jacoco.xml "$RUNNER_TEMP/diff-coverage/jacoco.xml"
           else
             "${retry[@]}" ./mvnw --batch-mode --no-transfer-progress test -Punit
           fi

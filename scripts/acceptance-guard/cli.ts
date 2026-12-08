@@ -184,15 +184,16 @@ function onlyRemovesPending({ removedAt, removed, added }: Hunk, tagLines: Reado
   return added.length === remaining.length && added.every((line, index) => line === remaining[index]);
 }
 
-function tagLinesOf(path: string, content: string): ReadonlySet<number> {
+function tagLinesOf(path: string, content: string): ReadonlySet<number> | Violation {
   if (!isFeature(path)) return new Set();
   const feature = featureOrViolation(path, content);
-  return "tagLines" in feature ? feature.tagLines : new Set();
+  return "tagLines" in feature ? feature.tagLines : feature;
 }
 
 function protectedFileViolations(comparison: Comparison, { path, before, after }: ChangedFile): Violation[] {
   if (before === undefined || after === undefined) return [{ path, message: ONLY_PENDING_REMOVAL }];
   const tagLines = tagLinesOf(path, contentOf(comparison, before) ?? "");
+  if ("message" in tagLines) return [tagLines];
   const hunks = hunksOf(git(comparison.cwd, "diff", "--no-color", "--no-ext-diff", "-U0", before, after));
   if (hunks.length === 0) return [{ path, message: ONLY_PENDING_REMOVAL }];
   return hunks

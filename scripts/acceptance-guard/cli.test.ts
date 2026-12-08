@@ -168,6 +168,24 @@ describe("acceptance guard CLI", () => {
       expect(output).toContain(`new scenario "Sneaky untagged" missing @pending and @issue-<n>`);
     });
 
+    it("fails an untagged scenario after a Feature description line that only looks like a step", () => {
+      const base = commit("base");
+      write(
+        FEATURE,
+        GREETING.replace(
+          "Feature: Greeting\n",
+          'Feature: Greeting\n  Given this feature describes greetings\n  """\n',
+        ) +
+          '\n  Scenario: Sneaky untagged\n    When a visitor asks for a greeting\n      """\n      hello\n      """\n',
+      );
+      const target = commit("hide a scenario");
+
+      const { exitCode, output } = guard(base, target, ACCEPTANCE_TITLE);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain(`new scenario "Sneaky untagged" missing @pending and @issue-<n>`);
+    });
+
     it.each([
       [
         "in another language",
@@ -315,6 +333,44 @@ Feature: Farewell
       const { exitCode } = guard(base, target, IMPLEMENTATION_TITLE);
 
       expect(exitCode).toBe(1);
+    });
+
+    it("fails removing an @pending line from the doc string of a step with empty text", () => {
+      const withDocString = PENDING_GREETING.replace(
+        '    When "Ada" asks for a greeting\n',
+        '    When "Ada" asks for a greeting\n    And \n      """\n      @pending\n      """\n',
+      );
+      write(FEATURE, withDocString);
+      const base = commit("pending scenario");
+      write(FEATURE, withDocString.replace('      """\n      @pending\n', '      """\n'));
+      const target = commit("change the step argument");
+
+      expect(guard(base, target, IMPLEMENTATION_TITLE).exitCode).toBe(1);
+    });
+
+    it("passes removing @pending from a feature with a language comment after its header", () => {
+      const commented = PENDING_GREETING.replace(
+        "Feature: Greeting\n",
+        "Feature: Greeting\n  # language: pt-BR terms follow GLOSSARY.md\n",
+      );
+      write(FEATURE, commented);
+      const base = commit("pending scenario");
+      write(FEATURE, commented.replace("  @pending @issue-42\n", "  @issue-42\n"));
+      const target = commit("implement greeting by name");
+
+      expect(guard(base, target, IMPLEMENTATION_TITLE).exitCode).toBe(0);
+    });
+
+    it("names why it cannot judge a protected feature", () => {
+      write(FEATURE, `# language: pt\n${PENDING_GREETING}`);
+      const base = commit("pending scenario");
+      write(FEATURE, `# language: pt\n${PENDING_GREETING.replace("  @pending @issue-42\n", "  @issue-42\n")}`);
+      const target = commit("implement greeting by name");
+
+      const { exitCode, output } = guard(base, target, IMPLEMENTATION_TITLE);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain(`${FEATURE}: Gherkin in English only, found language pt`);
     });
 
     it("fails a new scenario", () => {

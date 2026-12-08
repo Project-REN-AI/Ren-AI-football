@@ -2,8 +2,8 @@
 
 const KEYWORD_LINE =
   /^(?<keyword>Feature|Business Need|Ability|Rule|Background|Scenario Outline|Scenario Template|Scenario|Example|Examples|Scenarios):\s*(?<name>.*)$/;
-const STEP_LINE = /^(?:(?:Given|When|Then|And|But)\s|\*\s)/;
-const LANGUAGE_HEADER = /^#\s*language\s*:\s*(?<language>\S+)/;
+const STEP_LINE = /^(?:Given|When|Then|And|But|\*) /;
+const LANGUAGE_HEADER = /^\s*#\s*language\s*:\s*(?<language>[a-zA-Z\-_]+)\s*$/;
 const DOC_STRING_DELIMITER = /^("""|```)/;
 const ENGLISH = "en";
 
@@ -41,6 +41,8 @@ export function parseFeature(feature: string): Feature {
   let featureTags: readonly string[] = [];
   let ruleTags: readonly string[] = [];
   let pendingTags: string[] = [];
+  let inHeader = true;
+  let inSteps = false;
   let afterStep = false;
   let docStringDelimiter: string | undefined;
   for (const [index, text] of feature.split("\n").entries()) {
@@ -51,12 +53,13 @@ export function parseFeature(feature: string): Feature {
     }
     if (line === "") continue;
     if (line.startsWith("#")) {
-      const language = LANGUAGE_HEADER.exec(line)?.groups?.["language"];
+      const language = inHeader ? LANGUAGE_HEADER.exec(text)?.groups?.["language"] : undefined;
       if (language !== undefined && language !== ENGLISH) {
         throw new UnreadableFeature(`Gherkin in English only, found language ${language}`);
       }
       continue;
     }
+    inHeader = false;
     const delimiter = afterStep ? DOC_STRING_DELIMITER.exec(line)?.[1] : undefined;
     afterStep = false;
     if (delimiter !== undefined) {
@@ -75,20 +78,30 @@ export function parseFeature(feature: string): Feature {
       case "Business Need":
       case "Ability":
         hasFeature = true;
+        inSteps = false;
         featureTags = pendingTags;
         ruleTags = [];
         break;
       case "Rule":
+        inSteps = false;
         ruleTags = pendingTags;
+        break;
+      case "Background":
+        inSteps = true;
+        break;
+      case "Examples":
+      case "Scenarios":
+        inSteps = false;
         break;
       case "Scenario":
       case "Scenario Outline":
       case "Scenario Template":
       case "Example":
+        inSteps = true;
         scenarios.push({ name, line: index + 1, tags: new Set([...featureTags, ...ruleTags, ...pendingTags]) });
         break;
       case undefined:
-        afterStep = STEP_LINE.test(line);
+        afterStep = inSteps && STEP_LINE.test(text.trimStart());
         break;
       default:
         break;

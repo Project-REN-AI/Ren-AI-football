@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import re
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ services:
   python-example:
     build:
       context: .
+  placeholder:
 """
 
 
@@ -28,9 +30,13 @@ def test_returns_the_image_of_the_named_service(compose_file: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("service", ["redis", "python-example"], ids=["unknown service", "service built locally"])
+@pytest.mark.parametrize(
+    "service",
+    ["redis", "python-example", "placeholder"],
+    ids=["unknown service", "service built locally", "service declared empty"],
+)
 def test_rejects_a_service_without_an_image(compose_file: Path, service: str) -> None:
-    with pytest.raises(LookupError, match=f"service {service} has no image in {compose_file}"):
+    with pytest.raises(LookupError, match=re.escape(f"service {service} has no image in {compose_file}")):
         compose_image(service, compose_file)
 
 

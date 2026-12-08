@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 class FakeGreetingStore:
-    """In-memory GreetingStore, held to the adapter by the GreetingStore contract suite."""
+    """In-memory GreetingStore keeping every saved message in save order."""
 
     def __init__(self) -> None:
         self._messages: list[str] = []

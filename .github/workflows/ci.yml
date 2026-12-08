@@ -9,7 +9,7 @@ on:
 permissions: {}
 
 env:
-  DIFF_COVERAGE_LANGUAGES: '["python"]'
+  DIFF_COVERAGE_LANGUAGES: '["python", "go"]'
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -314,15 +314,23 @@ jobs:
           govulncheck -C "$SERVICE_PATH" -format json ./... > "$RUNNER_TEMP/govulncheck-head.json"
           bun scripts/new-vulns/main.ts --format govulncheck "$RUNNER_TEMP/govulncheck-base.json" "$RUNNER_TEMP/govulncheck-head.json"
 
-      - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' }}
+      - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name != 'merge_group' }}
         name: go test (unit)
         working-directory: ${{ matrix.service.path }}
         run: go test -p 4 ./...
 
       - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name == 'merge_group' }}
-        name: go test (integration)
+        name: go test with coverage (unit, then integration with Testcontainers)
         working-directory: ${{ matrix.service.path }}
-        run: go test -p 4 -tags integration ./...
+        run: |
+          profiles="$RUNNER_TEMP/go-coverage"
+          mkdir -p "$profiles" "$RUNNER_TEMP/diff-coverage"
+          go test -p 4 -covermode=set -coverpkg=./... -coverprofile="$profiles/unit.out" ./...
+          go test -p 4 -covermode=set -coverpkg=./... -coverprofile="$profiles/integration.out" -tags integration ./...
+          {
+            head -n 1 "$profiles/unit.out"
+            tail -q -n +2 "$profiles/unit.out" "$profiles/integration.out"
+          } > "$RUNNER_TEMP/diff-coverage/coverprofile.out"
 
       - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name == 'merge_group' }}
         name: go-arch-lint and go test (architecture)

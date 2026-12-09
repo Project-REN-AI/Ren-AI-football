@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog.adapter.footballdata;
 
 import ai.renai.scout.catalog.domain.DataProviderFailure;
+import ai.renai.scout.catalog.domain.TokenBucket;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.ProxySelector;
@@ -10,7 +11,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.concurrent.CancellationException;
+import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,12 +25,21 @@ final class FootballDataClient {
   private static final String INVALID_RESPONSE = "invalid-response";
   private static final int TOO_MANY_REQUESTS = 429;
   private static final int DEL = 0x7F;
+  private static final Pattern DELAY_SECONDS = Pattern.compile("\\d{1,9}");
+  private static final Duration UNKNOWN_RETRY_AFTER = Duration.ofMinutes(1);
 
   private final FootballDataProperties properties;
+  private final TokenBucket bucket;
+  private final Duration quotaWait;
+  private final Pause pause;
   private final HttpClient http;
 
-  FootballDataClient(FootballDataProperties properties) {
+  FootballDataClient(
+      FootballDataProperties properties, TokenBucket bucket, Duration quotaWait, Pause pause) {
     this.properties = properties;
+    this.bucket = bucket;
+    this.quotaWait = quotaWait;
+    this.pause = pause;
     this.http =
         HttpClient.newBuilder()
             .connectTimeout(properties.connectTimeout())
@@ -48,8 +60,12 @@ final class FootballDataClient {
     }
     HttpRequest request = request(path);
     URI uri = request.uri();
+    awaitToken(uri);
     HttpResponse<String> response = send(request);
     int status = response.statusCode();
+    if (status == TOO_MANY_REQUESTS) {
+      bucket.drainFor(retryAfter(response));
+    }
     if (status != HttpURLConnection.HTTP_OK) {
       throw new DataProviderFailure(
           failureOf(status, notFound), "football-data.org answered " + status + " to " + uri);
@@ -60,6 +76,36 @@ final class FootballDataClient {
       throw new DataProviderFailure(
           INVALID_RESPONSE, "football-data.org answered no JSON to " + uri, e);
     }
+  }
+
+  private void awaitToken(URI uri) {
+    Duration waited = Duration.ZERO;
+    for (Duration wait = bucket.take(); !wait.isZero(); wait = bucket.take()) {
+      waited = waited.plus(wait);
+      if (waited.compareTo(quotaWait) > 0) {
+        throw new DataProviderFailure(
+            "quota-wait-exceeded",
+            "no token of the football-data.org quota within " + quotaWait + " to read " + uri);
+      }
+      try {
+        pause.pause(wait);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        CancellationException cancelled =
+            new CancellationException("interrupted while waiting for a token to read " + uri);
+        cancelled.initCause(e);
+        throw cancelled;
+      }
+    }
+  }
+
+  private static Duration retryAfter(HttpResponse<String> response) {
+    return response
+        .headers()
+        .firstValue("Retry-After")
+        .filter(value -> DELAY_SECONDS.matcher(value).matches())
+        .map(value -> Duration.ofSeconds(Long.parseLong(value)))
+        .orElse(UNKNOWN_RETRY_AFTER);
   }
 
   private static boolean isVisibleAscii(int character) {

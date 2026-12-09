@@ -4,32 +4,38 @@ package ai.renai.scout.catalog;
 import ai.renai.scout.catalog.adapter.clock.SystemClock;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgDataProvider;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataProperties;
+import ai.renai.scout.catalog.adapter.footballdata.FootballDataQuotaProperties;
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
+import ai.renai.scout.catalog.adapter.redis.RedisTokenBucket;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.IdGenerator;
+import ai.renai.scout.catalog.domain.TokenBucket;
 import java.security.SecureRandom;
+import java.time.Duration;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
  * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
  * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
- * which the service reads only when it has the key.
+ * which the service reads only when it has the key, through the token bucket of that key in Redis.
  */
-@AutoConfiguration(after = DataSourceAutoConfiguration.class)
-@EnableConfigurationProperties(FootballDataProperties.class)
+@AutoConfiguration(after = {DataSourceAutoConfiguration.class, DataRedisAutoConfiguration.class})
+@EnableConfigurationProperties({FootballDataProperties.class, FootballDataQuotaProperties.class})
 public class CatalogPortsAutoConfiguration {
 
   @Bean
@@ -65,7 +71,18 @@ public class CatalogPortsAutoConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  DataProvider dataProvider(FootballDataProperties properties) {
-    return new FootballDataOrgDataProvider(properties);
+  TokenBucket tokenBucket(
+      StringRedisTemplate redis,
+      FootballDataProperties properties,
+      FootballDataQuotaProperties quota) {
+    return new RedisTokenBucket(
+        redis, properties.apiKey(), quota.perMinute(), Duration.ofMinutes(1));
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  DataProvider dataProvider(
+      FootballDataProperties properties, TokenBucket bucket, FootballDataQuotaProperties quota) {
+    return new FootballDataOrgDataProvider(properties, bucket, quota);
   }
 }

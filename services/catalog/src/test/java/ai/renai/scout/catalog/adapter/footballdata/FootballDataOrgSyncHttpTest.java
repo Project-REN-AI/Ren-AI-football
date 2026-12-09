@@ -3,6 +3,7 @@ package ai.renai.scout.catalog.adapter.footballdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.renai.scout.catalog.support.CatalogRedis;
 import ai.renai.scout.catalog.support.CatalogSyncManagement;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -56,7 +57,11 @@ class FootballDataOrgSyncHttpTest {
 
   private static final FootballDataOrgWireMock FOOTBALL_DATA = new FootballDataOrgWireMock();
 
+  private static final CatalogRedis REDIS = new CatalogRedis();
+
   @Container static final GenericContainer<?> CONTAINER = FOOTBALL_DATA.container();
+
+  @Container static final GenericContainer<?> REDIS_CONTAINER = REDIS.container();
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
@@ -64,6 +69,8 @@ class FootballDataOrgSyncHttpTest {
   @DynamicPropertySource
   static void footballData(DynamicPropertyRegistry registry) {
     registry.add("football-data.base-url", () -> FOOTBALL_DATA.baseUrl().toString());
+    registry.add("spring.data.redis.host", REDIS::host);
+    registry.add("spring.data.redis.port", REDIS::port);
   }
 
   @Test

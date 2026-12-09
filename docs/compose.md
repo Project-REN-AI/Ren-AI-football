@@ -57,19 +57,21 @@ Com o `otel-lgtm`, o profile soma 2,38 GB dos 10 GB do orçamento. O healthcheck
 
 ## Profile `catalog`
 
-O profile `catalog` sobe o catálogo de futebol (§4): o Postgres, o serviço `catalog` e o `web`, junto com o `otel-lgtm`.
+O profile `catalog` sobe o catálogo de futebol (§4): o Postgres, o Redis, o serviço `catalog` e o `web`, junto com o `otel-lgtm`.
 
 | Serviço    | Porta no host | Porta no container | `mem_limit` |
 | ---------- | ------------- | ------------------ | ----------- |
 | `postgres` | —             | `5432`             | `256m`      |
+| `redis`    | —             | `6379`             | `128m`      |
 | `catalog`  | `8084`        | `8080`             | `512m`      |
 | `web`      | `3000`        | `3000`             | `256m`      |
 
-Com o `otel-lgtm`, o profile soma 2,50 GB dos 10 GB do orçamento.
+Com o `otel-lgtm`, o profile soma 2,63 GB dos 10 GB do orçamento.
 
 - O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. O data dir do Postgres fica num `tmpfs`, então o banco nasce vazio e roda o script a cada container novo, inclusive no recriado pelo `docker compose up`, que de outro modo herdaria o volume anônimo da imagem e pularia o script.
 - O `catalog` só fica `healthy` quando o `/readyz` responde, e o `/readyz` só fica pronto com o Postgres alcançável. As tabelas vêm das migrações Flyway de `services/catalog/src/main/resources/db/migration`, aplicadas na subida; o serviço não cria tabela fora delas.
 - A porta de gestão do Spring (`8081`) não é publicada.
+- As chamadas ao football-data.org passam pelo token bucket da chave no Redis, compartilhado entre réplicas: 10 por minuto (`football-data.quota.per-minute`). Sem ficha, a Sincronização espera até `football-data.quota.max-wait` (padrão `PT2M`, sempre maior que um minuto); estourado o prazo, a Competição fica `FAILED` com `quota-wait-exceeded`. Um `429` da Fonte esvazia o bucket até o `Retry-After` dela, ou por um minuto sem ele. Com o Redis fora do ar, a Competição fica `FAILED` com `token-bucket-unreachable`, sem chamada à Fonte. O Redis não persiste nada: o bucket recomeça cheio a cada container novo (ADR-0022).
 - A Sincronização lê as Competições do football-data.org com a chave da variável `FOOTBALL_DATA_API_KEY` do shell que roda o `docker compose`. Sem ela o `catalog` sobe do mesmo jeito, e cada Competição da Sincronização fica `FAILED` com `missing-credentials`, sem chamada à Fonte. A chave nunca entra no repositório (ADR-0021).
 
 1. Suba o profile: `docker compose --profile catalog up -d --build`.

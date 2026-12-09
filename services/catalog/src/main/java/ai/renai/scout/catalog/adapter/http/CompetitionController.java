@@ -23,8 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/competitions")
 public class CompetitionController {
 
-  private static final int MAX_LIMIT = 200;
-
   private final CompetitionCatalog catalog;
 
   /** Creates the controller that reads the competitions from {@code catalog}. */
@@ -41,7 +39,7 @@ public class CompetitionController {
   @GetMapping
   public PageResponse<CompetitionResponse> competitions(
       @RequestParam(defaultValue = "0") @Min(0) int offset,
-      @RequestParam(defaultValue = "50") @Min(1) @Max(MAX_LIMIT) int limit) {
+      @RequestParam(defaultValue = "50") @Min(1) @Max(PageResponse.MAX_LIMIT) int limit) {
     return PageResponse.of(
         catalog.competitions(new PageRequest(offset, limit)), CompetitionResponse::of);
   }

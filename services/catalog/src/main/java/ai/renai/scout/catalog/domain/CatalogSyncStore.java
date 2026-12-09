@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.domain;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,4 +19,10 @@ public interface CatalogSyncStore {
    * the same instant, or empty when no sync was saved.
    */
   Optional<CatalogSync> latest();
+
+  /**
+   * Returns the latest instant a sync finished among those that {@code SYNCED} the competition with
+   * the id {@code competition}, or empty when no finished sync did.
+   */
+  Optional<Instant> lastSynced(UUID competition);
 }

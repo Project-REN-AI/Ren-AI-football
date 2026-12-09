@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.support.FakeCatalogStore;
+import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import io.micrometer.registry.otlp.OtlpMetricsSender;
@@ -30,7 +31,12 @@ import org.springframework.context.annotation.Import;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "management.otlp.metrics.export.step=100ms")
-@Import({FakeCatalogStore.class, FakeClock.class, FakeIdGenerator.class})
+@Import({
+  FakeCatalogStore.class,
+  FakeCatalogSyncStore.class,
+  FakeClock.class,
+  FakeIdGenerator.class
+})
 @Isolated
 @Execution(ExecutionMode.SAME_THREAD)
 class OtlpExportWithoutEndpointTest {

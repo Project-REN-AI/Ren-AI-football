@@ -13,7 +13,7 @@ function parsed(body: unknown): Problem {
 
 const SHOWN_PROBLEMS: [string, Problem][] = [
   ...problemExamples("valid").map(([name, body]): [string, Problem] => [name, parsed(body)]),
-  ["an unknown code", parsed(problemBody("catalog.match-not-found"))],
+  ["an unknown code", parsed(problemBody("example.never-registered"))],
 ];
 
 describe("problemMessage", () => {
@@ -22,7 +22,7 @@ describe("problemMessage", () => {
   });
 
   it("falls back to the generic message for a code it does not know", () => {
-    expect(problemMessage(parsed(problemBody("catalog.match-not-found")))).toBe(GENERIC_PROBLEM_MESSAGE);
+    expect(problemMessage(parsed(problemBody("example.never-registered")))).toBe(GENERIC_PROBLEM_MESSAGE);
   });
 
   it("reads codes from the registry", () => {

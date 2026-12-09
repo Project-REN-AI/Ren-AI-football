@@ -7,6 +7,7 @@ import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
+import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import java.io.IOException;
@@ -34,7 +35,12 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import({FakeCatalogStore.class, FakeClock.class, FakeIdGenerator.class})
+@Import({
+  FakeCatalogStore.class,
+  FakeCatalogSyncStore.class,
+  FakeClock.class,
+  FakeIdGenerator.class
+})
 @Execution(ExecutionMode.SAME_THREAD)
 class CompetitionHttpTest {
 

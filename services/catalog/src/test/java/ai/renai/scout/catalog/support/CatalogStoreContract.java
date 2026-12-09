@@ -8,8 +8,14 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
+import ai.renai.scout.catalog.domain.Match;
+import ai.renai.scout.catalog.domain.MatchResult;
+import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Season;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +44,58 @@ public abstract class CatalogStoreContract {
   private static final ExternalReference PRIMEIRA_LIGA_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2017");
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
+  private static final Season SEASON_2025 =
+      new Season(
+          UUID.fromString("01900000-0000-7000-8000-000000000011"),
+          PREMIER_LEAGUE.id(),
+          LocalDate.parse("2025-08-15"),
+          LocalDate.parse("2026-05-24"));
+  private static final Season SEASON_2024 =
+      new Season(
+          UUID.fromString("01900000-0000-7000-8000-000000000012"),
+          PREMIER_LEAGUE.id(),
+          LocalDate.parse("2024-08-16"),
+          LocalDate.parse("2025-05-25"));
+  private static final Season SEASON_2023 =
+      new Season(
+          UUID.fromString("01900000-0000-7000-8000-000000000013"),
+          PREMIER_LEAGUE.id(),
+          LocalDate.parse("2023-08-11"),
+          LocalDate.parse("2024-05-19"));
+  private static final Season BUNDESLIGA_2025 =
+      new Season(
+          UUID.fromString("01900000-0000-7000-8000-000000000014"),
+          BUNDESLIGA.id(),
+          LocalDate.parse("2025-08-22"),
+          LocalDate.parse("2026-05-16"));
+  private static final ExternalReference SEASON_2025_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "2403");
+  private static final ExternalReference ARSENAL = new ExternalReference(FOOTBALL_DATA, "57");
+  private static final ExternalReference CHELSEA = new ExternalReference(FOOTBALL_DATA, "61");
+  private static final Instant KICK_OFF = Instant.parse("2025-08-17T15:30:00Z");
+  private static final Match FINISHED_MATCH =
+      new Match(
+          UUID.fromString("01900000-0000-7000-8000-000000000021"),
+          SEASON_2025.id(),
+          ARSENAL,
+          CHELSEA,
+          KICK_OFF,
+          MatchStatus.FINISHED,
+          new MatchResult(
+              new MatchResult.Goals(1, 1),
+              new MatchResult.Goals(0, 0),
+              new MatchResult.Goals(4, 3)));
+  private static final Match SCHEDULED_MATCH =
+      new Match(
+          UUID.fromString("01900000-0000-7000-8000-000000000022"),
+          SEASON_2025.id(),
+          CHELSEA,
+          ARSENAL,
+          KICK_OFF.plusSeconds(86_400),
+          MatchStatus.SCHEDULED,
+          null);
+  private static final ExternalReference FINISHED_MATCH_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "537785");
 
   /** Returns a store that no test has saved into yet. */
   protected abstract CatalogStore newCatalogStore();
@@ -181,5 +239,270 @@ public abstract class CatalogStoreContract {
     assertThat(
             List.of(store.competition(PREMIER_LEAGUE.id()), store.competitionReferencedBy(other)))
         .containsExactly(Optional.of(PREMIER_LEAGUE), Optional.empty());
+  }
+
+  @Test
+  void atomicallyKeepsEveryChangeAndReturnsWhatTheChangesReturn() {
+    CatalogStore store = newCatalogStore();
+
+    String returned =
+        store.atomically(() -> {
+          store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
+          store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+          return "done";
+        });
+
+    assertThat(
+            List.of(
+                returned, store.competition(PREMIER_LEAGUE.id()), store.season(SEASON_2025.id())))
+        .containsExactly("done", Optional.of(PREMIER_LEAGUE), Optional.of(SEASON_2025));
+  }
+
+  @Test
+  void atomicallyKeepsNoChangeWhenTheChangesThrow() {
+    CatalogStore store = newCatalogStore();
+    store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
+
+    Throwable thrown = catchThrowable(() -> store.atomically(() -> saveAllThenFail(store)));
+
+    assertThat(
+            List.of(
+                thrown.getClass(),
+                store.competition(PREMIER_LEAGUE.id()),
+                store.seasonReferencedBy(SEASON_2025_REFERENCE),
+                store.match(FINISHED_MATCH.id())))
+        .containsExactly(
+            IllegalArgumentException.class,
+            Optional.of(PREMIER_LEAGUE),
+            Optional.empty(),
+            Optional.empty());
+  }
+
+  private static String saveAllThenFail(CatalogStore store) {
+    store.saveCompetition(
+        new Competition(PREMIER_LEAGUE.id(), "English Premier League", "UK"),
+        PREMIER_LEAGUE_REFERENCE);
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+    throw new IllegalArgumentException("the changes failed");
+  }
+
+  @Test
+  void findsSavedSeasonByIdAndByItsExternalReference() {
+    CatalogStore store = withPremierLeague();
+
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.season(SEASON_2025.id()), store.seasonReferencedBy(SEASON_2025_REFERENCE)))
+        .containsOnly(Optional.of(SEASON_2025));
+  }
+
+  @Test
+  void findsNoSeasonForAnUnknownIdNorForTheReferenceOfAnotherKindOfEntity() {
+    CatalogStore store = withPremierLeague();
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.season(SEASON_2024.id()), store.seasonReferencedBy(PREMIER_LEAGUE_REFERENCE)))
+        .containsOnly(Optional.empty());
+  }
+
+  @Test
+  void savingTheSameSeasonAgainReplacesItsDates() {
+    CatalogStore store = withPremierLeague();
+    Season moved =
+        new Season(
+            SEASON_2025.id(),
+            PREMIER_LEAGUE.id(),
+            LocalDate.parse("2025-08-16"),
+            LocalDate.parse("2026-05-31"));
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    store.saveSeason(moved, SEASON_2025_REFERENCE);
+
+    assertThat(store.seasons(PREMIER_LEAGUE.id(), FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(moved), FIRST_PAGE, 1));
+  }
+
+  @Test
+  void listsTheSeasonsOfOneCompetitionThatStartsLastFirstOnePageAtTimeWithTheTotal() {
+    CatalogStore store = withPremierLeague();
+    store.saveCompetition(BUNDESLIGA, BUNDESLIGA_REFERENCE);
+    store.saveSeason(SEASON_2024, new ExternalReference(FOOTBALL_DATA, "2287"));
+    store.saveSeason(BUNDESLIGA_2025, new ExternalReference(FOOTBALL_DATA, "2406"));
+    store.saveSeason(SEASON_2023, new ExternalReference(FOOTBALL_DATA, "1564"));
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.seasons(PREMIER_LEAGUE.id(), new PageRequest(0, 2)),
+                store.seasons(PREMIER_LEAGUE.id(), new PageRequest(2, 2)),
+                store.seasons(PRIMEIRA_LIGA.id(), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(List.of(SEASON_2025, SEASON_2024), new PageRequest(0, 2), 3),
+            new Page<>(List.of(SEASON_2023), new PageRequest(2, 2), 3),
+            new Page<>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void listsSeasonsThatStartOnTheSameDayById() {
+    CatalogStore store = withPremierLeague();
+    Season laterId =
+        new Season(
+            UUID.fromString("01900000-0000-7000-8000-0000000000ff"),
+            PREMIER_LEAGUE.id(),
+            SEASON_2025.startDate(),
+            SEASON_2025.endDate());
+    store.saveSeason(laterId, new ExternalReference(FOOTBALL_DATA, "1"));
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    assertThat(store.seasons(PREMIER_LEAGUE.id(), FIRST_PAGE).items())
+        .containsExactly(SEASON_2025, laterId);
+  }
+
+  @Test
+  void rejectsSeasonReferenceAlreadyLinkedToAnotherSeason() {
+    CatalogStore store = withPremierLeague();
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> store.saveSeason(SEASON_2024, SEASON_2025_REFERENCE));
+  }
+
+  @Test
+  void findsSavedMatchWithItsResultByIdAndByItsExternalReference() {
+    CatalogStore store = withPremierLeagueSeason();
+
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.match(FINISHED_MATCH.id()),
+                store.matchReferencedBy(FINISHED_MATCH_REFERENCE)))
+        .containsOnly(Optional.of(FINISHED_MATCH));
+  }
+
+  @Test
+  void findsSavedMatchWithoutResultOrWithOnlyTheResultOfRegularTime() {
+    CatalogStore store = withPremierLeagueSeason();
+    Match regularTimeOnly =
+        new Match(
+            UUID.fromString("01900000-0000-7000-8000-000000000023"),
+            SEASON_2025.id(),
+            ARSENAL,
+            CHELSEA,
+            KICK_OFF,
+            MatchStatus.FINISHED,
+            new MatchResult(new MatchResult.Goals(2, 0), null, null));
+
+    store.saveMatch(SCHEDULED_MATCH, new ExternalReference(FOOTBALL_DATA, "1"));
+    store.saveMatch(regularTimeOnly, new ExternalReference(FOOTBALL_DATA, "2"));
+
+    assertThat(List.of(store.match(SCHEDULED_MATCH.id()), store.match(regularTimeOnly.id())))
+        .containsExactly(Optional.of(SCHEDULED_MATCH), Optional.of(regularTimeOnly));
+  }
+
+  @Test
+  void findsNoMatchForAnUnknownIdNorForTheReferenceOfAnotherKindOfEntity() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.match(SCHEDULED_MATCH.id()), store.matchReferencedBy(SEASON_2025_REFERENCE)))
+        .containsOnly(Optional.empty());
+  }
+
+  @Test
+  void savingTheSameMatchAgainReplacesItsStatusStartAndResult() {
+    CatalogStore store = withPremierLeagueSeason();
+    ExternalReference reference = new ExternalReference(FOOTBALL_DATA, "1");
+    Match finished =
+        new Match(
+            SCHEDULED_MATCH.id(),
+            SEASON_2025.id(),
+            CHELSEA,
+            ARSENAL,
+            KICK_OFF.plusSeconds(90_000),
+            MatchStatus.FINISHED,
+            new MatchResult(new MatchResult.Goals(3, 2), null, null));
+    store.saveMatch(SCHEDULED_MATCH, reference);
+
+    store.saveMatch(finished, reference);
+
+    assertThat(store.matches(SEASON_2025.id(), FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(finished), FIRST_PAGE, 1));
+  }
+
+  @Test
+  void listsTheMatchesOfOneSeasonByStartAndThenByIdOnePageAtTimeWithTheTotal() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveSeason(SEASON_2024, new ExternalReference(FOOTBALL_DATA, "2287"));
+    Match sameStartLaterId =
+        new Match(
+            UUID.fromString("01900000-0000-7000-8000-0000000000fe"),
+            SEASON_2025.id(),
+            CHELSEA,
+            ARSENAL,
+            KICK_OFF,
+            MatchStatus.SCHEDULED,
+            null);
+    Match otherSeason =
+        new Match(
+            UUID.fromString("01900000-0000-7000-8000-000000000024"),
+            SEASON_2024.id(),
+            CHELSEA,
+            ARSENAL,
+            KICK_OFF,
+            MatchStatus.SCHEDULED,
+            null);
+    store.saveMatch(SCHEDULED_MATCH, new ExternalReference(FOOTBALL_DATA, "1"));
+    store.saveMatch(sameStartLaterId, new ExternalReference(FOOTBALL_DATA, "2"));
+    store.saveMatch(otherSeason, new ExternalReference(FOOTBALL_DATA, "3"));
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.matches(SEASON_2025.id(), new PageRequest(0, 2)),
+                store.matches(SEASON_2025.id(), new PageRequest(2, 2)),
+                store.matches(SEASON_2023.id(), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(List.of(FINISHED_MATCH, sameStartLaterId), new PageRequest(0, 2), 3),
+            new Page<>(List.of(SCHEDULED_MATCH), new PageRequest(2, 2), 3),
+            new Page<>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void rejectsMatchReferenceAlreadyLinkedToAnotherMatch() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> store.saveMatch(SCHEDULED_MATCH, FINISHED_MATCH_REFERENCE));
+  }
+
+  @Test
+  void rejectsSecondMatchReferenceOfTheSameDataProvider() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () -> store.saveMatch(FINISHED_MATCH, new ExternalReference(FOOTBALL_DATA, "9999")));
+  }
+
+  private CatalogStore withPremierLeague() {
+    CatalogStore store = newCatalogStore();
+    store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
+    return store;
+  }
+
+  private CatalogStore withPremierLeagueSeason() {
+    CatalogStore store = withPremierLeague();
+    store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+    return store;
   }
 }

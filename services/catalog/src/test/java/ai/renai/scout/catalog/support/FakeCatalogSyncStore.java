@@ -3,9 +3,12 @@ package ai.renai.scout.catalog.support;
 
 import ai.renai.scout.catalog.domain.CatalogSync;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
+import ai.renai.scout.catalog.domain.CompetitionOutcome;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +33,19 @@ public final class FakeCatalogSyncStore implements CatalogSyncStore {
   @Override
   public synchronized Optional<CatalogSync> latest() {
     return byId.values().stream().max(BY_START_THEN_ID);
+  }
+
+  @Override
+  public synchronized Optional<Instant> lastSynced(UUID competition) {
+    return byId.values().stream()
+        .filter(sync ->
+            sync.outcomes().stream()
+                .anyMatch(outcome ->
+                    outcome.status() == CompetitionOutcome.Status.SYNCED
+                        && competition.equals(outcome.competitionId())))
+        .map(CatalogSync::finishedAt)
+        .filter(Objects::nonNull)
+        .max(Comparator.naturalOrder());
   }
 
   /** Forgets every sync, as a new store. */

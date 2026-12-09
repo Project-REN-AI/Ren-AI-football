@@ -68,13 +68,14 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
                 : Optional.empty();
         jdbc.sql(
                 "insert into catalog_sync_competitions"
-                    + " (sync_id, position, competition, status, failure)"
-                    + " values (:id, :position, :competition, :status, :failure)")
+                    + " (sync_id, position, competition, status, failure, competition_id)"
+                    + " values (:id, :position, :competition, :status, :failure, :competitionId)")
             .param("id", sync.id())
             .param("position", position)
             .param("competition", sync.competitions().get(position))
             .param("status", outcome.map(o -> o.status().name()).orElse(null))
             .param("failure", outcome.map(CompetitionOutcome::failure).orElse(null))
+            .param("competitionId", outcome.map(CompetitionOutcome::competitionId).orElse(null))
             .update();
       }
     });
@@ -88,6 +89,19 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
   @Override
   public Optional<CatalogSync> latest() {
     return read(SYNC_COLUMNS + " order by started_at desc, id desc limit 1", null);
+  }
+
+  @Override
+  public Optional<Instant> lastSynced(UUID competition) {
+    return jdbc.sql(
+            "select s.finished_at from catalog_syncs s"
+                + " join catalog_sync_competitions c on c.sync_id = s.id"
+                + " where c.competition_id = :competition and c.status = 'SYNCED'"
+                + " and s.finished_at is not null order by s.finished_at desc limit 1")
+        .param("competition", competition)
+        .query(OffsetDateTime.class)
+        .optional()
+        .map(OffsetDateTime::toInstant);
   }
 
   private Optional<CatalogSync> read(String query, @Nullable UUID id) {
@@ -109,7 +123,7 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
     List<String> competitions = new ArrayList<>();
     List<CompetitionOutcome> outcomes = new ArrayList<>();
     jdbc.sql(
-            "select competition, status, failure from catalog_sync_competitions"
+            "select competition, status, failure, competition_id from catalog_sync_competitions"
                 + " where sync_id = :id order by position")
         .param("id", row.id())
         .query((ResultSet competition) -> {
@@ -121,7 +135,8 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
                 new CompetitionOutcome(
                     code,
                     CompetitionOutcome.Status.valueOf(status),
-                    competition.getString("failure")));
+                    competition.getString("failure"),
+                    competition.getObject("competition_id", UUID.class)));
           }
         });
     return new CatalogSync(

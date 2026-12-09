@@ -34,12 +34,17 @@ class FootballDataOrgSmokeTest {
             new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
             new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
 
-    assertThat(competition(dataProvider, "PL"))
-        .isEqualTo(
-            new ProvidedCompetition(
-                new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, "2021"),
-                "Premier League",
-                "England"));
+    ProvidedCompetition premierLeague = competition(dataProvider, "PL");
+
+    assertThat(premierLeague)
+        .returns(
+            new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, "2021"),
+            ProvidedCompetition::reference)
+        .returns("Premier League", ProvidedCompetition::name)
+        .returns("England", ProvidedCompetition::area)
+        .satisfies(
+            competition -> assertThat(competition.seasons()).isNotEmpty(),
+            competition -> assertThat(competition.matches()).isNotEmpty());
   }
 
   private static ProvidedCompetition competition(

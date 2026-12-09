@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.catalog.support;
+
+import ai.renai.scout.catalog.domain.CatalogSync;
+import ai.renai.scout.catalog.domain.CatalogSyncStore;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** In-memory {@link CatalogSyncStore}. */
+public final class FakeCatalogSyncStore implements CatalogSyncStore {
+
+  private static final Comparator<CatalogSync> BY_START_THEN_ID =
+      Comparator.comparing(CatalogSync::startedAt).thenComparing(s -> s.id().toString());
+
+  private final Map<UUID, CatalogSync> byId = new HashMap<>();
+
+  @Override
+  public synchronized void save(CatalogSync sync) {
+    byId.put(sync.id(), sync);
+  }
+
+  @Override
+  public synchronized Optional<CatalogSync> sync(UUID id) {
+    return Optional.ofNullable(byId.get(id));
+  }
+
+  @Override
+  public synchronized Optional<CatalogSync> latest() {
+    return byId.values().stream().max(BY_START_THEN_ID);
+  }
+
+  /** Forgets every sync, as a new store. */
+  public synchronized void clear() {
+    byId.clear();
+  }
+}

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.adapter.http;
 
+import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.ProblemCode;
+import ai.renai.scout.catalog.domain.UnknownCompetitionError;
 import com.fasterxml.jackson.annotation.JsonValue;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -83,7 +85,11 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           METHOD_NOT_ALLOWED,
           new RegisteredProblem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed"),
           CompetitionNotFoundError.CODE,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Competition Not Found"));
+          new RegisteredProblem(HttpStatus.NOT_FOUND, "Competition Not Found"),
+          CatalogSyncNotFoundError.CODE,
+          new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found"),
+          UnknownCompetitionError.CODE,
+          new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition"));
 
   private final Tracer tracer;
 

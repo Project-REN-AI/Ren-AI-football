@@ -14,6 +14,8 @@ const MESSAGES = new Map(
     "common.dependency-unavailable": "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
     "example.blank-name": "Preencha o nome.",
     "catalog.competition-not-found": "Não encontramos essa Competição.",
+    "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
+    "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;
 

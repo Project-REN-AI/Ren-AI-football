@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.catalog.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import ai.renai.scout.catalog.support.FakeCatalogStore;
+import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
+import ai.renai.scout.catalog.support.FakeClock;
+import ai.renai.scout.catalog.support.FakeDataProvider;
+import ai.renai.scout.catalog.support.FakeIdGenerator;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+class CatalogSyncRunnerTest {
+
+  private static final String PL = "PL";
+  private static final String BL1 = "BL1";
+  private static final String PREMIER_LEAGUE_NAME = "Premier League";
+  private static final String ENGLAND = "England";
+  private static final String MISSING_CREDENTIALS = "missing-credentials";
+  private static final UUID SYNC_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
+  private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
+  private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
+  private static final ProvidedCompetition PREMIER_LEAGUE =
+      new ProvidedCompetition(
+          new ExternalReference("football-data", "2021"), PREMIER_LEAGUE_NAME, ENGLAND);
+  private static final ProvidedCompetition BUNDESLIGA =
+      new ProvidedCompetition(
+          new ExternalReference("football-data", "2002"), "Bundesliga", "Germany");
+  private static final List<CompetitionOutcome> SYNCED_PL =
+      List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null));
+  private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
+
+  private final FakeCatalogStore catalogStore = new FakeCatalogStore();
+  private final FakeIdGenerator ids = new FakeIdGenerator();
+  private final CompetitionCatalog catalog = new CompetitionCatalog(catalogStore, ids);
+  private final FakeDataProvider dataProvider = new FakeDataProvider();
+  private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
+  private final FakeClock clock = new FakeClock(START);
+
+  private CatalogSyncRunner runner(String... competitions) {
+    return new CatalogSyncRunner(
+        catalog,
+        dataProvider,
+        syncs,
+        clock,
+        ids,
+        List.of(competitions),
+        new DailySchedule(LocalTime.of(4, 17)));
+  }
+
+  @Test
+  void syncBringsTheCompetitionOfTheDataProviderIntoTheCatalog() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(catalog.competitions(FIRST_PAGE).items())
+        .containsExactly(new Competition(SECOND_ID, PREMIER_LEAGUE_NAME, ENGLAND));
+  }
+
+  @Test
+  void recordsTheSyncWithItsTriggerStartEndAndTheOutcomeOfEachCompetition() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(3));
+
+    runner.run(started);
+
+    assertThat(syncs.sync(SYNC_ID))
+        .contains(
+            new CatalogSync(
+                SYNC_ID,
+                SyncTrigger.MANUAL,
+                START,
+                START.plusSeconds(3),
+                List.of(PL),
+                List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null))));
+  }
+
+  @Test
+  void recordsTheStartBeforeRunningAndNoEndYet() {
+    CatalogSync started = runner(PL).start(SyncTrigger.SCHEDULED, Optional.empty());
+
+    assertThat(syncs.sync(started.id()))
+        .contains(
+            new CatalogSync(SYNC_ID, SyncTrigger.SCHEDULED, START, null, List.of(PL), List.of()));
+  }
+
+  @Test
+  void competitionThatFailsDoesNotStopTheOthers() {
+    dataProvider.makeFail(BL1, MISSING_CREDENTIALS);
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(BL1, PL);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(List.of(finished.outcomes(), catalog.competitions(FIRST_PAGE).items()))
+        .containsExactly(
+            List.of(
+                new CompetitionOutcome(BL1, CompetitionOutcome.Status.FAILED, MISSING_CREDENTIALS),
+                new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null)),
+            List.of(new Competition(SECOND_ID, PREMIER_LEAGUE_NAME, ENGLAND)));
+  }
+
+  @Test
+  void competitionTheCatalogRejectsFailsWithoutStoppingTheOthers() {
+    dataProvider.provide(
+        PL, new ProvidedCompetition(new ExternalReference("football-data", "2021"), " ", ENGLAND));
+    dataProvider.provide(BL1, BUNDESLIGA);
+    CatalogSyncRunner runner = runner(PL, BL1);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(finished.outcomes())
+        .containsExactly(
+            new CompetitionOutcome(PL, CompetitionOutcome.Status.FAILED, "rejected-by-catalog"),
+            new CompetitionOutcome(BL1, CompetitionOutcome.Status.SYNCED, null));
+  }
+
+  @Test
+  void syncingTwiceGivesTheSameCatalog() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(BL1, BUNDESLIGA);
+    CatalogSyncRunner runner = runner(PL, BL1);
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+    Page<Competition> once = catalog.competitions(FIRST_PAGE);
+
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(catalog.competitions(FIRST_PAGE)).isEqualTo(once);
+  }
+
+  @Test
+  void syncUpdatesWhatChangedInTheDataProvider() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+    dataProvider.provide(
+        PL,
+        new ProvidedCompetition(
+            PREMIER_LEAGUE.reference(), "English Premier League", "United Kingdom"));
+
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(catalog.competitions(FIRST_PAGE).items())
+        .containsExactly(new Competition(SECOND_ID, "English Premier League", "United Kingdom"));
+  }
+
+  @Test
+  void competitionTheDataProviderNoLongerSendsStaysInTheCatalog() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+    dataProvider.forget(PL);
+
+    CatalogSync second = runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(List.of(second.outcomes(), catalog.competitions(FIRST_PAGE).items()))
+        .containsExactly(
+            List.of(
+                new CompetitionOutcome(
+                    PL, CompetitionOutcome.Status.FAILED, FakeDataProvider.UNKNOWN)),
+            List.of(new Competition(SECOND_ID, PREMIER_LEAGUE_NAME, ENGLAND)));
+  }
+
+  @Test
+  void syncOfOneCompetitionCoversOnlyThatCompetition() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(BL1, BUNDESLIGA);
+    CatalogSyncRunner runner = runner(PL, BL1);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.MANUAL, Optional.of(BL1)));
+
+    assertThat(List.of(finished.competitions(), catalog.competitions(FIRST_PAGE).items()))
+        .containsExactly(
+            List.of(BL1), List.of(new Competition(SECOND_ID, "Bundesliga", "Germany")));
+  }
+
+  @Test
+  void competitionOutsideTheConfigurationIsUnknownAndStartsNoSync() {
+    CatalogSyncRunner runner = runner(PL);
+
+    UnknownCompetitionError error =
+        catchThrowableOfType(
+            UnknownCompetitionError.class,
+            () -> runner.start(SyncTrigger.MANUAL, Optional.of(BL1)));
+
+    assertThat(List.of(error.code(), syncs.latest()))
+        .containsExactly(new ProblemCode("catalog.unknown-competition"), Optional.empty());
+  }
+
+  @Test
+  void findsTheSyncById() {
+    CatalogSyncRunner runner = runner(PL);
+    CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+
+    assertThat(runner.sync(SYNC_ID)).isEqualTo(started);
+  }
+
+  @Test
+  void unknownSyncIdIsSyncNotFound() {
+    CatalogSyncRunner runner = runner(PL);
+
+    CatalogSyncNotFoundError error =
+        catchThrowableOfType(CatalogSyncNotFoundError.class, () -> runner.sync(SECOND_ID));
+
+    assertThat(error.code()).isEqualTo(new ProblemCode("catalog.sync-not-found"));
+  }
+
+  @Test
+  void latestIsTheSyncThatStartedLast() {
+    CatalogSyncRunner runner = runner(PL);
+    runner.start(SyncTrigger.SCHEDULED, Optional.empty());
+    clock.advance(Duration.ofMinutes(1));
+    CatalogSync later = runner.start(SyncTrigger.MANUAL, Optional.empty());
+
+    assertThat(runner.latest()).isEqualTo(later);
+  }
+
+  @Test
+  void latestBeforeAnySyncIsSyncNotFound() {
+    CatalogSyncRunner runner = runner(PL);
+
+    CatalogSyncNotFoundError error =
+        catchThrowableOfType(CatalogSyncNotFoundError.class, runner::latest);
+
+    assertThat(error.code()).isEqualTo(new ProblemCode("catalog.sync-not-found"));
+  }
+
+  @Test
+  void scheduledSyncRunsOnceEachDayWhenTheClockReachesTheDailyTime() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    clock.advance(Duration.ofHours(4).plusMinutes(16).plusSeconds(59));
+    final Optional<CatalogSync> beforeTheTime = runner.runScheduledIfDue();
+    clock.advance(Duration.ofSeconds(1));
+    final Optional<CatalogSync> atTheTime = runner.runScheduledIfDue();
+    clock.advance(Duration.ofHours(1));
+    final Optional<CatalogSync> laterThatDay = runner.runScheduledIfDue();
+    clock.advance(Duration.ofDays(1));
+    Optional<CatalogSync> theNextDay = runner.runScheduledIfDue();
+
+    assertThat(
+            Stream.of(beforeTheTime, atTheTime, laterThatDay, theNextDay)
+                .map(sync -> sync.map(s -> List.of(s.trigger(), s.startedAt(), s.outcomes())))
+                .toList())
+        .containsExactly(
+            Optional.empty(),
+            Optional.of(
+                List.of(SyncTrigger.SCHEDULED, Instant.parse("2026-01-01T04:17:00Z"), SYNCED_PL)),
+            Optional.empty(),
+            Optional.of(
+                List.of(SyncTrigger.SCHEDULED, Instant.parse("2026-01-02T05:17:00Z"), SYNCED_PL)));
+  }
+
+  @Test
+  void scheduledSyncDoesNotRunForDailyTimeThatPassedBeforeTheRunnerWasCreated() {
+    clock.advance(Duration.ofHours(5));
+    CatalogSyncRunner runner = runner(PL);
+
+    assertThat(runner.runScheduledIfDue()).isEmpty();
+  }
+
+  @Test
+  void syncThatBreaksUnexpectedlyKeepsTheOutcomesAlreadyDoneAndRecordsItsEnd() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.breakDown(BL1);
+    CatalogSyncRunner runner = runner(PL, BL1);
+    CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+
+    var _ = catchThrowable(() -> runner.run(started));
+
+    assertThat(syncs.sync(SYNC_ID))
+        .contains(
+            new CatalogSync(
+                SYNC_ID, SyncTrigger.MANUAL, START, START, List.of(PL, BL1), SYNCED_PL));
+  }
+}

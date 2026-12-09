@@ -320,6 +320,8 @@ jobs:
       - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name == 'merge_group' }}
         name: go test with coverage (unit and acceptance, with integration on Testcontainers)
         working-directory: ${{ matrix.service.path }}
+        env:
+          REN_FOOTBALL_DIFF_COVERAGE_DIR: ${{ runner.temp }}/diff-coverage
         run: |
           mkdir -p "$RUNNER_TEMP/diff-coverage"
           go test -p 4 -covermode=set -coverpkg=./... -coverprofile="$RUNNER_TEMP/diff-coverage/integration.out" -tags integration ./...

@@ -5,6 +5,9 @@
 package main_test
 
 import (
+	"archive/tar"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -12,7 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
@@ -22,6 +27,12 @@ import (
 const (
 	binaryPath = "/go-example"
 	httpPort   = "8080/tcp"
+
+	diffCoverageDirVariable = "REN_FOOTBALL_DIFF_COVERAGE_DIR"
+	containerCoverDir       = "/tmp"
+	binaryProfileName       = "go-example-container.out"
+	shutdownGrace           = 15 * time.Second
+	collectTimeout          = time.Minute
 )
 
 func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
@@ -57,11 +68,10 @@ func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
 func startService(t *testing.T) string {
 	t.Helper()
 
-	binary := buildLinuxBinary(t)
+	diffCoverageDir := os.Getenv(diffCoverageDirVariable)
+	binary := buildLinuxBinary(t, diffCoverageDir != "")
 
-	container, err := testcontainers.Run(
-		t.Context(),
-		testsupport.ComposeImage(t, "go-example-runtime"),
+	options := []testcontainers.ContainerCustomizer{
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath:      binary,
 			ContainerFilePath: binaryPath,
@@ -70,11 +80,20 @@ func startService(t *testing.T) string {
 		testcontainers.WithEntrypoint(binaryPath),
 		testcontainers.WithExposedPorts(httpPort),
 		testcontainers.WithWaitStrategy(wait.ForListeningPort(httpPort)),
-	)
+	}
+	if diffCoverageDir != "" {
+		options = append(options, testcontainers.WithEnv(map[string]string{"GOCOVERDIR": containerCoverDir}))
+	}
+
+	container, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"), options...)
 	testcontainers.CleanupContainer(t, container)
 
 	if err != nil {
 		t.Fatalf("start container: %v", err)
+	}
+
+	if diffCoverageDir != "" {
+		t.Cleanup(func() { writeContainerCoverage(t, container, diffCoverageDir) })
 	}
 
 	endpoint, err := container.PortEndpoint(t.Context(), httpPort, "http")
@@ -85,12 +104,17 @@ func startService(t *testing.T) string {
 	return endpoint
 }
 
-func buildLinuxBinary(t *testing.T) string {
+func buildLinuxBinary(t *testing.T, withCoverage bool) string {
 	t.Helper()
 
 	binary := filepath.Join(t.TempDir(), "go-example")
 
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
+	arguments := []string{"build", "-C", filepath.Join("..", ".."), "-o", binary}
+	if withCoverage {
+		arguments = append(arguments, "-cover", "-covermode=set", "-coverpkg=./...")
+	}
+
+	build := exec.CommandContext(t.Context(), "go", append(arguments, "./cmd/go-example")...)
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 
 	output, err := build.CombinedOutput()
@@ -99,6 +123,113 @@ func buildLinuxBinary(t *testing.T) string {
 	}
 
 	return binary
+}
+
+func writeContainerCoverage(t *testing.T, container *testcontainers.DockerContainer, diffCoverageDir string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), collectTimeout)
+	defer cancel()
+
+	grace := shutdownGrace
+	if err := container.Stop(ctx, &grace); err != nil {
+		t.Errorf("stop container: %v", err)
+
+		return
+	}
+
+	state, err := container.State(ctx)
+	if err != nil {
+		t.Errorf("read container state: %v", err)
+
+		return
+	}
+
+	if state.ExitCode != 0 {
+		t.Errorf("service exited with code %d on SIGTERM, want a graceful shutdown with code 0", state.ExitCode)
+
+		return
+	}
+
+	coverData, err := copyCoverData(ctx, container.GetContainerID(), t.TempDir())
+	if err != nil {
+		t.Errorf("copy %s from container: %v", containerCoverDir, err)
+
+		return
+	}
+
+	if err := os.MkdirAll(diffCoverageDir, 0o755); err != nil {
+		t.Errorf("create %s: %v", diffCoverageDir, err)
+
+		return
+	}
+
+	profile := filepath.Join(diffCoverageDir, binaryProfileName)
+
+	convert := exec.CommandContext(ctx, "go", "tool", "covdata", "textfmt", "-i="+coverData, "-o="+profile)
+	if output, err := convert.CombinedOutput(); err != nil {
+		t.Errorf("go tool covdata textfmt: %v\n%s", err, output)
+	}
+}
+
+func copyCoverData(ctx context.Context, containerID, destination string) (string, error) {
+	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	defer func() { _ = docker.Close() }()
+
+	copied, err := docker.CopyFromContainer(ctx, containerID, client.CopyFromContainerOptions{SourcePath: containerCoverDir})
+	if err != nil {
+		return "", err
+	}
+
+	defer func() { _ = copied.Content.Close() }()
+
+	counters := 0
+	archive := tar.NewReader(copied.Content)
+
+	for {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return "", err
+		}
+
+		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+
+		name := filepath.Base(header.Name)
+		if strings.HasPrefix(name, "covcounters.") {
+			counters++
+		}
+
+		if err := writeFile(filepath.Join(destination, name), archive); err != nil {
+			return "", err
+		}
+	}
+
+	if counters == 0 {
+		return "", errors.New("the service wrote no coverage counters on exit")
+	}
+
+	return destination, nil
+}
+
+func writeFile(path string, content io.Reader) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(file, content)
+
+	return errors.Join(err, file.Close())
 }
 
 func get(t *testing.T, url string) (int, string, string) {

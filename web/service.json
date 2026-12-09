@@ -1,1 +1,1 @@
-{ "language": "typescript", "dependsOn": ["contracts/problem"] }
+{ "language": "typescript", "dependsOn": ["contracts/problem", "contracts/catalog"] }

@@ -67,3 +67,7 @@ states/
 
 # Next.js: gerado pelo next dev/build
 next-env.d.ts
+
+# Playwright: resultados de cada execução do E2E
+test-results/
+playwright-report/

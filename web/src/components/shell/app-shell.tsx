@@ -4,11 +4,12 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { Footer } from "./footer";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 /**
- * The application frame: sidebar, top bar and the page as main content, at most the content width wide. On narrow
+ * The application frame: sidebar, top bar, the page as main content, at most the content width wide, and the footer. On narrow
  * screens the menu closes on Escape, on the backdrop or by following a link.
  */
 export function AppShell({ children }: { readonly children: ReactNode }) {
@@ -37,7 +38,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((open) => !open)} />
-        <main className="mx-auto w-full max-w-content p-6">{children}</main>
+        <main className="mx-auto w-full max-w-content flex-1 p-6">{children}</main>
+        <Footer />
       </div>
     </div>
   );

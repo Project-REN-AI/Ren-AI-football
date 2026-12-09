@@ -20,6 +20,17 @@ describe("Sidebar", () => {
     expect(within(navigation).getByRole("link", { name: "Início" }).getAttribute("aria-current")).toBe("page");
   });
 
+  it("leads to the Competitions of the catalog, current on any page under them", () => {
+    renderSidebar("/competitions/5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f");
+
+    const navigation = screen.getByRole("navigation", { name: "Principal" });
+    const competitions = within(navigation).getByRole("link", { name: "Competições" });
+    expect([competitions.getAttribute("href"), competitions.getAttribute("aria-current")]).toEqual([
+      "/competitions",
+      "page",
+    ]);
+  });
+
   it("marks no page as current when the path matches none", () => {
     renderSidebar("/inexistente");
 

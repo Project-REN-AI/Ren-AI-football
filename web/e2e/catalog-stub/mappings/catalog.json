@@ -1,0 +1,279 @@
+{
+  "mappings": [
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/competitions"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+              "name": "Campeonato Brasileiro Série A",
+              "area": "Brazil"
+            },
+            {
+              "id": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+              "name": "Premier League",
+              "area": "England"
+            }
+          ],
+          "offset": 0,
+          "limit": 50,
+          "total": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/competitions/5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+          "name": "Premier League",
+          "area": "England"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/competitions/0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+          "name": "Campeonato Brasileiro Série A",
+          "area": "Brazil"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/competitions/5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f/seasons"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "id": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+              "label": "2025/26",
+              "startDate": "2025-08-15",
+              "endDate": "2026-05-24",
+              "updatedAt": "2026-12-09T03:12:45Z"
+            },
+            {
+              "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e",
+              "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+              "label": "2024/25",
+              "startDate": "2024-08-16",
+              "endDate": "2025-05-25"
+            }
+          ],
+          "offset": 0,
+          "limit": 50,
+          "total": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/competitions/0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f/seasons"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [],
+          "offset": 0,
+          "limit": 50,
+          "total": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+          "label": "2025/26",
+          "startDate": "2025-08-15",
+          "endDate": "2026-05-24",
+          "updatedAt": "2026-12-09T03:12:45Z"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e",
+          "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+          "label": "2024/25",
+          "startDate": "2024-08-16",
+          "endDate": "2025-05-25"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b/matches"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+              "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "startsAt": "2025-08-15T19:00:00Z",
+              "status": "FINISHED",
+              "result": {
+                "regularTime": {
+                  "home": 4,
+                  "away": 2
+                }
+              }
+            },
+            {
+              "id": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9",
+              "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "startsAt": "2025-08-16T11:30:00Z",
+              "status": "POSTPONED"
+            },
+            {
+              "id": "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901",
+              "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "startsAt": "2026-05-24T15:00:00Z",
+              "status": "SCHEDULED"
+            }
+          ],
+          "offset": 0,
+          "limit": 50,
+          "total": 3
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e/matches"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [],
+          "offset": 0,
+          "limit": 50,
+          "total": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/matches/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "startsAt": "2025-08-15T19:00:00Z",
+          "status": "FINISHED",
+          "result": {
+            "regularTime": {
+              "home": 4,
+              "away": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/matches/1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9",
+          "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "startsAt": "2025-08-16T11:30:00Z",
+          "status": "POSTPONED"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/matches/2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901",
+          "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "startsAt": "2026-05-24T15:00:00Z",
+          "status": "SCHEDULED"
+        }
+      }
+    }
+  ]
+}

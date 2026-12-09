@@ -8,15 +8,15 @@ function LogoMark({ className }: { readonly className: string }) {
   const { viewBox, trail, goal, ball } = MARK;
   return (
     <svg aria-hidden="true" focusable="false" viewBox={viewBox} className={className}>
-      <rect width="24" height="24" className="fill-primary" />
+      <rect width="24" height="24" className="fill-brand" />
       <path
         d={trail.d}
         fill="none"
         strokeWidth={trail.strokeWidth}
         strokeDasharray={trail.dash}
-        className="stroke-primary-foreground"
+        className="stroke-brand-foreground"
       />
-      <path d={goal.d} fill="none" strokeWidth={goal.strokeWidth} className="stroke-primary-foreground" />
+      <path d={goal.d} fill="none" strokeWidth={goal.strokeWidth} className="stroke-brand-foreground" />
       <circle cx={ball.cx} cy={ball.cy} r={ball.r} className="fill-highlight" />
     </svg>
   );

@@ -3,6 +3,7 @@
 import {
   COLOR_TOKENS,
   COLORS,
+  CONTENT_MAX_WIDTH,
   CONTROL_HEIGHT,
   ENTER_MOTION,
   FONT_STACKS,
@@ -41,10 +42,10 @@ export function renderTokensCss(): string {
       "--spacing-row: var(--row-height)",
       `--ease-spring: ${ENTER_MOTION.easing}`,
     ]),
-    block(
-      "@theme",
-      Object.entries(TEXT_SIZES).map(([name, size]) => `--text-${name}: ${size}`),
-    ),
+    block("@theme", [
+      ...Object.entries(TEXT_SIZES).map(([name, size]) => `--text-${name}: ${size}`),
+      `--container-content: ${CONTENT_MAX_WIDTH}`,
+    ]),
     block(":root", [
       `--radius: ${RADIUS}`,
       ...controlSizes(CONTROL_HEIGHT.default),

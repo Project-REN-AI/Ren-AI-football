@@ -10,11 +10,11 @@ describe("favicon", () => {
     expect(readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8")).toBe(renderFaviconSvg());
   });
 
-  it("paints the mark in the light-theme primary, line and highlight colors", () => {
+  it("paints the mark in the brand, brand line and highlight colors", () => {
     const svg = renderFaviconSvg();
-    const { primary, "primary-foreground": line, highlight } = COLORS.light;
+    const { brand, "brand-foreground": line, highlight } = COLORS.light;
 
-    expect(svg).toContain(`<rect width="24" height="24" fill="${primary}"/>`);
+    expect(svg).toContain(`<rect width="24" height="24" fill="${brand}"/>`);
     expect(svg.match(new RegExp(`stroke="${line}"`, "g"))).toHaveLength(2);
     expect(svg).toContain(`fill="${highlight}"/>`);
   });

@@ -25,6 +25,8 @@ export const COLOR_TOKENS = [
   "ring",
   "highlight",
   "highlight-foreground",
+  "brand",
+  "brand-foreground",
   "destructive",
   "destructive-foreground",
   "destructive-soft",
@@ -74,6 +76,8 @@ export const COLORS: Readonly<Record<Theme, Readonly<Record<ColorToken, HexColor
     ring: "#c8102e",
     highlight: "#c6f432",
     "highlight-foreground": "#0b0c0b",
+    brand: "#c8102e",
+    "brand-foreground": "#ffffff",
     destructive: "#dc2626",
     "destructive-foreground": "#ffffff",
     "destructive-soft": "#fbe5e5",
@@ -119,6 +123,8 @@ export const COLORS: Readonly<Record<Theme, Readonly<Record<ColorToken, HexColor
     ring: "#ff6b7d",
     highlight: "#c6f432",
     "highlight-foreground": "#0b0c0b",
+    brand: "#c8102e",
+    "brand-foreground": "#ffffff",
     destructive: "#f87171",
     "destructive-foreground": "#0b0c0b",
     "destructive-soft": "#391e1f",
@@ -192,6 +198,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   graphic("input", "popover"),
   graphic("ring", "background"),
   graphic("highlight", "background"),
+  graphic("brand", "background"),
+  graphic("brand-foreground", "brand"),
   ...CHARTS.map((chart) => graphic(chart, "background")),
 ];
 
@@ -213,6 +221,8 @@ export type Density = (typeof DENSITIES)[number];
 export const CONTROL_HEIGHT: Readonly<Record<Density, string>> = { default: "40px", comfortable: "48px" };
 
 export const RADIUS = "0px";
+
+export const CONTENT_MAX_WIDTH = "1440px";
 
 export const TEXT_SIZES = {
   xs: "12px",

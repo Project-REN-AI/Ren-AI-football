@@ -258,6 +258,15 @@ jobs:
           c4 --check integration --kind test -- "$mvn -Pintegration"
           c4 --check architecture --kind architecture -- "$mvn -Parchitecture"
 
+      - if: ${{ matrix.target.name == 'catalog' }}
+        name: smoke (football-data.org)
+        timeout-minutes: 10
+        run: |
+          c4 --check smoke --kind test -- \
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test -Psmoke && { grep -q 'skipped=\"0\"' $TARGET_PATH/target/surefire-reports/TEST-ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgSmokeTest.xml || exit 75; }"
+        env:
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+
       - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.target.path)) != '' }}
         name: image build
         timeout-minutes: 10
@@ -372,6 +381,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
+          FOOTBALL_DATA_API_KEY: ${{ matrix.target.name == 'catalog' && secrets.FOOTBALL_DATA_API_KEY || '' }}
 
       - if: ${{ always() && steps.report.outcome == 'success' && env.DAY_BASE != '' }}
         name: Cross-check new confirmed failures against the affected services since the last nightly

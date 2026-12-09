@@ -41,6 +41,7 @@
     <opentelemetry-instrumentation.version>2.34.0-alpha</opentelemetry-instrumentation.version>
     <opentelemetry-proto.version>1.11.1-alpha</opentelemetry-proto.version>
     <spotless.version>3.12.0</spotless.version>
+    <excludedGroups>smoke</excludedGroups>
   </properties>
 
   <dependencyManagement>
@@ -373,6 +374,13 @@
       <id>architecture</id>
       <properties>
         <groups>architecture</groups>
+      </properties>
+    </profile>
+    <profile>
+      <id>smoke</id>
+      <properties>
+        <groups>smoke</groups>
+        <excludedGroups>none</excludedGroups>
       </properties>
     </profile>
     <profile>

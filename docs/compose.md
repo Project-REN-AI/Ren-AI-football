@@ -70,6 +70,7 @@ Com o `otel-lgtm`, o profile soma 2,50 GB dos 10 GB do orçamento.
 - O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. O data dir do Postgres fica num `tmpfs`, então o banco nasce vazio e roda o script a cada container novo, inclusive no recriado pelo `docker compose up`, que de outro modo herdaria o volume anônimo da imagem e pularia o script.
 - O `catalog` só fica `healthy` quando o `/readyz` responde, e o `/readyz` só fica pronto com o Postgres alcançável. As tabelas vêm das migrações Flyway de `services/catalog/src/main/resources/db/migration`, aplicadas na subida; o serviço não cria tabela fora delas.
 - A porta de gestão do Spring (`8081`) não é publicada.
+- A Sincronização lê as Competições do football-data.org com a chave da variável `FOOTBALL_DATA_API_KEY` do shell que roda o `docker compose`. Sem ela o `catalog` sobe do mesmo jeito, e cada Competição da Sincronização fica `FAILED` com `missing-credentials`, sem chamada à Fonte. A chave nunca entra no repositório (ADR-0021).
 
 1. Suba o profile: `docker compose --profile catalog up -d --build`.
 2. Espere os containers ficarem `healthy`: `docker compose --profile catalog ps`.
@@ -78,4 +79,4 @@ Com o `otel-lgtm`, o profile soma 2,50 GB dos 10 GB do orçamento.
 
 ## Imagens dos testes de integração
 
-Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`), fica no profile `test-images`, que não se sobe.
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` (`wiremock`), fica no profile `test-images`, que não se sobe.

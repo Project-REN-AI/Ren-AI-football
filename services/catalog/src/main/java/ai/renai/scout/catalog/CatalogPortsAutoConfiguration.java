@@ -2,6 +2,8 @@
 package ai.renai.scout.catalog;
 
 import ai.renai.scout.catalog.adapter.clock.SystemClock;
+import ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgDataProvider;
+import ai.renai.scout.catalog.adapter.footballdata.FootballDataProperties;
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
@@ -9,21 +11,25 @@ import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
+import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.IdGenerator;
 import java.security.SecureRandom;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 
 /**
  * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
  * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
- * need the {@link DataSource} of the Postgres database.
+ * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
+ * which the service reads only when it has the key.
  */
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
+@EnableConfigurationProperties(FootballDataProperties.class)
 public class CatalogPortsAutoConfiguration {
 
   @Bean
@@ -55,5 +61,11 @@ public class CatalogPortsAutoConfiguration {
   @ConditionalOnBean(DataSource.class)
   CatalogSyncStore catalogSyncStore(DataSource dataSource) {
     return new PostgresCatalogSyncStore(dataSource);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  DataProvider dataProvider(FootballDataProperties properties) {
+    return new FootballDataOrgDataProvider(properties);
   }
 }

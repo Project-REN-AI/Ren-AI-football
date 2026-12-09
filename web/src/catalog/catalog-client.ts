@@ -35,24 +35,38 @@ const UNAVAILABLE: CatalogResult<never> = {
 };
 const BROKEN: CatalogResult<never> = { ok: false, failure: { code: "common.internal-error" as ProblemCode } };
 
-async function json(response: Response): Promise<{ readonly body: unknown } | null> {
+interface Answer {
+  readonly ok: boolean;
+  readonly text: string;
+}
+
+async function answer(url: string, timeoutMilliseconds: number): Promise<Answer | null> {
   try {
-    return { body: await response.json() };
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMilliseconds) });
+    return { ok: response.ok, text: await response.text() };
   } catch {
     return null;
   }
 }
 
-async function failure(response: Response): Promise<CatalogResult<never>> {
-  const decoded = await json(response);
+function json(text: string): { readonly body: unknown } | null {
+  try {
+    return { body: JSON.parse(text) as unknown };
+  } catch {
+    return null;
+  }
+}
+
+function failure(text: string): CatalogResult<never> {
+  const decoded = json(text);
   const parsed = decoded === null ? null : parseProblem(decoded.body);
   if (parsed === null || !parsed.ok) return UNAVAILABLE;
   return { ok: false, failure: { code: parsed.problem.code, traceId: parsed.problem.traceId } };
 }
 
 /**
- * A CatalogClient over HTTP at `baseUrl`. A Problem answer fails with its ProblemCode; no answer within the timeout,
- * or an error answer that is not a Problem, fails with `common.dependency-unavailable`; a success body that breaks
+ * A CatalogClient over HTTP at `baseUrl`. A Problem answer fails with its ProblemCode; no whole answer, headers and
+ * body, within the timeout, or an error answer that is not a Problem, fails with `common.dependency-unavailable`; a success body that breaks
  * the contract fails with `common.internal-error` and is logged. An id that is not a Ren Football id fails, without a
  * request, with the not-found ProblemCode of its entity.
  */
@@ -66,14 +80,10 @@ export function httpCatalogClient(
     page?: PageRequest,
   ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
     const query = page === undefined ? "" : `?offset=${page.offset}&limit=${page.limit}`;
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}${path}${query}`, { signal: AbortSignal.timeout(timeoutMilliseconds) });
-    } catch {
-      return UNAVAILABLE;
-    }
-    if (!response.ok) return failure(response);
-    const decoded = await json(response);
+    const received = await answer(`${baseUrl}${path}${query}`, timeoutMilliseconds);
+    if (received === null) return UNAVAILABLE;
+    if (!received.ok) return failure(received.text);
+    const decoded = json(received.text);
     const value = decoded === null ? null : CATALOG_BODIES[operation](decoded.body);
     if (value === null) {
       logger.error("catalog response breaks the contract", { operation });

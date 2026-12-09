@@ -91,10 +91,28 @@ describe("httpCatalogClient", () => {
 
   it("calls the catalog unavailable when it does not answer in time", async () => {
     const [, body] = catalogExamples("getMatch", 200)[0] ?? [];
-    server.answer(requestPath("getMatch"), { status: 200, body, hang: true });
+    server.answer(requestPath("getMatch"), { status: 200, body, hang: "before-headers" });
 
     expect(await client.getMatch(ID)).toEqual({ ok: false, failure: { code: "common.dependency-unavailable" } });
   });
+
+  it.each([200, 404])(
+    "calls the catalog unavailable when its %i body stops coming in time, and logs no contract break",
+    async (status) => {
+      const lines = captureStdoutJsonLines();
+      const body =
+        status === 200
+          ? catalogExample("getCompetition", "premierLeague")
+          : catalogExample("getCompetition", "notFound", 404);
+      server.answer(requestPath("getCompetition"), { status, body, hang: "inside-body" });
+
+      expect(await client.getCompetition(ID)).toEqual({
+        ok: false,
+        failure: { code: "common.dependency-unavailable" },
+      });
+      expect(lines()).toEqual([]);
+    },
+  );
 
   it("calls the catalog unavailable when nothing listens at its address", async () => {
     const closed = await CatalogServer.start();

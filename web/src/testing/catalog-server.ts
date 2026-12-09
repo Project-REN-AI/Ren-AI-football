@@ -7,12 +7,13 @@ export interface CannedResponse {
   readonly status: number;
   readonly body: unknown;
   readonly contentType?: string;
-  readonly hang?: boolean;
+  readonly hang?: "before-headers" | "inside-body";
 }
 
 /**
  * An in-process HTTP server standing in for the catalog API: it answers each request whose path and query equal a
- * key of the routes with that response, or never when the response hangs, and any other with a bare 404.
+ * key of the routes with that response, hanging before its headers or inside its body when it says so, and any other
+ * with a bare 404.
  */
 export class CatalogServer {
   readonly #routes = new Map<string, CannedResponse>();
@@ -25,10 +26,11 @@ export class CatalogServer {
         response.writeHead(404).end();
         return;
       }
-      if (canned.hang === true) return;
+      if (canned.hang === "before-headers") return;
       const raw = typeof canned.body === "string" ? canned.body : JSON.stringify(canned.body);
       response.writeHead(canned.status, { "content-type": canned.contentType ?? defaultContentType(canned.status) });
-      response.end(raw);
+      if (canned.hang === "inside-body") response.write(raw.slice(0, raw.length / 2));
+      else response.end(raw);
     });
   }
 

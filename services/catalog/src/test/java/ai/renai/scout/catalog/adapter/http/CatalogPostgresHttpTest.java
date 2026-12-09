@@ -14,6 +14,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -66,9 +67,11 @@ class CatalogPostgresHttpTest {
 
     HttpResponse<String> response = get("/competitions/" + worldCup.id());
 
-    assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(CatalogApiContract.violations("GET", "/competitions/{id}", response)).isEmpty();
-    assertThat(response.body()).contains("\"name\":\"FIFA World Cup\"");
+    assertThat(response)
+        .returns(200, HttpResponse::statusCode)
+        .returns(List.of(), r -> CatalogApiContract.violations("GET", "/competitions/{id}", r))
+        .extracting(HttpResponse::body, STRING)
+        .contains("\"name\":\"FIFA World Cup\"");
   }
 
   private HttpResponse<String> get(String path) throws IOException, InterruptedException {

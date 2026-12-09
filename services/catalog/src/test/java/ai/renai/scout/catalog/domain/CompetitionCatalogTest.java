@@ -14,6 +14,8 @@ class CompetitionCatalogTest {
 
   private static final UUID FIRST_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
+  private static final String PREMIER_LEAGUE_NAME = "Premier League";
+  private static final String ENGLAND = "England";
   private static final ExternalReference PREMIER_LEAGUE =
       new ExternalReference("football-data", "2021");
 
@@ -22,15 +24,15 @@ class CompetitionCatalogTest {
 
   @Test
   void recordsNewCompetitionUnderTheNextId() {
-    Competition recorded = catalog.record(PREMIER_LEAGUE, "Premier League", "England");
+    Competition recorded = catalog.record(PREMIER_LEAGUE, PREMIER_LEAGUE_NAME, ENGLAND);
 
     assertThat(List.of(recorded, catalog.competition(FIRST_ID)))
-        .containsOnly(new Competition(FIRST_ID, "Premier League", "England"));
+        .containsOnly(new Competition(FIRST_ID, PREMIER_LEAGUE_NAME, ENGLAND));
   }
 
   @Test
   void recordingKnownReferenceAgainKeepsTheIdAndReplacesNameAndArea() {
-    catalog.record(PREMIER_LEAGUE, "Premier League", "England");
+    catalog.record(PREMIER_LEAGUE, PREMIER_LEAGUE_NAME, ENGLAND);
 
     catalog.record(PREMIER_LEAGUE, "English Premier League", "United Kingdom");
 
@@ -45,7 +47,7 @@ class CompetitionCatalogTest {
 
   @Test
   void recordsEachUnknownReferenceUnderItsOwnId() {
-    catalog.record(PREMIER_LEAGUE, "Premier League", "England");
+    catalog.record(PREMIER_LEAGUE, PREMIER_LEAGUE_NAME, ENGLAND);
 
     Competition bundesliga =
         catalog.record(new ExternalReference("football-data", "2002"), "Bundesliga", "Germany");
@@ -55,12 +57,12 @@ class CompetitionCatalogTest {
 
   @Test
   void listsTheCompetitionsOnePageAtTime() {
-    catalog.record(PREMIER_LEAGUE, "Premier League", "England");
+    catalog.record(PREMIER_LEAGUE, PREMIER_LEAGUE_NAME, ENGLAND);
     catalog.record(new ExternalReference("football-data", "2002"), "Bundesliga", "Germany");
 
     assertThat(catalog.competitions(new PageRequest(1, 1)))
         .isEqualTo(
-            new Page<>(List.of(new Competition(FIRST_ID, "Premier League", "England")), 1, 1, 2));
+            new Page<>(List.of(new Competition(FIRST_ID, PREMIER_LEAGUE_NAME, ENGLAND)), 1, 1, 2));
   }
 
   @Test
@@ -68,8 +70,9 @@ class CompetitionCatalogTest {
     CompetitionNotFoundError error =
         catchThrowableOfType(CompetitionNotFoundError.class, () -> catalog.competition(SECOND_ID));
 
-    assertThat(error.code()).isEqualTo(new ProblemCode("catalog.competition-not-found"));
-    assertThat(error.detail())
-        .isEqualTo("No competition has the id 01900000-0000-7000-8000-000000000002.");
+    assertThat(error)
+        .returns(new ProblemCode("catalog.competition-not-found"), DomainError::code)
+        .returns(
+            "No competition has the id 01900000-0000-7000-8000-000000000002.", DomainError::detail);
   }
 }

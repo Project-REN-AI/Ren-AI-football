@@ -19,7 +19,7 @@ public final class FakeCatalogStore implements CatalogStore {
   private static final Comparator<Competition> BY_NAME_THEN_ID =
       Comparator.comparing(Competition::name).thenComparing(c -> c.id().toString());
 
-  private final Map<UUID, Competition> competitions = new HashMap<>();
+  private final Map<UUID, Competition> byId = new HashMap<>();
   private final Map<ExternalReference, UUID> references = new HashMap<>();
 
   @Override
@@ -38,23 +38,23 @@ public final class FakeCatalogStore implements CatalogStore {
       throw new IllegalStateException(
           "competition " + competition.id() + " has another " + reference.dataProvider() + " id");
     }
-    competitions.put(competition.id(), competition);
+    byId.put(competition.id(), competition);
     references.put(reference, competition.id());
   }
 
   @Override
   public synchronized Optional<Competition> competition(UUID id) {
-    return Optional.ofNullable(competitions.get(id));
+    return Optional.ofNullable(byId.get(id));
   }
 
   @Override
   public synchronized Optional<Competition> competitionReferencedBy(ExternalReference reference) {
-    return Optional.ofNullable(references.get(reference)).map(competitions::get);
+    return Optional.ofNullable(references.get(reference)).map(byId::get);
   }
 
   @Override
   public synchronized Page<Competition> competitions(PageRequest request) {
-    List<Competition> sorted = competitions.values().stream().sorted(BY_NAME_THEN_ID).toList();
+    List<Competition> sorted = byId.values().stream().sorted(BY_NAME_THEN_ID).toList();
     List<Competition> items =
         sorted.stream().skip(request.offset()).limit(request.limit()).toList();
     return new Page<>(items, request.offset(), request.limit(), sorted.size());
@@ -62,7 +62,7 @@ public final class FakeCatalogStore implements CatalogStore {
 
   /** Forgets every competition and reference, as a new store. */
   public synchronized void clear() {
-    competitions.clear();
+    byId.clear();
     references.clear();
   }
 }

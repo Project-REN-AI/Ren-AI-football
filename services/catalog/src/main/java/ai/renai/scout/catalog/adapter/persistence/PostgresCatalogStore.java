@@ -24,7 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class PostgresCatalogStore implements CatalogStore {
 
-  private static final String COMPETITION = "competition";
+  private static final String COMPETITION_TYPE = "competition";
   private static final String COMPETITION_COLUMNS =
       "select c.id, c.name, c.area from competitions c";
 
@@ -62,7 +62,7 @@ public final class PostgresCatalogStore implements CatalogStore {
                 "insert into external_references"
                     + " (entity_type, data_provider, external_id, entity_id)"
                     + " values (:type, :dataProvider, :externalId, :entityId) on conflict do nothing")
-            .param("type", COMPETITION)
+            .param("type", COMPETITION_TYPE)
             .param("dataProvider", reference.dataProvider())
             .param("externalId", reference.id())
             .param("entityId", competition)
@@ -81,7 +81,7 @@ public final class PostgresCatalogStore implements CatalogStore {
     return jdbc.sql(
             "select entity_id from external_references where entity_type = :type"
                 + " and data_provider = :dataProvider and external_id = :externalId")
-        .param("type", COMPETITION)
+        .param("type", COMPETITION_TYPE)
         .param("dataProvider", reference.dataProvider())
         .param("externalId", reference.id())
         .query(UUID.class)
@@ -102,7 +102,7 @@ public final class PostgresCatalogStore implements CatalogStore {
             COMPETITION_COLUMNS
                 + " join external_references r on r.entity_id = c.id and r.entity_type = :type"
                 + " where r.data_provider = :dataProvider and r.external_id = :externalId")
-        .param("type", COMPETITION)
+        .param("type", COMPETITION_TYPE)
         .param("dataProvider", reference.dataProvider())
         .param("externalId", reference.id())
         .query(PostgresCatalogStore::competitionRow)

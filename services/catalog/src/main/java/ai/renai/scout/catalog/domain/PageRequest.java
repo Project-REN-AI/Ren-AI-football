@@ -13,7 +13,7 @@ public record PageRequest(int offset, int limit) {
     if (offset < 0) {
       throw new IllegalArgumentException("offset must not be negative, got " + offset);
     }
-    if (limit < 1) {
+    if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive, got " + limit);
     }
   }

@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Tag;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -16,6 +17,7 @@ import org.testcontainers.utility.MountableFile;
  * The Postgres of the Compose file, initialized by the same script that creates the {@code catalog}
  * role and database there.
  */
+@Tag("integration")
 public final class CatalogPostgres {
 
   /** The role the service connects as, created by the initialization script. */
@@ -23,11 +25,11 @@ public final class CatalogPostgres {
 
   private static final Path INIT_SCRIPT = Path.of("compose", "postgres-init.sql");
 
-  private final PostgreSQLContainer container;
+  private final PostgreSQLContainer postgres;
 
-  /** Creates the container, not started yet. */
+  /** Creates the postgres, not started yet. */
   public CatalogPostgres() {
-    container =
+    postgres =
         new PostgreSQLContainer(
                 DockerImageName.parse(ComposeFile.root().image("postgres"))
                     .asCompatibleSubstituteFor("postgres"))
@@ -36,17 +38,17 @@ public final class CatalogPostgres {
                 MountableFile.forHostPath(INIT_SCRIPT), "/docker-entrypoint-initdb.d/catalog.sql");
   }
 
-  /** Returns the container, for the test to start and stop. */
+  /** Returns the postgres, for the test to start and stop. */
   public PostgreSQLContainer container() {
-    return container;
+    return postgres;
   }
 
   /** Returns the JDBC URL of {@code database}. */
   public String jdbcUrl(String database) {
     return "jdbc:postgresql://"
-        + container.getHost()
+        + postgres.getHost()
         + ":"
-        + container.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
+        + postgres.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
         + "/"
         + database;
   }
@@ -63,7 +65,7 @@ public final class CatalogPostgres {
   public String newDatabase() {
     String database = "catalog_" + UUID.randomUUID().toString().replace("-", "");
     try (Connection connection =
-            dataSource(container.getDatabaseName(), container.getUsername()).getConnection();
+            dataSource(postgres.getDatabaseName(), postgres.getUsername()).getConnection();
         Statement statement = connection.createStatement()) {
       statement.execute("create database " + database + " owner " + ROLE);
     } catch (SQLException e) {

@@ -16,6 +16,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,9 +39,10 @@ class CompetitionHttpTest {
 
   private static final String LIST = "/competitions";
   private static final String ONE = "/competitions/{id}";
+  private static final String LIMIT = "limit";
   private static final String OUT_OF_RANGE =
       "The value is outside the range the parameter accepts.";
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final Competition PREMIER_LEAGUE =
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000001"), "Premier League", "England");
@@ -67,12 +69,16 @@ class CompetitionHttpTest {
       throws IOException, InterruptedException {
     HttpResponse<String> response = get(LIST, LIST);
 
-    assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(body(response))
+    assertThat(response)
+        .returns(200, HttpResponse::statusCode)
+        .extracting(CompetitionHttpTest::body)
         .isEqualTo(
             Map.of(
                 "items",
-                List.of(json(BUNDESLIGA), json(PREMIER_LEAGUE), json(SERIE_A)),
+                List.of(
+                    competitionJson(BUNDESLIGA),
+                    competitionJson(PREMIER_LEAGUE),
+                    competitionJson(SERIE_A)),
                 "offset",
                 0,
                 "limit",
@@ -87,7 +93,15 @@ class CompetitionHttpTest {
 
     assertThat(body(response))
         .isEqualTo(
-            Map.of("items", List.of(json(PREMIER_LEAGUE)), "offset", 1, "limit", 1, "total", 3));
+            Map.of(
+                "items",
+                List.of(competitionJson(PREMIER_LEAGUE)),
+                "offset",
+                1,
+                LIMIT,
+                1,
+                "total",
+                3));
   }
 
   @Test
@@ -96,7 +110,7 @@ class CompetitionHttpTest {
     HttpResponse<String> response = get(LIST, LIST + "?offset=3&limit=200");
 
     assertThat(body(response))
-        .isEqualTo(Map.of("items", List.of(), "offset", 3, "limit", 200, "total", 3));
+        .isEqualTo(Map.of("items", List.of(), "offset", 3, LIMIT, 200, "total", 3));
   }
 
   @ParameterizedTest
@@ -105,8 +119,8 @@ class CompetitionHttpTest {
       throws IOException, InterruptedException {
     HttpResponse<String> response = get(LIST, LIST + "?" + query);
 
-    assertThat(response.statusCode()).isEqualTo(400);
     assertThat(body(response))
+        .containsEntry("status", 400)
         .containsEntry("code", "common.invalid-request")
         .containsEntry("errors", List.of(Map.of("parameter", parameter, "detail", OUT_OF_RANGE)));
   }
@@ -122,7 +136,7 @@ class CompetitionHttpTest {
             "errors",
             List.of(
                 Map.of(
-                    "parameter", "limit", "detail", "The value does not have the expected type.")));
+                    "parameter", LIMIT, "detail", "The value does not have the expected type.")));
   }
 
   @Test
@@ -130,25 +144,28 @@ class CompetitionHttpTest {
       throws IOException, InterruptedException {
     HttpResponse<String> response = get(ONE, LIST + "/" + PREMIER_LEAGUE.id());
 
-    assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Content-Type")).hasValue("application/json");
-    assertThat(body(response)).isEqualTo(json(PREMIER_LEAGUE));
+    assertThat(response)
+        .returns(200, HttpResponse::statusCode)
+        .returns(Optional.of("application/json"), r -> r.headers().firstValue("Content-Type"))
+        .extracting(CompetitionHttpTest::body)
+        .isEqualTo(competitionJson(PREMIER_LEAGUE));
   }
 
   @Test
   void unknownIdIsTheCompetitionNotFoundProblem() throws IOException, InterruptedException {
     HttpResponse<String> response = get(ONE, LIST + "/01900000-0000-7000-8000-0000000000aa");
 
-    assertThat(response.statusCode()).isEqualTo(404);
-    assertThat(body(response)).containsEntry("code", "catalog.competition-not-found");
+    assertThat(body(response))
+        .containsEntry("status", 404)
+        .containsEntry("code", "catalog.competition-not-found");
   }
 
   @Test
   void idThatIsNotUuidIsAnInvalidRequestNamingTheId() throws IOException, InterruptedException {
     HttpResponse<String> response = get(ONE, LIST + "/2021");
 
-    assertThat(response.statusCode()).isEqualTo(400);
     assertThat(body(response))
+        .containsEntry("status", 400)
         .containsEntry(
             "errors",
             List.of(
@@ -170,10 +187,10 @@ class CompetitionHttpTest {
   }
 
   private static Map<String, Object> body(HttpResponse<String> response) {
-    return JSON.readValue(response.body(), new TypeReference<>() {});
+    return MAPPER.readValue(response.body(), new TypeReference<>() {});
   }
 
-  private static Map<String, Object> json(Competition competition) {
+  private static Map<String, Object> competitionJson(Competition competition) {
     return Map.of(
         "id", competition.id().toString(), "name", competition.name(), "area", competition.area());
   }

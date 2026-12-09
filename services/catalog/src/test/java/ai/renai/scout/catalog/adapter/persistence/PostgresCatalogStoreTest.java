@@ -54,6 +54,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
 
     assertThatThrownBy(() -> store.competitions(new PageRequest(0, 50)))
         .isInstanceOf(BadSqlGrammarException.class)
+        .rootCause()
         .hasMessageContaining("relation \"competitions\" does not exist");
   }
 }

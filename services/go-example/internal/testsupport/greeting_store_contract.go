@@ -24,20 +24,20 @@ func GreetingStoreContract(t *testing.T, newStore func(t *testing.T) domain.Gree
 		t.Parallel()
 
 		store := newStore(t)
-		save(t, store, "Hello, Scout!")
+		save(t, store, "Hello, Ren Football!")
 		save(t, store, "Hello, Ren!")
 
-		assertMessages(t, store, []string{"Hello, Scout!", "Hello, Ren!"})
+		assertMessages(t, store, []string{"Hello, Ren Football!", "Hello, Ren!"})
 	})
 
 	t.Run("keeps a message saved twice", func(t *testing.T) {
 		t.Parallel()
 
 		store := newStore(t)
-		save(t, store, "Hello, Scout!")
-		save(t, store, "Hello, Scout!")
+		save(t, store, "Hello, Ren Football!")
+		save(t, store, "Hello, Ren Football!")
 
-		assertMessages(t, store, []string{"Hello, Scout!", "Hello, Scout!"})
+		assertMessages(t, store, []string{"Hello, Ren Football!", "Hello, Ren Football!"})
 	})
 }
 

@@ -1,6 +1,6 @@
-# Ren AI Football (Scout)
+# Ren Football
 
-Plataforma de inteligência para futebol, projeto de estudo e portfólio. O codinome do produto é **Scout**. O que ele faz está no [`README.md`](README.md).
+Plataforma de inteligência para futebol, projeto de estudo e portfólio. O que ele faz está no [`README.md`](README.md).
 
 A documentação que decide não fica aqui: `requisitos.md` (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e `.scratch/<slug>/spec.md` (specs) moram no repositório privado `Project-REN-AI/Ren-AI-football-docs`, carregado junto nas sessões (ADR-0010). Os caminhos citados abaixo são desse repositório. O código nasce dela.
 
@@ -78,7 +78,7 @@ suíte de contrato da porta a mantém fiel ao adapter real.
 
 - O `domain` recebe tempo pela porta `Clock` e aleatoriedade por porta de gerador.
 - Sem sleep em teste: espere por polling com prazo.
-- A seed vem de `SCOUT_TEST_SEED`; sem ela, o helper sorteia uma e a imprime.
+- A seed vem de `REN_FOOTBALL_TEST_SEED`; sem ela, o helper sorteia uma e a imprime.
 
 ### Testcontainers
 

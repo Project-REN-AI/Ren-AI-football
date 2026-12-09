@@ -49,7 +49,7 @@ describe("failure reporter CLI", () => {
     const dir = workspace();
     const runs = join(dir, "runs.log");
     const run = writeRun(dir, [
-      failure({ reproduce: `echo "seed=$SCOUT_TEST_SEED" >> ${runs}; echo "expected 2, got 3"; exit 1` }),
+      failure({ reproduce: `echo "seed=$REN_FOOTBALL_TEST_SEED" >> ${runs}; echo "expected 2, got 3"; exit 1` }),
     ]);
     const tracker = new InMemoryIssueTracker();
 
@@ -146,7 +146,7 @@ describe("failure reporter CLI", () => {
     expect(body).toContain(`**Execução:** ${RUN.runUrl}`);
     expect(body).toContain("**Seed:** `1337`");
     expect(body).toContain(
-      "```sh\nexport SCOUT_TEST_SEED=1337\necho first line; seq 1 5000; echo last line; exit 1\n```",
+      "```sh\nexport REN_FOOTBALL_TEST_SEED=1337\necho first line; seq 1 5000; echo last line; exit 1\n```",
     );
     expect(body).toContain("last line");
     expect(body).not.toContain("first line\n");
@@ -211,7 +211,7 @@ describe("failure reporter CLI", () => {
     const attempts = join(dir, "attempts");
     const run = writeRun(dir, [
       failure({
-        reproduce: `echo x >> ${attempts}; if [ "$(wc -l < ${attempts})" -ge 2 ]; then echo "passing-$SCOUT_TEST_SEED"; else echo "failing-$SCOUT_TEST_SEED"; exit 1; fi`,
+        reproduce: `echo x >> ${attempts}; if [ "$(wc -l < ${attempts})" -ge 2 ]; then echo "passing-$REN_FOOTBALL_TEST_SEED"; else echo "failing-$REN_FOOTBALL_TEST_SEED"; exit 1; fi`,
       }),
     ]);
     const tracker = new InMemoryIssueTracker();

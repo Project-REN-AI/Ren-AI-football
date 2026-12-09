@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 
 def test_returns_greeting(client: TestClient) -> None:
-    response = client.get("/greetings?name=Scout")
+    response = client.get("/greetings?name=Ren%20Football")
 
     assert response.status_code == 200
-    assert response.json() == {"message": "Hello, Scout!"}
+    assert response.json() == {"message": "Hello, Ren Football!"}

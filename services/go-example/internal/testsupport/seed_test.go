@@ -12,14 +12,14 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/go-example/internal/testsupport"
 )
 
-const seedVariable = "SCOUT_TEST_SEED"
+const seedVariable = "REN_FOOTBALL_TEST_SEED"
 
 var (
-	printedSeed = regexp.MustCompile(`SCOUT_TEST_SEED=(\d+)`)
+	printedSeed = regexp.MustCompile(`REN_FOOTBALL_TEST_SEED=(\d+)`)
 	firstDraw   = regexp.MustCompile(`first draw (\d+)`)
 )
 
-func TestSeedIsReadFromScoutTestSeed(t *testing.T) {
+func TestSeedIsReadFromRenFootballTestSeed(t *testing.T) {
 	t.Setenv(seedVariable, "424242")
 
 	if got := testsupport.Seed(t); got != 424242 {
@@ -80,7 +80,7 @@ func TestSeedFailsTheTestWhenTheVariableIsNotAnInteger(t *testing.T) {
 	if err == nil {
 		t.Fatalf("run with %s=kickoff passed, want a failure\n%s", seedVariable, output)
 	}
-	if want := `SCOUT_TEST_SEED must be an integer, got "kickoff"`; !strings.Contains(output, want) {
+	if want := `REN_FOOTBALL_TEST_SEED must be an integer, got "kickoff"`; !strings.Contains(output, want) {
 		t.Errorf("output does not contain %q:\n%s", want, output)
 	}
 }

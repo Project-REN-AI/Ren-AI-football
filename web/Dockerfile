@@ -8,7 +8,7 @@ WORKDIR /repo
 COPY package.json bun.lock bunfig.toml ./
 COPY scripts/package.json scripts/
 COPY web/package.json web/
-RUN bun install --frozen-lockfile --filter @scout/web
+RUN bun install --frozen-lockfile --filter @ren-football/web
 COPY web/ web/
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN bun run --cwd web build

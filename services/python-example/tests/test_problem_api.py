@@ -316,9 +316,9 @@ def test_openapi_documents_invalid_request_instead_of_422(client: TestClient) ->
 @pytest.mark.parametrize(
     ("event", "pointers"),
     [
-        ({"type": "goal", "goal": {"scorer": "Scout"}, "minute": "late"}, ["/event/minute"]),
-        ({"type": "goal", "goal": "Scout", "minute": "late"}, ["/event/goal", "/event/minute"]),
-        ({"type": "goal", "goal": {"scorer": "Scout"}}, ["/event/minute"]),
+        ({"type": "goal", "goal": {"scorer": "Ren Football"}, "minute": "late"}, ["/event/minute"]),
+        ({"type": "goal", "goal": "Ren Football", "minute": "late"}, ["/event/goal", "/event/minute"]),
+        ({"type": "goal", "goal": {"scorer": "Ren Football"}}, ["/event/minute"]),
     ],
 )
 def test_union_tag_named_like_a_member_is_not_part_of_the_pointer(

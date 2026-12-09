@@ -5,7 +5,7 @@ from python_example.domain.greeting import BlankNameError, greet
 
 
 def test_greets_by_trimmed_name() -> None:
-    assert greet("  Scout ") == "Hello, Scout!"
+    assert greet("  Ren Football ") == "Hello, Ren Football!"
 
 
 def test_rejects_blank_name() -> None:

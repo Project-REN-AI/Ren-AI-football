@@ -11,14 +11,14 @@ import (
 )
 
 const (
-	seedVariable = "SCOUT_TEST_SEED"
+	seedVariable = "REN_FOOTBALL_TEST_SEED"
 	maxSeed      = 1<<31 - 1
 )
 
 var drawnSeed = sync.OnceValue(func() int64 { return rand.Int64N(maxSeed) + 1 })
 
-// Seed returns the seed of this test run, read from SCOUT_TEST_SEED. Without the variable it draws one,
-// the same for every test of the test binary. Either way it logs SCOUT_TEST_SEED=<seed> on tb, so a rerun
+// Seed returns the seed of this test run, read from REN_FOOTBALL_TEST_SEED. Without the variable it draws one,
+// the same for every test of the test binary. Either way it logs REN_FOOTBALL_TEST_SEED=<seed> on tb, so a rerun
 // with that variable draws the same values. It fails tb if the variable is not an integer.
 func Seed(tb testing.TB) int64 {
 	tb.Helper()

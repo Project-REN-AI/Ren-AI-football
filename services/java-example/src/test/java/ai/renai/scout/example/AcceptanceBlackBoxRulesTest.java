@@ -77,13 +77,13 @@ class AcceptanceBlackBoxRulesTest {
 
     static final class ReachesTheDomain {
       String greet() {
-        return Greeting.to("Scout").text();
+        return Greeting.to("Ren Football").text();
       }
     }
 
     static final class ReachesAnAdapter {
       String greet() {
-        return new GreetingController().greet("Scout").message();
+        return new GreetingController().greet("Ren Football").message();
       }
     }
 
@@ -110,7 +110,7 @@ class AcceptanceBlackBoxRulesTest {
 
     static final class UsesLibraries {
       List<String> names() {
-        return List.of("Scout");
+        return List.of("Ren Football");
       }
     }
   }

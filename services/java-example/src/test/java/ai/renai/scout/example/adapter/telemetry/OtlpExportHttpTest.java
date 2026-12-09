@@ -54,7 +54,7 @@ class OtlpExportHttpTest {
 
   private static final String REQUEST_DURATION = "http.server.request.duration";
   private static final String GREETINGS_ROUTE = "/greetings";
-  private static final String GREETING_REQUEST = "/greetings?name=Scout";
+  private static final String GREETING_REQUEST = "/greetings?name=Ren%20Football";
   private static final String PARAMETERIZED_ROUTE = "/echoes/{value}";
   private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-00f067aa0ba902b7-01";
@@ -73,7 +73,7 @@ class OtlpExportHttpTest {
   @Test
   void requestDurationIsRecordedByRouteTemplateMethodAndStatus()
       throws IOException, InterruptedException {
-    send("/echoes/Scout");
+    send("/echoes/Ren%20Football");
 
     assertThat(requestDurationPoint(PARAMETERIZED_ROUTE))
         .containsEntry("http.route", PARAMETERIZED_ROUTE)
@@ -93,7 +93,7 @@ class OtlpExportHttpTest {
   @Test
   void requestDurationNeverCarriesTheRawPathNorTheQueryString()
       throws IOException, InterruptedException {
-    send("/echoes/Scout");
+    send("/echoes/Ren%20Football");
     send("/greetings?name=Ren");
 
     assertThat(
@@ -101,7 +101,7 @@ class OtlpExportHttpTest {
                 latestExportWithRoutes(PARAMETERIZED_ROUTE, GREETINGS_ROUTE), REQUEST_DURATION))
         .flatMap(metric -> metric.getHistogram().getDataPointsList())
         .flatMap(point -> attributes(point.getAttributesList()).values())
-        .noneMatch(value -> value.contains("Scout") || value.contains("Ren"));
+        .noneMatch(value -> value.contains("Ren Football") || value.contains("Ren"));
   }
 
   @Test

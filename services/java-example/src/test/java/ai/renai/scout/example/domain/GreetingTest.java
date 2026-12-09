@@ -15,12 +15,12 @@ class GreetingTest {
 
   @Test
   void greetsByName() {
-    assertThat(Greeting.to("Scout").text()).isEqualTo("Hello, Scout!");
+    assertThat(Greeting.to("Ren Football").text()).isEqualTo("Hello, Ren Football!");
   }
 
   @Test
   void stripsTheName() {
-    assertThat(Greeting.to("  Scout ").text()).isEqualTo("Hello, Scout!");
+    assertThat(Greeting.to("  Ren Football ").text()).isEqualTo("Hello, Ren Football!");
   }
 
   @Test

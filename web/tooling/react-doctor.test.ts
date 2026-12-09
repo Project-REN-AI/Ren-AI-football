@@ -52,7 +52,7 @@ function featureBranch(
       scripts: { doctor: webScript("doctor") },
       dependencies: { react: "19.3.1", "react-dom": "19.3.1" },
     }),
-    "src/home.tsx": "export function Home() {\n  return <p>Scout</p>;\n}\n",
+    "src/home.tsx": "export function Home() {\n  return <p>Ren Football</p>;\n}\n",
     ...onDevelop,
   });
   if (withConfig) copyFileSync(join(web, "doctor.config.json"), join(root, "doctor.config.json"));

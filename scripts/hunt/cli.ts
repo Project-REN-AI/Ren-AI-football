@@ -85,7 +85,7 @@ function run(command: string, seed: string): number | null {
 }
 
 /**
- * Runs a C3/C4 check up to --repeat times, each with a fresh seed in SCOUT_TEST_SEED, and appends the first failing
+ * Runs a C3/C4 check up to --repeat times, each with a fresh seed in REN_FOOTBALL_TEST_SEED, and appends the first failing
  * run to the run result the failure reporter reads. An exit code outside --fails-on is an infrastructure failure.
  * Exits 1 only on bad arguments or a malformed run result; a failing check is a finding, not an error.
  */

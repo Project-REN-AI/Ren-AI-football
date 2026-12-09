@@ -1,8 +1,8 @@
-# Ren AI Football
+# Ren Football
 
-Plataforma de inteligência para futebol. Codinome do produto: **Scout**.
+Plataforma de inteligência para futebol.
 
-O Scout reproduz partidas reais em tempo real a partir dos eventos de cada lance, calcula a chance de gol de cada chute (xG) com um modelo próprio, descobre o estilo de jogo de cada jogador sem rótulo nenhum, encontra jogadores parecidos e responde perguntas sobre partidas, jogadores e regras citando a fonte.
+O Ren Football reproduz partidas reais em tempo real a partir dos eventos de cada lance, calcula a chance de gol de cada chute (xG) com um modelo próprio, descobre o estilo de jogo de cada jogador sem rótulo nenhum, encontra jogadores parecidos e responde perguntas sobre partidas, jogadores e regras citando a fonte.
 
 É um projeto de estudo e de portfólio. Cada tecnologia entra para resolver um problema concreto do sistema, e cada escolha fica registrada num ADR.
 
@@ -22,7 +22,7 @@ Requisitos, glossário, decisões (ADRs) e specs ficam num repositório privado 
 
 ## Ambiente local
 
-O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Scout numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele tem o `otel-lgtm`, o backend local de traces, métricas e logs, e o profile `examples` com os três serviços-exemplo; como abrir o Grafana e a demonstração com os exemplos estão em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
+O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Ren Football numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele tem o `otel-lgtm`, o backend local de traces, métricas e logs, e o profile `examples` com os três serviços-exemplo; como abrir o Grafana e a demonstração com os exemplos estão em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
 
 ### Um profile por fluxo de trabalho
 

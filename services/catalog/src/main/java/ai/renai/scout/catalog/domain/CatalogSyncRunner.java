@@ -110,15 +110,15 @@ public final class CatalogSyncRunner {
   }
 
   /**
-   * Syncs each competition of {@code started}, one after another, and records the outcome of each
-   * and the end of the sync. A competition the Data Provider fails to describe is {@code FAILED}
-   * with the failure of the Data Provider, and one the catalog rejects, such as one with a blank
-   * name, is {@code FAILED} with {@code rejected-by-catalog}; neither stops the others. What the
-   * Data Provider no longer sends stays in the catalog. Once the circuit of the Data Provider is
-   * open, that competition and every one after it are {@code CIRCUIT_OPEN}, and the Data Provider
-   * is not asked for them. The outcome of each competition is recorded as soon as it is done, and
-   * the end is recorded even when the sync stops early on an unexpected failure, which is then
-   * thrown.
+   * Syncs each competition of {@code started}, with its seasons and matches, one after another, and
+   * records the outcome of each and the end of the sync. A competition the Data Provider fails to
+   * describe is {@code FAILED} with the failure of the Data Provider, and one the catalog rejects,
+   * such as one with a blank name, is {@code FAILED} with {@code rejected-by-catalog}; neither
+   * stops the others, and the catalog keeps nothing of a competition that failed. What the Data
+   * Provider no longer sends stays in the catalog. Once the circuit of the Data Provider is open,
+   * that competition and every one after it are {@code CIRCUIT_OPEN}, and the Data Provider is not
+   * asked for them. The outcome of each competition is recorded as soon as it is done, and the end
+   * is recorded even when the sync stops early on an unexpected failure, which is then thrown.
    */
   public CatalogSync run(CatalogSync started) {
     List<CompetitionOutcome> outcomes = new ArrayList<>();
@@ -126,7 +126,8 @@ public final class CatalogSyncRunner {
     boolean stopped = false;
     try {
       for (String code : started.competitions()) {
-        CompetitionOutcome outcome = stopped ? circuitOpen(code) : syncCompetition(code);
+        CompetitionOutcome outcome =
+            stopped ? CompetitionOutcome.circuitOpen(code) : syncCompetition(code);
         stopped = outcome.status() == CompetitionOutcome.Status.CIRCUIT_OPEN;
         outcomes.add(outcome);
         current = withOutcomes(started, null, outcomes);
@@ -152,19 +153,14 @@ public final class CatalogSyncRunner {
 
   private CompetitionOutcome syncCompetition(String code) {
     try {
-      ProvidedCompetition provided = dataProvider.competition(code);
-      catalog.record(provided.reference(), provided.name(), provided.area());
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.SYNCED, null);
+      Competition recorded = catalog.record(dataProvider.competition(code));
+      return CompetitionOutcome.synced(code, recorded.id());
     } catch (DataProviderUnavailableError _) {
-      return circuitOpen(code);
+      return CompetitionOutcome.circuitOpen(code);
     } catch (DataProviderFailure failure) {
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.FAILED, failure.failure());
+      return CompetitionOutcome.failed(code, failure.failure());
     } catch (IllegalArgumentException | IllegalStateException _) {
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.FAILED, REJECTED_BY_CATALOG);
+      return CompetitionOutcome.failed(code, REJECTED_BY_CATALOG);
     }
-  }
-
-  private static CompetitionOutcome circuitOpen(String code) {
-    return new CompetitionOutcome(code, CompetitionOutcome.Status.CIRCUIT_OPEN, null);
   }
 }

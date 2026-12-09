@@ -19,25 +19,27 @@ import org.junit.jupiter.api.Test;
  */
 public abstract class CatalogSyncStoreContract {
 
-  private static final String PL = "PL";
-  private static final String BL1 = "BL1";
   private static final UUID FIRST_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
   private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a3");
+  private static final String BL1 = "BL1";
+  private static final UUID PREMIER_LEAGUE =
+      UUID.fromString("01900000-0000-7000-8000-0000000000c1");
+  private static final UUID BUNDESLIGA = UUID.fromString("01900000-0000-7000-8000-0000000000c2");
   private static final Instant START = Instant.parse("2026-01-01T04:17:00.123456Z");
   private static final CatalogSync STARTED =
-      new CatalogSync(FIRST_ID, SyncTrigger.SCHEDULED, START, null, List.of(PL, BL1), List.of());
+      new CatalogSync(FIRST_ID, SyncTrigger.SCHEDULED, START, null, List.of("PL", BL1), List.of());
   private static final CatalogSync FINISHED =
       new CatalogSync(
           FIRST_ID,
           SyncTrigger.SCHEDULED,
           START,
           START.plusSeconds(90),
-          List.of(PL, BL1),
+          List.of("PL", BL1),
           List.of(
-              new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null),
+              new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null, PREMIER_LEAGUE),
               new CompetitionOutcome(
-                  BL1, CompetitionOutcome.Status.FAILED, "missing-credentials")));
+                  BL1, CompetitionOutcome.Status.FAILED, "missing-credentials", null)));
 
   /** Returns a store that no test has saved into yet. */
   protected abstract CatalogSyncStore newCatalogSyncStore();
@@ -79,7 +81,7 @@ public abstract class CatalogSyncStoreContract {
     CatalogSyncStore store = newCatalogSyncStore();
     CatalogSync later =
         new CatalogSync(
-            SECOND_ID, SyncTrigger.MANUAL, START.plusSeconds(60), null, List.of(PL), List.of());
+            SECOND_ID, SyncTrigger.MANUAL, START.plusSeconds(60), null, List.of("PL"), List.of());
     store.save(later);
     store.save(STARTED);
 
@@ -90,9 +92,9 @@ public abstract class CatalogSyncStoreContract {
   void latestAmongSyncsThatStartedAtTheSameInstantIsTheOneWithTheGreatestId() {
     CatalogSyncStore store = newCatalogSyncStore();
     CatalogSync greatestId =
-        new CatalogSync(THIRD_ID, SyncTrigger.MANUAL, START, null, List.of(PL), List.of());
+        new CatalogSync(THIRD_ID, SyncTrigger.MANUAL, START, null, List.of("PL"), List.of());
     CatalogSync smallerId =
-        new CatalogSync(SECOND_ID, SyncTrigger.MANUAL, START, null, List.of(PL), List.of());
+        new CatalogSync(SECOND_ID, SyncTrigger.MANUAL, START, null, List.of("PL"), List.of());
     store.save(greatestId);
     store.save(smallerId);
 
@@ -100,21 +102,74 @@ public abstract class CatalogSyncStoreContract {
   }
 
   @Test
+  void findsSyncThatSyncedCompetitionWithoutRecordingItsId() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    CatalogSync withoutId =
+        new CatalogSync(
+            SECOND_ID,
+            SyncTrigger.MANUAL,
+            START,
+            START.plusSeconds(1),
+            List.of("PL"),
+            List.of(new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null, null)));
+
+    store.save(withoutId);
+
+    assertThat(store.sync(SECOND_ID)).contains(withoutId);
+  }
+
+  @Test
   void keepsTheCompetitionsTheOpenCircuitKeptOutOfTheSync() {
     CatalogSyncStore store = newCatalogSyncStore();
     CatalogSync circuitOpen =
         new CatalogSync(
-            FIRST_ID,
+            SECOND_ID,
             SyncTrigger.SCHEDULED,
             START,
             START.plusSeconds(5),
-            List.of(PL, BL1),
-            List.of(
-                new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null),
-                new CompetitionOutcome(BL1, CompetitionOutcome.Status.CIRCUIT_OPEN, null)));
+            List.of(BL1),
+            List.of(CompetitionOutcome.circuitOpen(BL1)));
 
     store.save(circuitOpen);
 
-    assertThat(store.sync(FIRST_ID)).contains(circuitOpen);
+    assertThat(store.sync(SECOND_ID)).contains(circuitOpen);
+  }
+
+  @Test
+  void lastSyncedIsTheLatestEndOfTheFinishedSyncsThatSyncedTheCompetition() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    store.save(FINISHED);
+    store.save(synced(SECOND_ID, START.plusSeconds(3_600), PREMIER_LEAGUE));
+    store.save(synced(THIRD_ID, START.plusSeconds(600), PREMIER_LEAGUE));
+
+    assertThat(store.lastSynced(PREMIER_LEAGUE)).contains(START.plusSeconds(3_600 + 30));
+  }
+
+  @Test
+  void lastSyncedIgnoresSyncsThatFailedTheCompetitionOrHaveNotFinished() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    store.save(FINISHED);
+    store.save(
+        new CatalogSync(
+            SECOND_ID,
+            SyncTrigger.MANUAL,
+            START.plusSeconds(3_600),
+            null,
+            List.of(BL1),
+            List.of(
+                new CompetitionOutcome(BL1, CompetitionOutcome.Status.SYNCED, null, BUNDESLIGA))));
+
+    assertThat(List.of(store.lastSynced(BUNDESLIGA), store.lastSynced(PREMIER_LEAGUE)))
+        .containsExactly(Optional.empty(), Optional.of(START.plusSeconds(90)));
+  }
+
+  private static CatalogSync synced(UUID id, Instant startedAt, UUID competition) {
+    return new CatalogSync(
+        id,
+        SyncTrigger.SCHEDULED,
+        startedAt,
+        startedAt.plusSeconds(30),
+        List.of("PL"),
+        List.of(new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null, competition)));
   }
 }

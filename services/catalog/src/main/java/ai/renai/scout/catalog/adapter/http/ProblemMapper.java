@@ -5,7 +5,9 @@ import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.DomainError;
+import ai.renai.scout.catalog.domain.MatchNotFoundError;
 import ai.renai.scout.catalog.domain.ProblemCode;
+import ai.renai.scout.catalog.domain.SeasonNotFoundError;
 import ai.renai.scout.catalog.domain.UnknownCompetitionError;
 import com.fasterxml.jackson.annotation.JsonValue;
 import io.micrometer.tracing.Span;
@@ -87,6 +89,10 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           new RegisteredProblem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed"),
           CompetitionNotFoundError.CODE,
           new RegisteredProblem(HttpStatus.NOT_FOUND, "Competition Not Found"),
+          SeasonNotFoundError.CODE,
+          new RegisteredProblem(HttpStatus.NOT_FOUND, "Season Not Found"),
+          MatchNotFoundError.CODE,
+          new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found"),
           CatalogSyncNotFoundError.CODE,
           new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found"),
           UnknownCompetitionError.CODE,

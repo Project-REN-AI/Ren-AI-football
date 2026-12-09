@@ -103,7 +103,7 @@ public final class FootballDataOrgWireMock {
       String body,
       Duration delay,
       Map<String, String> headers) {
-    answerCompetitionInTurn(code, apiKey, List.of(new Answer(status, body, delay, headers)));
+    answerInTurn(competition(code), apiKey, List.of(new Answer(status, body, delay, headers)));
   }
 
   /**
@@ -114,12 +114,28 @@ public final class FootballDataOrgWireMock {
    * @throws IllegalArgumentException if {@code answers} is empty
    */
   public void answerCompetitionInTurn(String code, String apiKey, List<Answer> answers) {
+    answerInTurn(competition(code), apiKey, answers);
+  }
+
+  /**
+   * Answers {@code GET /v4/competitions/{code}/matches} that carries {@code apiKey} in {@code
+   * X-Auth-Token} with {@code status} and {@code body}.
+   */
+  public void answerMatches(String code, String apiKey, int status, String body) {
+    answerInTurn(competition(code) + "/matches", apiKey, List.of(Answer.of(status, body)));
+  }
+
+  private static String competition(String code) {
+    return "/v4/competitions/" + code;
+  }
+
+  private void answerInTurn(String url, String apiKey, List<Answer> answers) {
     if (answers.isEmpty()) {
-      throw new IllegalArgumentException("at least one answer for " + code);
+      throw new IllegalArgumentException("at least one answer for " + url);
     }
     for (int turn = 0; turn < answers.size(); turn++) {
-      ObjectNode mapping = competitionMapping(code, apiKey);
-      mapping.put("scenarioName", "competition-" + code);
+      ObjectNode mapping = mapping(url, apiKey);
+      mapping.put("scenarioName", url);
       mapping.put("requiredScenarioState", turn == 0 ? "Started" : "turn-" + turn);
       if (turn + 1 < answers.size()) {
         mapping.put("newScenarioState", "turn-" + (turn + 1));
@@ -136,11 +152,11 @@ public final class FootballDataOrgWireMock {
     }
   }
 
-  private static ObjectNode competitionMapping(String code, String apiKey) {
+  private static ObjectNode mapping(String url, String apiKey) {
     ObjectNode mapping = MAPPER.createObjectNode();
     ObjectNode request = mapping.putObject(REQUEST);
     request.put("method", "GET");
-    request.put("url", "/v4/competitions/" + code);
+    request.put("url", url);
     request.putObject(HEADERS).putObject(AUTH).put("equalTo", apiKey);
     return mapping;
   }
@@ -162,7 +178,7 @@ public final class FootballDataOrgWireMock {
    * as a Data Provider that cannot be reached.
    */
   public void resetConnection(String code, String apiKey) {
-    ObjectNode mapping = competitionMapping(code, apiKey);
+    ObjectNode mapping = mapping(competition(code), apiKey);
     mapping.putObject(RESPONSE).put("fault", "CONNECTION_RESET_BY_PEER");
     admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
   }

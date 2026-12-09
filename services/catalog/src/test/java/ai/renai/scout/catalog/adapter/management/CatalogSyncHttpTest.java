@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
+import ai.renai.scout.catalog.domain.MatchResult;
+import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
+import ai.renai.scout.catalog.domain.ProvidedMatch;
+import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -18,9 +22,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -50,6 +57,8 @@ import tools.jackson.databind.json.JsonMapper;
 class CatalogSyncHttpTest {
 
   private static final String PL = "PL";
+  private static final String FOOTBALL_DATA = "football-data";
+  private static final String SYNC_PL = "/sync?competition=PL";
   private static final String BL1 = "BL1";
   private static final String SYNC = "/sync";
   private static final String ONE = "/sync/{id}";
@@ -62,10 +71,24 @@ class CatalogSyncHttpTest {
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final ProvidedCompetition PREMIER_LEAGUE =
       new ProvidedCompetition(
-          new ExternalReference("football-data", "2021"), "Premier League", "England");
+          new ExternalReference(FOOTBALL_DATA, "2021"),
+          "Premier League",
+          "England",
+          List.of(),
+          List.of());
   private static final ProvidedCompetition BUNDESLIGA =
       new ProvidedCompetition(
-          new ExternalReference("football-data", "2002"), "Bundesliga", "Germany");
+          new ExternalReference(FOOTBALL_DATA, "2002"),
+          "Bundesliga",
+          "Germany",
+          List.of(),
+          List.of());
+
+  private static final ExternalReference SEASON_2025 = new ExternalReference(FOOTBALL_DATA, "2403");
+  private static final ProvidedMatch FINISHED_MATCH =
+      match(
+          "537785", MatchStatus.FINISHED, new MatchResult(new MatchResult.Goals(4, 2), null, null));
+  private static final ProvidedMatch SCHEDULED_MATCH = match("537788", MatchStatus.SCHEDULED, null);
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
@@ -197,7 +220,7 @@ class CatalogSyncHttpTest {
   @Test
   void latestIsTheSyncPostedLast() throws IOException, InterruptedException {
     finished(syncId(post(SYNC)));
-    String last = syncId(post(SYNC + "?competition=PL"));
+    String last = syncId(post(SYNC_PL));
     finished(last);
 
     assertThat(body(get(LATEST, LATEST))).containsEntry("id", last);
@@ -240,6 +263,71 @@ class CatalogSyncHttpTest {
 
     assertThat(body(response)).containsEntry(STATUS, 404).containsEntry(CODE, "common.not-found");
   }
+
+  @Test
+  void syncBringsTheSeasonsAndMatchesIntoThePublicApiWithWhenTheSeasonWasUpdated()
+      throws IOException, InterruptedException {
+    dataProvider.provide(PL, premierLeague(FINISHED_MATCH, SCHEDULED_MATCH));
+
+    finished(syncId(post(SYNC_PL)));
+
+    Map<String, Object> season = onlySeason();
+    assertThat(List.of(season.get("label"), season.get("updatedAt"), matchStatuses(season)))
+        .containsExactly("2025/26", "2026-01-01T00:00:00Z", List.of("FINISHED", "SCHEDULED"));
+  }
+
+  @Test
+  void syncingAgainGivesTheSameCatalogAndKeepsTheMatchTheDataProviderNoLongerSends()
+      throws IOException, InterruptedException {
+    dataProvider.provide(PL, premierLeague(FINISHED_MATCH, SCHEDULED_MATCH));
+    finished(syncId(post(SYNC_PL)));
+    String once = publicGet("/seasons/" + onlySeason().get("id") + "/matches").body();
+    dataProvider.provide(PL, premierLeague(SCHEDULED_MATCH));
+
+    finished(syncId(post(SYNC_PL)));
+
+    assertThat(publicGet("/seasons/" + onlySeason().get("id") + "/matches").body()).isEqualTo(once);
+  }
+
+  private Map<String, Object> onlySeason() throws IOException, InterruptedException {
+    Object competition = items(publicGet("/competitions")).getFirst().get("id");
+    return items(publicGet("/competitions/" + competition + "/seasons")).getFirst();
+  }
+
+  private List<Object> matchStatuses(Map<String, Object> season)
+      throws IOException, InterruptedException {
+    return items(publicGet("/seasons/" + season.get("id") + "/matches")).stream()
+        .map(match -> match.get(STATUS))
+        .toList();
+  }
+
+  private static ProvidedCompetition premierLeague(ProvidedMatch... matches) {
+    return new ProvidedCompetition(
+        PREMIER_LEAGUE.reference(),
+        PREMIER_LEAGUE.name(),
+        PREMIER_LEAGUE.area(),
+        List.of(
+            new ProvidedSeason(
+                SEASON_2025, LocalDate.parse("2025-08-15"), LocalDate.parse("2026-05-24"))),
+        List.of(matches));
+  }
+
+  private static ProvidedMatch match(String id, MatchStatus status, @Nullable MatchResult result) {
+    return new ProvidedMatch(
+        new ExternalReference(FOOTBALL_DATA, id),
+        SEASON_2025,
+        new ExternalReference(FOOTBALL_DATA, "57"),
+        new ExternalReference(FOOTBALL_DATA, "61"),
+        Instant.parse("2025-08-15T19:00:00Z").plusSeconds(Long.parseLong(id)),
+        status,
+        result);
+  }
+
+  private static List<Map<String, Object>> items(HttpResponse<String> response) {
+    return MAPPER.readValue(response.body(), new TypeReference<PageBody>() {}).items();
+  }
+
+  private record PageBody(List<Map<String, Object>> items) {}
 
   private Map<String, Object> finished(String id) {
     return await()

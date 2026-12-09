@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.adapter.http;
 import ai.renai.scout.catalog.domain.CatalogSyncInProgressError;
 import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
+import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.MatchNotFoundError;
 import ai.renai.scout.catalog.domain.ProblemCode;
@@ -109,7 +110,10 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
               new RegisteredProblem(HttpStatus.CONFLICT, "Catalog Sync In Progress")),
           Map.entry(
               UnknownCompetitionError.CODE,
-              new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition")));
+              new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition")),
+          Map.entry(
+              DataProviderUnavailableError.CODE,
+              new RegisteredProblem(HttpStatus.SERVICE_UNAVAILABLE, "Dependency Unavailable")));
 
   private final Tracer tracer;
 

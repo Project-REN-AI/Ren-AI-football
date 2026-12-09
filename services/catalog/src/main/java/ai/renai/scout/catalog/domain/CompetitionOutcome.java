@@ -6,8 +6,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * How one Competition of a {@link CatalogSync} ended: {@code SYNCED}, with the {@code
- * competitionId} of the {@link Competition} it brought into the catalog when the sync knows it, or
- * {@code FAILED} with the kebab-case code of the {@code failure}.
+ * competitionId} of the {@link Competition} it brought into the catalog when the sync knows it,
+ * {@code FAILED} with the kebab-case code of the {@code failure}, or {@code CIRCUIT_OPEN}.
  */
 public record CompetitionOutcome(
     String competition, Status status, @Nullable String failure, @Nullable UUID competitionId) {
@@ -42,11 +42,21 @@ public record CompetitionOutcome(
   }
 
   /**
+   * Returns the outcome of the competition {@code code} that the open circuit of the Data Provider
+   * kept out of the sync.
+   */
+  public static CompetitionOutcome circuitOpen(String code) {
+    return new CompetitionOutcome(code, Status.CIRCUIT_OPEN, null, null);
+  }
+
+  /**
    * The outcome of one Competition: {@code SYNCED} when the catalog has what the Data Provider
-   * sent, {@code FAILED} when the catalog kept what it had.
+   * sent, {@code FAILED} when the catalog kept what it had, {@code CIRCUIT_OPEN} when the catalog
+   * kept what it had because the circuit of the Data Provider was open.
    */
   public enum Status {
     SYNCED,
-    FAILED
+    FAILED,
+    CIRCUIT_OPEN
   }
 }

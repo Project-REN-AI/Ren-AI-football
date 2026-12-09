@@ -119,6 +119,23 @@ public abstract class CatalogSyncStoreContract {
   }
 
   @Test
+  void keepsTheCompetitionsTheOpenCircuitKeptOutOfTheSync() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    CatalogSync circuitOpen =
+        new CatalogSync(
+            SECOND_ID,
+            SyncTrigger.SCHEDULED,
+            START,
+            START.plusSeconds(5),
+            List.of(BL1),
+            List.of(CompetitionOutcome.circuitOpen(BL1)));
+
+    store.save(circuitOpen);
+
+    assertThat(store.sync(SECOND_ID)).contains(circuitOpen);
+  }
+
+  @Test
   void lastSyncedIsTheLatestEndOfTheFinishedSyncsThatSyncedTheCompetition() {
     CatalogSyncStore store = newCatalogSyncStore();
     store.save(FINISHED);

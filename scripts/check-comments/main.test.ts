@@ -308,6 +308,17 @@ describe("check-comments on lines added between two refs", () => {
   it.each([
     ["ts", ["/** Adds one. */", "export function next(n: number): number {", "  return n + 1;", "}"]],
     ["java", ["/** Holds the answer. */", "@Deprecated", "public final class Sample {}"]],
+    [
+      "java",
+      [
+        "/** Holds the answer. */",
+        "@Import({",
+        "  First.class,",
+        "  Second.class",
+        "})",
+        "public final class Sample {}",
+      ],
+    ],
     ["go", ["// Answer is the answer.", "var Answer = 42"]],
     ["py", ["def answer() -> int:", '    """Return the answer."""', "    return 42"]],
   ] as const)("accepts a doc comment in %s", (language, body) => {

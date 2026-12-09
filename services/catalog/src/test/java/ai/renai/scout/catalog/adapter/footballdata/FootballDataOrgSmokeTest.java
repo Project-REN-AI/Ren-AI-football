@@ -32,7 +32,8 @@ class FootballDataOrgSmokeTest {
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(30)),
             new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
-            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)),
+            QuickResilience.properties());
 
     ProvidedCompetition premierLeague = competition(dataProvider, "PL");
 

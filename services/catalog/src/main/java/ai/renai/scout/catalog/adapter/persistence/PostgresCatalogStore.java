@@ -161,7 +161,6 @@ public final class PostgresCatalogStore implements CatalogStore {
 
   @Override
   public void saveMatch(Match match, ExternalReference reference) {
-    MatchResult result = match.result();
     writing.executeWithoutResult(status -> {
       jdbc.sql(
               "insert into matches (id, season_id, home_team_data_provider,"
@@ -191,20 +190,24 @@ public final class PostgresCatalogStore implements CatalogStore {
           .param("awayId", match.awayTeam().id())
           .param("startsAt", match.startsAt().atOffset(ZoneOffset.UTC))
           .param("status", match.status().name())
-          .params(goalsParams("regular", result == null ? null : result.regularTime()))
-          .params(goalsParams("extra", result == null ? null : result.extraTime()))
-          .params(goalsParams("penalties", result == null ? null : result.penalties()))
+          .params(resultParams(match.result()))
           .update();
       link(MATCH_TYPE, match.id(), reference);
     });
   }
 
-  private static Map<String, @Nullable Integer> goalsParams(
-      String part, MatchResult.@Nullable Goals goals) {
+  private static Map<String, @Nullable Integer> resultParams(@Nullable MatchResult result) {
     Map<String, @Nullable Integer> params = new HashMap<>();
+    putGoals(params, "regular", result == null ? null : result.regularTime());
+    putGoals(params, "extra", result == null ? null : result.extraTime());
+    putGoals(params, "penalties", result == null ? null : result.penalties());
+    return params;
+  }
+
+  private static void putGoals(
+      Map<String, @Nullable Integer> params, String part, MatchResult.@Nullable Goals goals) {
     params.put(part + "Home", goals == null ? null : goals.home());
     params.put(part + "Away", goals == null ? null : goals.away());
-    return params;
   }
 
   @Override

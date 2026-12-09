@@ -48,8 +48,7 @@ public class SeasonController {
       @RequestParam(defaultValue = "0") @Min(0) int offset,
       @RequestParam(defaultValue = "50") @Min(1) @Max(PageResponse.MAX_LIMIT) int limit) {
     Page<Season> page = catalog.seasons(id, new PageRequest(offset, limit));
-    @Nullable Instant updatedAt =
-        page.items().isEmpty() ? null : catalog.updatedAt(page.items().getFirst()).orElse(null);
+    @Nullable Instant updatedAt = catalog.updatedAt(id).orElse(null);
     return PageResponse.of(page, season -> SeasonResponse.of(season, updatedAt));
   }
 
@@ -57,7 +56,7 @@ public class SeasonController {
   @GetMapping("/seasons/{id}")
   public SeasonResponse season(@PathVariable UUID id) {
     Season season = catalog.season(id);
-    return SeasonResponse.of(season, catalog.updatedAt(season).orElse(null));
+    return SeasonResponse.of(season, catalog.updatedAt(season.competition()).orElse(null));
   }
 
   /**

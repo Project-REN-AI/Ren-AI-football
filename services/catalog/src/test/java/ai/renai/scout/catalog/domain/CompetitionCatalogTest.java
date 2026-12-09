@@ -180,14 +180,15 @@ class CompetitionCatalogTest {
             List.of(
                 new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null, FIRST_ID))));
 
-    assertThat(catalog.updatedAt(catalog.season(SECOND_ID))).contains(finishedAt);
+    assertThat(catalog.updatedAt(catalog.season(SECOND_ID).competition())).contains(finishedAt);
   }
 
   @Test
   void seasonOfCompetitionNoSyncHasSyncedHasNoUpdate() {
     catalog.record(withSeasonAndMatches());
 
-    assertThat(catalog.updatedAt(catalog.season(SECOND_ID))).isEqualTo(Optional.empty());
+    assertThat(catalog.updatedAt(catalog.season(SECOND_ID).competition()))
+        .isEqualTo(Optional.empty());
   }
 
   @Test

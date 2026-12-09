@@ -143,13 +143,11 @@ public final class CatalogSyncRunner {
   private CompetitionOutcome syncCompetition(String code) {
     try {
       Competition recorded = catalog.record(dataProvider.competition(code));
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.SYNCED, null, recorded.id());
+      return CompetitionOutcome.synced(code, recorded.id());
     } catch (DataProviderFailure failure) {
-      return new CompetitionOutcome(
-          code, CompetitionOutcome.Status.FAILED, failure.failure(), null);
+      return CompetitionOutcome.failed(code, failure.failure());
     } catch (IllegalArgumentException | IllegalStateException _) {
-      return new CompetitionOutcome(
-          code, CompetitionOutcome.Status.FAILED, REJECTED_BY_CATALOG, null);
+      return CompetitionOutcome.failed(code, REJECTED_BY_CATALOG);
     }
   }
 }

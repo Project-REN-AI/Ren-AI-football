@@ -120,12 +120,12 @@ public final class FakeCatalogStore implements CatalogStore {
 
   private static final class Entities<E> {
 
-    private final Map<UUID, E> entities = new HashMap<>();
+    private final Map<UUID, E> rows = new HashMap<>();
     private final Map<ExternalReference, UUID> references = new HashMap<>();
 
     Entities<E> copy() {
       Entities<E> copy = new Entities<>();
-      copy.entities.putAll(entities);
+      copy.rows.putAll(rows);
       copy.references.putAll(references);
       return copy;
     }
@@ -144,20 +144,20 @@ public final class FakeCatalogStore implements CatalogStore {
       if (otherReferenceInTheSameDataProvider) {
         throw new IllegalStateException(id + " has another " + reference.dataProvider() + " id");
       }
-      entities.put(id, entity);
+      rows.put(id, entity);
       references.put(reference, id);
     }
 
     Optional<E> byId(UUID id) {
-      return Optional.ofNullable(entities.get(id));
+      return Optional.ofNullable(rows.get(id));
     }
 
     Optional<E> referencedBy(ExternalReference reference) {
-      return Optional.ofNullable(references.get(reference)).map(entities::get);
+      return Optional.ofNullable(references.get(reference)).map(rows::get);
     }
 
     Page<E> page(Predicate<E> listed, Comparator<E> order, PageRequest request) {
-      List<E> sorted = entities.values().stream().filter(listed).sorted(order).toList();
+      List<E> sorted = rows.values().stream().filter(listed).sorted(order).toList();
       List<E> items = sorted.stream().skip(request.offset()).limit(request.limit()).toList();
       return new Page<>(items, request, sorted.size());
     }

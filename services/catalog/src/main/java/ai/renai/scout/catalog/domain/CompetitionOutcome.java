@@ -31,6 +31,16 @@ public record CompetitionOutcome(
     }
   }
 
+  /** Returns the outcome of the competition {@code code} that the sync brought in as {@code id}. */
+  public static CompetitionOutcome synced(String code, UUID id) {
+    return new CompetitionOutcome(code, Status.SYNCED, null, id);
+  }
+
+  /** Returns the outcome of the competition {@code code} that failed with {@code failure}. */
+  public static CompetitionOutcome failed(String code, String failure) {
+    return new CompetitionOutcome(code, Status.FAILED, failure, null);
+  }
+
   /**
    * The outcome of one Competition: {@code SYNCED} when the catalog has what the Data Provider
    * sent, {@code FAILED} when the catalog kept what it had.

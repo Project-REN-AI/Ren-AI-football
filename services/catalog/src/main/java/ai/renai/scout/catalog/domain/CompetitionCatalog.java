@@ -57,11 +57,11 @@ public final class CompetitionCatalog {
   }
 
   /**
-   * Returns when {@code season} was last updated: the end of the last Catalog Sync that synced its
-   * competition, or empty when none did.
+   * Returns when the seasons of the competition with the id {@code competition} were last updated:
+   * the end of the last Catalog Sync that synced it, or empty when none did.
    */
-  public Optional<Instant> updatedAt(Season season) {
-    return syncs.lastSynced(season.competition());
+  public Optional<Instant> updatedAt(UUID competition) {
+    return syncs.lastSynced(competition);
   }
 
   /**

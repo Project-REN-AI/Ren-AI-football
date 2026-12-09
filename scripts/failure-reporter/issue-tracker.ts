@@ -32,7 +32,7 @@ export interface IssueTracker {
 
 /** The invisible HTML marker that carries a failure signature; it must be the first line of the issue body. */
 export function signatureMarker(signature: FailureSignature): string {
-  return `<!-- scout-ci-bot:failure-signature ${signature} -->`;
+  return `<!-- ren-football-ci-bot:failure-signature ${signature} -->`;
 }
 
 /** Whether the body's first line is the marker of this signature, so text further down never matches. */

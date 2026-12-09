@@ -9,13 +9,13 @@ class GreetingStoreContract:
         assert greeting_store.messages() == []
 
     def test_returns_the_messages_in_the_order_they_were_saved(self, greeting_store: GreetingStore) -> None:
-        greeting_store.save("Hello, Scout!")
+        greeting_store.save("Hello, Ren Football!")
         greeting_store.save("Hello, Ren!")
 
-        assert greeting_store.messages() == ["Hello, Scout!", "Hello, Ren!"]
+        assert greeting_store.messages() == ["Hello, Ren Football!", "Hello, Ren!"]
 
     def test_keeps_a_message_saved_twice(self, greeting_store: GreetingStore) -> None:
-        greeting_store.save("Hello, Scout!")
-        greeting_store.save("Hello, Scout!")
+        greeting_store.save("Hello, Ren Football!")
+        greeting_store.save("Hello, Ren Football!")
 
-        assert greeting_store.messages() == ["Hello, Scout!", "Hello, Scout!"]
+        assert greeting_store.messages() == ["Hello, Ren Football!", "Hello, Ren Football!"]

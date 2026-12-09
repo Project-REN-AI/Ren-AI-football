@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /** The environment variable every hunted or rerun check reads its seed from. */
-export const SEED_VARIABLE = "SCOUT_TEST_SEED";
+export const SEED_VARIABLE = "REN_FOOTBALL_TEST_SEED";
 /** The failure kind that never becomes an issue. */
 export const INFRASTRUCTURE = "infrastructure";
 

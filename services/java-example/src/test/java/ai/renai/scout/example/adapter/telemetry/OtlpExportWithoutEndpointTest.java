@@ -36,7 +36,8 @@ class OtlpExportWithoutEndpointTest {
   @Test
   void noMetricIsExportedWithoutAnOtlpEndpoint() throws IOException, InterruptedException {
     HttpRequest request =
-        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/greetings?name=Scout"))
+        HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + "/greetings?name=Ren%20Football"))
             .build();
     try (HttpClient client = HttpClient.newHttpClient()) {
       client.send(request, HttpResponse.BodyHandlers.discarding());

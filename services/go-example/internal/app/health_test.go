@@ -49,7 +49,7 @@ func TestHealthChecksExportNoSpan(t *testing.T) {
 		t.Fatalf("app.New: %v", err)
 	}
 
-	for _, target := range append([]string{"/greetings?name=Scout"}, healthPaths...) {
+	for _, target := range append([]string{"/greetings?name=Ren%20Football"}, healthPaths...) {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		request.Header.Set("traceparent", knownTraceparent)
 		svc.Handler.ServeHTTP(httptest.NewRecorder(), request)

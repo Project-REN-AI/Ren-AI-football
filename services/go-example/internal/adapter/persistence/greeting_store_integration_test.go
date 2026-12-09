@@ -67,7 +67,7 @@ func TestPostgresGreetingStore(t *testing.T) {
 		store := openStore(t, newDatabase(t))
 		store.Close()
 
-		if err := store.Save(t.Context(), "Hello, Scout!"); err == nil {
+		if err := store.Save(t.Context(), "Hello, Ren Football!"); err == nil {
 			t.Error("Save() on a closed store returned no error")
 		}
 

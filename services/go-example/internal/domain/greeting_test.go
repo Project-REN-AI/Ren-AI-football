@@ -12,13 +12,13 @@ import (
 func TestGreetAddressesTheName(t *testing.T) {
 	t.Parallel()
 
-	greeting, err := domain.Greet("Scout")
+	greeting, err := domain.Greet("Ren Football")
 	if err != nil {
-		t.Fatalf("Greet(%q) returned error %v", "Scout", err)
+		t.Fatalf("Greet(%q) returned error %v", "Ren Football", err)
 	}
 
-	if greeting != "Hello, Scout!" {
-		t.Errorf("Greet(%q) = %q, want %q", "Scout", greeting, "Hello, Scout!")
+	if greeting != "Hello, Ren Football!" {
+		t.Errorf("Greet(%q) = %q, want %q", "Ren Football", greeting, "Hello, Ren Football!")
 	}
 }
 

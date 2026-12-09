@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-SEED_VARIABLE = "SCOUT_TEST_SEED"
+SEED_VARIABLE = "REN_FOOTBALL_TEST_SEED"
 TESTS_ROOT = Path(__file__).parent
 DRAWS = """
 import random

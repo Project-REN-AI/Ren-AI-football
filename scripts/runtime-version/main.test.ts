@@ -79,7 +79,7 @@ const GO_SERVICE = {
 
 const WEB = {
   "web/service.json": '{ "language": "typescript" }',
-  "web/package.json": '{ "name": "@scout/web", "engines": { "node": "26" } }\n',
+  "web/package.json": '{ "name": "@ren-football/web", "engines": { "node": "26" } }\n',
   "web/Dockerfile": [
     `FROM oven/bun:1.4.5-slim${DIGEST} AS bun`,
     `FROM node:26-bookworm-slim${DIGEST} AS build`,
@@ -193,7 +193,7 @@ describe("runtime version CLI", { timeout: 30_000 }, () => {
   it("fails a service whose runtime version is not declared", () => {
     const { exitCode, output } = runRuntimeVersion({
       "web/service.json": '{ "language": "typescript" }',
-      "web/package.json": '{ "name": "@scout/web" }\n',
+      "web/package.json": '{ "name": "@ren-football/web" }\n',
       "web/Dockerfile": `FROM node:26-bookworm-slim${DIGEST}\n`,
       ".github/dependabot.yml": dependabot(["/web"], { node: MAJOR }),
     });

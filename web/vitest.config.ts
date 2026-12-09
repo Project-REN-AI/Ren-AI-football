@@ -19,7 +19,7 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "**/.next/**"],
     isolate: false,
     maxWorkers: 4,
-    env: { SCOUT_TEST_SEED: String(seed) },
+    env: { REN_FOOTBALL_TEST_SEED: String(seed) },
     sequence: { seed },
     coverage: { provider: "v8", include: ["src/**/*.{ts,tsx}", "architecture/**/*.ts"], reporter: ["lcovonly"] },
     projects: [

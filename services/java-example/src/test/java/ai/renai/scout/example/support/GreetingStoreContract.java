@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
  */
 public abstract class GreetingStoreContract {
 
-  private static final String TO_SCOUT = "Hello, Scout!";
+  private static final String TO_REN_FOOTBALL = "Hello, Ren Football!";
   private static final String TO_REN = "Hello, Ren!";
 
   /** Returns a store that no test has saved into yet. */
@@ -27,19 +27,19 @@ public abstract class GreetingStoreContract {
   void returnsTheMessagesInTheOrderTheyWereSaved() {
     GreetingStore store = newGreetingStore();
 
-    store.save(TO_SCOUT);
+    store.save(TO_REN_FOOTBALL);
     store.save(TO_REN);
 
-    assertThat(store.messages()).containsExactly(TO_SCOUT, TO_REN);
+    assertThat(store.messages()).containsExactly(TO_REN_FOOTBALL, TO_REN);
   }
 
   @Test
   void keepsMessageSavedTwice() {
     GreetingStore store = newGreetingStore();
 
-    store.save(TO_SCOUT);
-    store.save(TO_SCOUT);
+    store.save(TO_REN_FOOTBALL);
+    store.save(TO_REN_FOOTBALL);
 
-    assertThat(store.messages()).containsExactly(TO_SCOUT, TO_SCOUT);
+    assertThat(store.messages()).containsExactly(TO_REN_FOOTBALL, TO_REN_FOOTBALL);
   }
 }

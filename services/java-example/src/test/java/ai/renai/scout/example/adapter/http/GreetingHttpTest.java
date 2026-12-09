@@ -21,12 +21,12 @@ class GreetingHttpTest {
 
   @Test
   void greetsTheNameGivenInTheQuery() throws IOException, InterruptedException {
-    HttpResponse<String> response = get("/greetings?name=%20Scout%20");
+    HttpResponse<String> response = get("/greetings?name=%20Ren%20Football%20");
 
     assertThat(response)
         .returns(200, HttpResponse::statusCode)
         .returns(Optional.of("application/json"), r -> r.headers().firstValue("Content-Type"))
-        .returns("{\"message\":\"Hello, Scout!\"}", HttpResponse::body);
+        .returns("{\"message\":\"Hello, Ren Football!\"}", HttpResponse::body);
   }
 
   @Test

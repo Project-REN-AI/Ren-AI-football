@@ -1,5 +1,5 @@
 {
-  "name": "scout",
+  "name": "ren-football",
   "private": true,
   "packageManager": "bun@1.4.5",
   "workspaces": [

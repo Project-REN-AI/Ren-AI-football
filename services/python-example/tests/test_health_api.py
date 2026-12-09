@@ -52,7 +52,7 @@ def test_health_check_exports_no_span(
 
 
 def test_other_routes_still_export_spans(traced_client: TestClient, exported_spans: InMemorySpanExporter) -> None:
-    traced_client.get("/greetings?name=Scout")
+    traced_client.get("/greetings?name=Ren%20Football")
 
     assert exported_spans.get_finished_spans() != ()
 
@@ -83,7 +83,7 @@ def test_otel_excluded_urls_still_apply_alongside_the_health_checks(
     telemetry.tracer_provider.add_span_processor(SimpleSpanProcessor(exported_spans))
     client = TestClient(create_app(telemetry))
 
-    client.get("/greetings?name=Scout")
+    client.get("/greetings?name=Ren%20Football")
     client.get("/livez")
 
     assert exported_spans.get_finished_spans() == ()

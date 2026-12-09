@@ -153,7 +153,7 @@ describe("skip cross-check CLI", () => {
 
   it("files nothing when a root change made every service affected", async () => {
     const base = commit("base");
-    write("package.json", '{"name":"scout"}\n');
+    write("package.json", '{"name":"ren-football"}\n');
     const target = commit("change the root");
 
     const { tracker } = await crossCheck(["--base", base, "--target", target, runResult(failure("catalog"))]);
@@ -257,7 +257,7 @@ describe("skip cross-check CLI", () => {
     const tracker = new InMemoryIssueTracker();
     await tracker.createIssue({
       title: "ci: catalog unit falhou",
-      body: "<!-- scout-ci-bot:failure-signature 0123456789abcdef -->",
+      body: "<!-- ren-football-ci-bot:failure-signature 0123456789abcdef -->",
       labels: [],
     });
 

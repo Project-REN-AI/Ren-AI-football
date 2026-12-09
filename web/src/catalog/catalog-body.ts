@@ -7,6 +7,7 @@ import {
   MATCH_STATUSES,
   type MatchResult,
   type MatchStatus,
+  type MatchTeam,
   type Page,
   type Season,
 } from "../domain/catalog";
@@ -85,12 +86,14 @@ function matchStatus(value: unknown): MatchStatus {
   return status;
 }
 
+function matchTeam(value: unknown): MatchTeam {
+  const fields = object(value, ["id", "name"], ["id", "name"]);
+  return { id: text(fields["id"], ID), name: text(fields["name"]) };
+}
+
 function match(value: unknown): Match {
-  const fields = object(
-    value,
-    ["id", "season", "startsAt", "status", "result"],
-    ["id", "season", "startsAt", "status"],
-  );
+  const required = ["id", "season", "homeTeam", "awayTeam", "startsAt", "status"];
+  const fields = object(value, [...required, "result"], required);
   const status = matchStatus(fields["status"]);
   const result = optional("result", fields["result"], matchResult);
   if (result.result !== undefined && status !== "FINISHED") {
@@ -99,6 +102,8 @@ function match(value: unknown): Match {
   return {
     id: text(fields["id"], ID),
     season: text(fields["season"], ID),
+    homeTeam: matchTeam(fields["homeTeam"]),
+    awayTeam: matchTeam(fields["awayTeam"]),
     startsAt: text(fields["startsAt"], INSTANT),
     status,
     ...result,

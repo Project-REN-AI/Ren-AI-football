@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.domain;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Port that keeps the catalog: each {@link Competition}, {@link Season} and {@link Match} with one
- * {@link ExternalReference} per Data Provider that knows it.
+ * Port that keeps the catalog: each {@link Competition}, {@link Season}, {@link Team} and {@link
+ * Match} with one {@link ExternalReference} per Data Provider that knows it.
  */
 public interface CatalogStore {
 
@@ -57,8 +58,42 @@ public interface CatalogStore {
   Page<Season> seasons(UUID competition, PageRequest request);
 
   /**
-   * Keeps {@code match}, of a season already saved, replacing what was saved before under its id,
-   * and links {@code reference} to it. Either both changes are kept or neither is.
+   * Keeps {@code team}, replacing the names saved before under its id, and links {@code reference}
+   * to it. Either both changes are kept or neither is.
+   *
+   * @throws IllegalStateException if {@code reference} is linked to another team, or the team
+   *     already has another reference in the same Data Provider
+   */
+  void saveTeam(Team team, ExternalReference reference);
+
+  /** Returns the team saved under {@code id}, or empty when there is none. */
+  Optional<Team> team(UUID id);
+
+  /** Returns the team {@code reference} is linked to, or empty when there is none. */
+  Optional<Team> teamReferencedBy(ExternalReference reference);
+
+  /**
+   * Keeps that the team with the id {@code team} plays in the season with the id {@code season},
+   * both already saved; adding it again changes nothing.
+   */
+  void addTeamToSeason(UUID season, UUID team);
+
+  /**
+   * Returns the page {@code request} asks for of the teams that play in the season with the id
+   * {@code season}, by their current name and then by id.
+   */
+  Page<Team> teams(UUID season, PageRequest request);
+
+  /**
+   * Returns every season the team with the id {@code team} plays in, the one that starts last
+   * first, and then by id.
+   */
+  List<Season> seasonsOf(UUID team);
+
+  /**
+   * Keeps {@code match}, of a season and between teams already saved, replacing what was saved
+   * before under its id, and links {@code reference} to it. Either both changes are kept or neither
+   * is.
    *
    * @throws IllegalStateException if {@code reference} is linked to another match, or the match
    *     already has another reference in the same Data Provider

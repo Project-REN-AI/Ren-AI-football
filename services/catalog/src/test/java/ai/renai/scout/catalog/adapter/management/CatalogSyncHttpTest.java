@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
+import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
@@ -335,8 +336,8 @@ class CatalogSyncHttpTest {
     return new ProvidedMatch(
         new ExternalReference(FOOTBALL_DATA, id),
         SEASON_2025,
-        new ExternalReference(FOOTBALL_DATA, "57"),
-        new ExternalReference(FOOTBALL_DATA, "61"),
+        new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "57"), "Arsenal FC"),
+        new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "61"), "Chelsea FC"),
         Instant.parse("2025-08-15T19:00:00Z").plusSeconds(Long.parseLong(id)),
         status,
         result);

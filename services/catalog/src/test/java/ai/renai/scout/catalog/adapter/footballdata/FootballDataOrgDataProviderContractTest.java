@@ -14,6 +14,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
+import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.support.DataProviderContract;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeTokenBucket;
@@ -333,6 +334,8 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
         "{\"status\": \"TIMED\", \"utcDate\": \"2025-08-15 19:00\"}",
         "{\"status\": \"TIMED\", \"utcDate\": \"2025-08-15T19:00:00Z\","
             + " \"homeTeam\": {\"id\": null, \"name\": null}}",
+        "{\"status\": \"TIMED\", \"utcDate\": \"2025-08-15T19:00:00Z\","
+            + " \"awayTeam\": {\"id\": 61, \"name\": \" \"}}",
         "{\"status\": \"TIMED\", \"utcDate\": \"2025-08-15T19:00:00Z\", \"season\": null}",
         "{\"status\": \"TIMED\", \"utcDate\": \"2025-08-15T19:00:00Z\", \"id\": null}"
       })
@@ -461,9 +464,17 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
     body.put("id", Long.parseLong(match.reference().id()));
     body.put("utcDate", match.startsAt().toString());
     body.put("status", dataProviderStatus(match.status()));
-    body.putObject("homeTeam").put("id", Long.parseLong(match.homeTeam().id()));
-    body.putObject("awayTeam").put("id", Long.parseLong(match.awayTeam().id()));
+    body.set("homeTeam", teamJson(match.homeTeam()));
+    body.set("awayTeam", teamJson(match.awayTeam()));
     body.set("score", scoreJson(match.result()));
+    return body;
+  }
+
+  private static ObjectNode teamJson(ProvidedTeam team) {
+    ObjectNode body = MAPPER.createObjectNode();
+    body.put("id", Long.parseLong(team.reference().id()));
+    body.put("name", team.name());
+    body.putNull("crest");
     return body;
   }
 

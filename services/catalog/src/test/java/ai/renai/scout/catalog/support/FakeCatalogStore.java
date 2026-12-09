@@ -8,11 +8,14 @@ import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.Team;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -24,17 +27,24 @@ public final class FakeCatalogStore implements CatalogStore {
       Comparator.comparing(Competition::name).thenComparing(c -> c.id().toString());
   private static final Comparator<Season> LATEST_START_FIRST_THEN_ID =
       Comparator.comparing(Season::startDate).reversed().thenComparing(s -> s.id().toString());
+  private static final Comparator<Team> BY_CURRENT_NAME_THEN_ID =
+      Comparator.comparing((Team t) -> t.currentName().name())
+          .thenComparing(t -> t.id().toString());
   private static final Comparator<Match> BY_START_THEN_ID =
       Comparator.comparing(Match::startsAt).thenComparing(m -> m.id().toString());
 
   private Entities<Competition> competitionTable = new Entities<>();
   private Entities<Season> seasonTable = new Entities<>();
+  private Entities<Team> teamTable = new Entities<>();
+  private Set<SeasonTeam> seasonTeams = new HashSet<>();
   private Entities<Match> matchTable = new Entities<>();
 
   @Override
   public synchronized <T> T atomically(Supplier<T> changes) {
     Entities<Competition> competitionsBefore = competitionTable.copy();
     Entities<Season> seasonsBefore = seasonTable.copy();
+    Entities<Team> teamsBefore = teamTable.copy();
+    Set<SeasonTeam> seasonTeamsBefore = new HashSet<>(seasonTeams);
     Entities<Match> matchesBefore = matchTable.copy();
     boolean kept = false;
     try {
@@ -45,6 +55,8 @@ public final class FakeCatalogStore implements CatalogStore {
       if (!kept) {
         competitionTable = competitionsBefore;
         seasonTable = seasonsBefore;
+        teamTable = teamsBefore;
+        seasonTeams = seasonTeamsBefore;
         matchTable = matchesBefore;
       }
     }
@@ -92,6 +104,44 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
+  public synchronized void saveTeam(Team team, ExternalReference reference) {
+    teamTable.save(team.id(), team, reference);
+  }
+
+  @Override
+  public synchronized Optional<Team> team(UUID id) {
+    return teamTable.byId(id);
+  }
+
+  @Override
+  public synchronized Optional<Team> teamReferencedBy(ExternalReference reference) {
+    return teamTable.referencedBy(reference);
+  }
+
+  @Override
+  public synchronized void addTeamToSeason(UUID season, UUID team) {
+    seasonTeams.add(new SeasonTeam(season, team));
+  }
+
+  @Override
+  public synchronized Page<Team> teams(UUID season, PageRequest request) {
+    return teamTable.page(
+        t -> seasonTeams.contains(new SeasonTeam(season, t.id())),
+        BY_CURRENT_NAME_THEN_ID,
+        request);
+  }
+
+  @Override
+  public synchronized List<Season> seasonsOf(UUID team) {
+    return seasonTable
+        .page(
+            s -> seasonTeams.contains(new SeasonTeam(s.id(), team)),
+            LATEST_START_FIRST_THEN_ID,
+            new PageRequest(0, Integer.MAX_VALUE))
+        .items();
+  }
+
+  @Override
   public synchronized void saveMatch(Match match, ExternalReference reference) {
     matchTable.save(match.id(), match, reference);
   }
@@ -111,12 +161,16 @@ public final class FakeCatalogStore implements CatalogStore {
     return matchTable.page(m -> m.season().equals(season), BY_START_THEN_ID, request);
   }
 
-  /** Forgets every competition, season, match and reference, as a new store. */
+  /** Forgets every competition, season, team, match and reference, as a new store. */
   public synchronized void clear() {
     competitionTable = new Entities<>();
     seasonTable = new Entities<>();
+    teamTable = new Entities<>();
+    seasonTeams = new HashSet<>();
     matchTable = new Entities<>();
   }
+
+  private record SeasonTeam(UUID season, UUID team) {}
 
   private static final class Entities<E> {
 

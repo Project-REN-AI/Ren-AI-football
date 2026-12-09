@@ -29,7 +29,7 @@ class CatalogSyncLauncherTest {
   private final FakeCatalogLock lock = new FakeCatalogLock(clock);
   private final CatalogSyncRunner runner =
       new CatalogSyncRunner(
-          new CompetitionCatalog(new FakeCatalogStore(), syncs, ids),
+          new CompetitionCatalog(new FakeCatalogStore(), syncs, ids, clock),
           new FakeDataProvider(),
           syncs,
           lock,

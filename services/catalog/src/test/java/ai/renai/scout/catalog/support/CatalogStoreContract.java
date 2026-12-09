@@ -14,6 +14,8 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.Team;
+import ai.renai.scout.catalog.domain.TeamName;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -70,8 +72,21 @@ public abstract class CatalogStoreContract {
           LocalDate.parse("2026-05-16"));
   private static final ExternalReference SEASON_2025_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2403");
-  private static final ExternalReference ARSENAL = new ExternalReference(FOOTBALL_DATA, "57");
-  private static final ExternalReference CHELSEA = new ExternalReference(FOOTBALL_DATA, "61");
+  private static final ExternalReference SEASON_2024_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "2287");
+  private static final String ARSENAL_FC = "Arsenal FC";
+  private static final ExternalReference ARSENAL_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "57");
+  private static final ExternalReference CHELSEA_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "61");
+  private static final Instant FIRST_SYNC = Instant.parse("2025-07-01T03:00:00.123456Z");
+  private static final Instant RENAMING_SYNC = Instant.parse("2025-10-01T03:00:00Z");
+  private static final Team ARSENAL_TEAM =
+      Team.named(UUID.fromString("01900000-0000-7000-8000-000000000031"), "Arsenal", FIRST_SYNC);
+  private static final Team CHELSEA_TEAM =
+      Team.named(UUID.fromString("01900000-0000-7000-8000-000000000032"), "Chelsea", FIRST_SYNC);
+  private static final UUID ARSENAL = ARSENAL_TEAM.id();
+  private static final UUID CHELSEA = CHELSEA_TEAM.id();
   private static final Instant KICK_OFF = Instant.parse("2025-08-17T15:30:00Z");
   private static final Match FINISHED_MATCH =
       new Match(
@@ -270,10 +285,12 @@ public abstract class CatalogStoreContract {
                 thrown.getClass(),
                 store.competition(PREMIER_LEAGUE.id()),
                 store.seasonReferencedBy(SEASON_2025_REFERENCE),
-                store.match(FINISHED_MATCH.id())))
+                store.match(FINISHED_MATCH.id()),
+                store.team(ARSENAL)))
         .containsExactly(
             IllegalArgumentException.class,
             Optional.of(PREMIER_LEAGUE),
+            Optional.empty(),
             Optional.empty(),
             Optional.empty());
   }
@@ -283,6 +300,8 @@ public abstract class CatalogStoreContract {
         new Competition(PREMIER_LEAGUE.id(), "English Premier League", "UK"),
         PREMIER_LEAGUE_REFERENCE);
     store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+    store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
+    store.saveTeam(CHELSEA_TEAM, CHELSEA_REFERENCE);
     store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
     throw new IllegalArgumentException("the changes failed");
   }
@@ -331,7 +350,7 @@ public abstract class CatalogStoreContract {
   void listsTheSeasonsOfOneCompetitionThatStartsLastFirstOnePageAtTimeWithTheTotal() {
     CatalogStore store = withPremierLeague();
     store.saveCompetition(BUNDESLIGA, BUNDESLIGA_REFERENCE);
-    store.saveSeason(SEASON_2024, new ExternalReference(FOOTBALL_DATA, "2287"));
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
     store.saveSeason(BUNDESLIGA_2025, new ExternalReference(FOOTBALL_DATA, "2406"));
     store.saveSeason(SEASON_2023, new ExternalReference(FOOTBALL_DATA, "1564"));
     store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
@@ -440,7 +459,7 @@ public abstract class CatalogStoreContract {
   @Test
   void listsTheMatchesOfOneSeasonByStartAndThenByIdOnePageAtTimeWithTheTotal() {
     CatalogStore store = withPremierLeagueSeason();
-    store.saveSeason(SEASON_2024, new ExternalReference(FOOTBALL_DATA, "2287"));
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
     Match sameStartLaterId =
         new Match(
             UUID.fromString("01900000-0000-7000-8000-0000000000fe"),
@@ -494,6 +513,12 @@ public abstract class CatalogStoreContract {
             () -> store.saveMatch(FINISHED_MATCH, new ExternalReference(FOOTBALL_DATA, "9999")));
   }
 
+  private static String renameAndAddToSeasonThenFail(CatalogStore store) {
+    store.saveTeam(ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC), ARSENAL_REFERENCE);
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    throw new IllegalArgumentException("the changes failed");
+  }
+
   private CatalogStore withPremierLeague() {
     CatalogStore store = newCatalogStore();
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
@@ -503,6 +528,105 @@ public abstract class CatalogStoreContract {
   private CatalogStore withPremierLeagueSeason() {
     CatalogStore store = withPremierLeague();
     store.saveSeason(SEASON_2025, SEASON_2025_REFERENCE);
+    store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
+    store.saveTeam(CHELSEA_TEAM, CHELSEA_REFERENCE);
     return store;
+  }
+
+  @Test
+  void findsSavedTeamWithItsNamesByIdAndByItsExternalReference() {
+    CatalogStore store = newCatalogStore();
+    Team renamed = ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC);
+
+    store.saveTeam(renamed, ARSENAL_REFERENCE);
+
+    assertThat(List.of(store.team(ARSENAL), store.teamReferencedBy(ARSENAL_REFERENCE)))
+        .containsOnly(Optional.of(renamed));
+  }
+
+  @Test
+  void findsNoTeamForAnUnknownIdNorForTheReferenceOfAnotherKindOfEntity() {
+    CatalogStore store = withPremierLeague();
+    store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
+
+    assertThat(List.of(store.team(CHELSEA), store.teamReferencedBy(PREMIER_LEAGUE_REFERENCE)))
+        .containsOnly(Optional.empty());
+  }
+
+  @Test
+  void savingTheSameTeamAgainReplacesItsNames() {
+    CatalogStore store = newCatalogStore();
+    Team renamed = ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC);
+    store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
+
+    store.saveTeam(renamed, ARSENAL_REFERENCE);
+
+    assertThat(store.team(ARSENAL).map(Team::names))
+        .contains(
+            List.of(
+                new TeamName("Arsenal", FIRST_SYNC, RENAMING_SYNC),
+                new TeamName(ARSENAL_FC, RENAMING_SYNC, null)));
+  }
+
+  @Test
+  void rejectsTeamReferenceAlreadyLinkedToAnotherTeamAndKeepsTheStoreUnchanged() {
+    CatalogStore store = newCatalogStore();
+    store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
+
+    Throwable thrown = catchThrowable(() -> store.saveTeam(CHELSEA_TEAM, ARSENAL_REFERENCE));
+
+    assertThat(List.of(thrown.getClass(), store.team(CHELSEA)))
+        .containsExactly(IllegalStateException.class, Optional.empty());
+  }
+
+  @Test
+  void listsTheTeamsOfOneSeasonByCurrentNameOnePageAtTimeWithTheTotal() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
+    Team aston =
+        Team.named(UUID.fromString("01900000-0000-7000-8000-000000000033"), "Villa", FIRST_SYNC)
+            .renamed("Aston Villa", RENAMING_SYNC);
+    store.saveTeam(aston, new ExternalReference(FOOTBALL_DATA, "58"));
+    store.addTeamToSeason(SEASON_2025.id(), CHELSEA);
+    store.addTeamToSeason(SEASON_2025.id(), aston.id());
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2024.id(), CHELSEA);
+
+    assertThat(
+            List.of(
+                store.teams(SEASON_2025.id(), new PageRequest(0, 2)),
+                store.teams(SEASON_2025.id(), new PageRequest(2, 2)),
+                store.teams(SEASON_2023.id(), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(List.of(ARSENAL_TEAM, aston), new PageRequest(0, 2), 3),
+            new Page<>(List.of(CHELSEA_TEAM), new PageRequest(2, 2), 3),
+            new Page<>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void listsTheSeasonsOfOneTeamThatStartsLastFirst() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveCompetition(BUNDESLIGA, BUNDESLIGA_REFERENCE);
+    store.saveSeason(SEASON_2023, new ExternalReference(FOOTBALL_DATA, "1564"));
+    store.saveSeason(BUNDESLIGA_2025, new ExternalReference(FOOTBALL_DATA, "2406"));
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
+    store.addTeamToSeason(SEASON_2023.id(), ARSENAL);
+    store.addTeamToSeason(BUNDESLIGA_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2024.id(), CHELSEA);
+
+    assertThat(List.of(store.seasonsOf(ARSENAL), store.seasonsOf(CHELSEA)))
+        .containsExactly(List.of(BUNDESLIGA_2025, SEASON_2025, SEASON_2023), List.of(SEASON_2024));
+  }
+
+  @Test
+  void atomicallyKeepsNoTeamNorTeamOfSeasonWhenTheChangesThrow() {
+    CatalogStore store = withPremierLeagueSeason();
+
+    var _ = catchThrowable(() -> store.atomically(() -> renameAndAddToSeasonThenFail(store)));
+
+    assertThat(List.of(store.team(ARSENAL), store.seasonsOf(ARSENAL)))
+        .containsExactly(Optional.of(ARSENAL_TEAM), List.of());
   }
 }

@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.MatchNotFoundError;
 import ai.renai.scout.catalog.domain.ProblemCode;
 import ai.renai.scout.catalog.domain.SeasonNotFoundError;
+import ai.renai.scout.catalog.domain.TeamNotFoundError;
 import ai.renai.scout.catalog.domain.UnknownCompetitionError;
 import com.fasterxml.jackson.annotation.JsonValue;
 import io.micrometer.tracing.Span;
@@ -95,6 +96,9 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           Map.entry(
               SeasonNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Season Not Found")),
+          Map.entry(
+              TeamNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Team Not Found")),
           Map.entry(
               MatchNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found")),

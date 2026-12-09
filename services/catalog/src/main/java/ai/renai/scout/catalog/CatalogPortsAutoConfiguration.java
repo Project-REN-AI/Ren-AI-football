@@ -70,8 +70,8 @@ public class CatalogPortsAutoConfiguration {
 
   @Bean
   CompetitionCatalog competitionCatalog(
-      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids) {
-    return new CompetitionCatalog(store, syncs, ids);
+      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids, Clock clock) {
+    return new CompetitionCatalog(store, syncs, ids, clock);
   }
 
   @Bean

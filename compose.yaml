@@ -38,6 +38,17 @@ services:
       timeout: 3s
       retries: 12
 
+  redis:
+    image: redis:8.4-alpine@sha256:e1569556dd85374df976fd5feaa378ea57b34cc7c8a36ac02216d39fea91688c
+    profiles: [catalog]
+    mem_limit: 128m
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   go-example-runtime:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     profiles: [test-images]
@@ -105,6 +116,7 @@ services:
       OTEL_SERVICE_NAME: catalog
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
       SPRING_DATASOURCE_USERNAME: catalog
+      SPRING_DATA_REDIS_HOST: redis
       FOOTBALL_DATA_API_KEY: ${FOOTBALL_DATA_API_KEY:-}
     ports:
       - "127.0.0.1:8084:8080"
@@ -112,6 +124,8 @@ services:
       otel-lgtm:
         condition: service_started
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       <<: *example-healthcheck

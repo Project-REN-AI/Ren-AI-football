@@ -52,6 +52,13 @@ describe("contrast of the design tokens", () => {
     expect(COLORS.light.highlight).toBe(COLORS.dark.highlight);
     expect(contrastRatio(COLORS.light["highlight-foreground"], COLORS.light.highlight)).toBeGreaterThan(15);
   });
+
+  it("keeps the brand crimson and its line the same in both themes", () => {
+    expect([COLORS.dark.brand, COLORS.dark["brand-foreground"]]).toEqual([
+      COLORS.light.brand,
+      COLORS.light["brand-foreground"],
+    ]);
+  });
 });
 
 describe("generated tokens.css", () => {
@@ -78,6 +85,10 @@ describe("generated tokens.css", () => {
     expect(renderTokensCss()).toContain(
       ':root[data-density="comfortable"] {\n  --control-height: 48px;\n  --row-height: 48px;\n}',
     );
+  });
+
+  it("caps the content width with the max-w-content utility", () => {
+    expect(renderTokensCss()).toContain("--container-content: 1440px;");
   });
 
   it("drops the enter motion under prefers-reduced-motion", () => {

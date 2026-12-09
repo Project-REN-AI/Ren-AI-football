@@ -10,13 +10,13 @@ export const MARK = {
   ball: { cx: 17.2, cy: 8.4, r: 2.4 },
 } as const;
 
-/** The favicon: the mark in the light-theme colors of the tokens, as a standalone SVG document. */
+/** The favicon: the mark in the brand colors of the tokens, the same in both themes, as a standalone SVG document. */
 export function renderFaviconSvg(): string {
-  const { primary, "primary-foreground": line, highlight } = COLORS.light;
+  const { brand, "brand-foreground": line, highlight } = COLORS.light;
   const { viewBox, trail, goal, ball } = MARK;
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">`,
-    `  <rect width="24" height="24" fill="${primary}"/>`,
+    `  <rect width="24" height="24" fill="${brand}"/>`,
     `  <path d="${trail.d}" fill="none" stroke="${line}" stroke-width="${trail.strokeWidth}" stroke-dasharray="${trail.dash}"/>`,
     `  <path d="${goal.d}" fill="none" stroke="${line}" stroke-width="${goal.strokeWidth}"/>`,
     `  <circle cx="${ball.cx}" cy="${ball.cy}" r="${ball.r}" fill="${highlight}"/>`,

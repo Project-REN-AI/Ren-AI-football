@@ -9,9 +9,9 @@ Feature: Greeting
     Then the service answers with the greeting "<greeting>"
 
     Examples:
-      | name  | greeting      |
-      | Scout | Hello, Scout! |
-      | Ada   | Hello, Ada!   |
+      | name         | greeting             |
+      | Ren Football | Hello, Ren Football! |
+      | Ada          | Hello, Ada!          |
 
   @issue-179
   Scenario: greets a name with surrounding spaces without them

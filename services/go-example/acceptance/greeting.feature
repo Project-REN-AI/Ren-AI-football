@@ -4,13 +4,13 @@ Feature: Greeting
 
   @issue-177
   Scenario: greets the name it is given
-    When a client asks for a greeting for "Scout"
-    Then the service answers 200 with the plain text "Hello, Scout!"
+    When a client asks for a greeting for "Ren Football"
+    Then the service answers 200 with the plain text "Hello, Ren Football!"
 
   @issue-177
   Scenario: greets a name with surrounding spaces without them
-    When a client asks for a greeting for "  Scout  "
-    Then the service answers 200 with the plain text "Hello, Scout!"
+    When a client asks for a greeting for "  Ren Football  "
+    Then the service answers 200 with the plain text "Hello, Ren Football!"
 
   @issue-177
   Scenario: rejects a blank name with a Problem

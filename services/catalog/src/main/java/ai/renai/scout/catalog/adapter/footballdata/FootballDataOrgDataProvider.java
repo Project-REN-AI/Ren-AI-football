@@ -37,10 +37,9 @@ public final class FootballDataOrgDataProvider implements DataProvider {
    * {@code bucket}, waiting for one up to the maximum wait of {@code quota}. A {@code 429} drains
    * {@code bucket} until the {@code Retry-After} of the answer, or for a minute when it has no
    * delay in seconds. See ADR-0022. A call that times out or that football-data.org answers with
-   * {@code 5xx} or {@code 429} is retried as {@code resilience} configures, each attempt with a
-   * token of its own and a {@code 429} only once the bucket gives the next one; once too many calls
-   * fail, the circuit of football-data.org opens and refuses calls without reading it. See
-   * ADR-0024.
+   * {@code 5xx} or {@code 429} is retried as {@code resilience} configures, never before the {@code
+   * Retry-After} of a {@code 429}; once too many calls fail, the circuit of football-data.org opens
+   * and refuses calls without reading it. See ADR-0024.
    */
   public FootballDataOrgDataProvider(
       FootballDataProperties properties,

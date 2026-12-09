@@ -42,6 +42,7 @@ final class FootballDataClient {
   private static final String UNREACHABLE = "unreachable";
   private static final String INVALID_CREDENTIALS = "invalid-credentials";
   private static final String ACCESS_DENIED = "access-denied";
+  private static final String QUOTA_WAIT_EXCEEDED = "quota-wait-exceeded";
   private static final Set<String> RETRIED = Set.of(TIMEOUT, SERVER_ERROR, RATE_LIMITED);
   private static final Set<String> OUTAGES =
       Set.of(TIMEOUT, SERVER_ERROR, RATE_LIMITED, UNREACHABLE, INVALID_CREDENTIALS, ACCESS_DENIED);
@@ -130,6 +131,7 @@ final class FootballDataClient {
         .waitDurationInOpenState(circuit.openFor())
         .permittedNumberOfCallsInHalfOpenState(circuit.halfOpenCalls())
         .recordException(failure -> isFailureIn(failure, OUTAGES))
+        .ignoreException(failure -> isFailureIn(failure, Set.of(QUOTA_WAIT_EXCEEDED)))
         .build();
   }
 
@@ -163,7 +165,7 @@ final class FootballDataClient {
       waited = waited.plus(wait);
       if (waited.compareTo(quotaWait) > 0) {
         throw new DataProviderFailure(
-            "quota-wait-exceeded",
+            QUOTA_WAIT_EXCEEDED,
             "no token of the football-data.org quota within " + quotaWait + " to read " + uri);
       }
       try {

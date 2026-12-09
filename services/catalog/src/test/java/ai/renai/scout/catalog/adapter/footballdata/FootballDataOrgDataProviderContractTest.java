@@ -92,7 +92,11 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   @Override
   protected void openCircuit(DataProvider dataProvider) {
     answer(DOWN, 503, SERVER_DOWN);
-    var _ = catchThrowable(() -> dataProvider.competition(DOWN));
+    for (int call = 0;
+        call < QuickResilience.CIRCUIT_WINDOW && dataProvider.acceptsCalls();
+        call++) {
+      var _ = catchThrowable(() -> dataProvider.competition(DOWN));
+    }
   }
 
   @Test
@@ -110,13 +114,11 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   }
 
   @Test
-  void failsWithTheLastFailureAfterFourAttempts() {
-    inTurn(
-        Answer.of(503, SERVER_DOWN),
-        Answer.of(503, SERVER_DOWN),
-        Answer.of(503, SERVER_DOWN),
-        Answer.of(500, SERVER_DOWN),
-        premierLeague());
+  void failsWithTheLastFailureOnceItsAttemptsRunOut() {
+    Answer[] answers = new Answer[QuickResilience.MAX_ATTEMPTS + 1];
+    Arrays.fill(answers, Answer.of(503, SERVER_DOWN));
+    answers[QuickResilience.MAX_ATTEMPTS] = premierLeague();
+    inTurn(answers);
 
     assertThat(failure(newDataProvider())).isEqualTo("server-error");
   }
@@ -142,8 +144,8 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
 
     ProvidedCompetition competition = newDataProvider().competition(PL);
 
-    assertThat(List.of(competition, clock.now()))
-        .containsExactly(PREMIER_LEAGUE, START.plusSeconds(30));
+    assertThat(List.of(competition, clock.now().isBefore(START.plusSeconds(30))))
+        .containsExactly(PREMIER_LEAGUE, false);
   }
 
   @Test
@@ -154,8 +156,9 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
     dataProvider(API_KEY, bucket).competition(PL);
 
     assertThat(IntStream.range(0, QUOTA).mapToObj(_ -> bucket.take()))
+        .as("two attempts at the competition and one read of its matches")
         .filteredOn(Duration::isPositive)
-        .hasSize(2);
+        .hasSize(3);
   }
 
   @Test

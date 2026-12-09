@@ -205,7 +205,7 @@ class CatalogSyncHttpTest {
       throws IOException, InterruptedException {
     dataProvider.provide(PL, PREMIER_LEAGUE);
     dataProvider.provide(BL1, BUNDESLIGA);
-    dataProvider.openCircuitOn(BL1);
+    dataProvider.tripCircuitOn(PL);
 
     String id = syncId(post(SYNC));
 
@@ -213,7 +213,7 @@ class CatalogSyncHttpTest {
         .containsEntry(
             OUTCOMES,
             List.of(
-                Map.of(COMPETITION, PL, STATUS, "SYNCED"),
+                Map.of(COMPETITION, PL, STATUS, "FAILED", "failure", FakeDataProvider.TRIPPED),
                 Map.of(COMPETITION, BL1, STATUS, "CIRCUIT_OPEN")));
   }
 

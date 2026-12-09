@@ -6,7 +6,7 @@ import java.time.Duration;
 final class QuickResilience {
 
   static final int MAX_ATTEMPTS = 4;
-  static final int CIRCUIT_WINDOW = 4;
+  static final int CIRCUIT_WINDOW = 2 * MAX_ATTEMPTS;
   static final Duration OPEN_FOR = Duration.ofMillis(500);
 
   private QuickResilience() {}

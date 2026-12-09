@@ -254,7 +254,7 @@ class CatalogSyncRunnerTest {
   void circuitThatOpensStopsTheSyncAndMarksTheRemainingCompetitionsCircuitOpen() {
     dataProvider.provide(PL, PREMIER_LEAGUE);
     dataProvider.provide(SA, BUNDESLIGA);
-    dataProvider.openCircuitOn(BL1);
+    dataProvider.tripCircuitOn(BL1);
     CatalogSyncRunner runner = runner(PL, BL1, SA);
 
     CatalogSync finished = runner.run(runner.start(SyncTrigger.SCHEDULED, Optional.empty()));
@@ -263,7 +263,7 @@ class CatalogSyncRunnerTest {
         .extracting(CompetitionOutcome::competition, CompetitionOutcome::status)
         .containsExactly(
             tuple(PL, CompetitionOutcome.Status.SYNCED),
-            tuple(BL1, CompetitionOutcome.Status.CIRCUIT_OPEN),
+            tuple(BL1, CompetitionOutcome.Status.FAILED),
             tuple(SA, CompetitionOutcome.Status.CIRCUIT_OPEN));
   }
 
@@ -271,7 +271,7 @@ class CatalogSyncRunnerTest {
   void circuitThatOpensKeepsTheRemainingCompetitionsOutOfTheCatalog() {
     dataProvider.provide(PL, PREMIER_LEAGUE);
     dataProvider.provide(BL1, BUNDESLIGA);
-    dataProvider.openCircuitOn(PL);
+    dataProvider.tripCircuitOn(PL);
     CatalogSyncRunner runner = runner(PL, BL1);
 
     runner.run(runner.start(SyncTrigger.SCHEDULED, Optional.empty()));

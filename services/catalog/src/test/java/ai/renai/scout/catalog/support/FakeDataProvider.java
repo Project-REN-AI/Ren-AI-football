@@ -24,19 +24,23 @@ public final class FakeDataProvider implements DataProvider {
   /** The failure of a code the test neither provided nor made fail. */
   public static final String UNKNOWN = "unknown-competition";
 
+  /** The failure of the code whose call opens the circuit. */
+  public static final String TRIPPED = "server-error";
+
   private final Map<String, ProvidedCompetition> competitions = new HashMap<>();
   private final Map<String, String> failures = new HashMap<>();
   private final Set<String> broken = new HashSet<>();
   private boolean circuitOpen;
-  private Optional<String> opensCircuit = Optional.empty();
+  private Optional<String> tripsCircuit = Optional.empty();
 
   @Override
   public synchronized ProvidedCompetition competition(String code) {
-    if (opensCircuit.filter(code::equals).isPresent()) {
-      circuitOpen = true;
-    }
     if (circuitOpen) {
       throw new DataProviderUnavailableError("the test opened the circuit before " + code);
+    }
+    if (tripsCircuit.filter(code::equals).isPresent()) {
+      circuitOpen = true;
+      throw new DataProviderFailure(TRIPPED, "the failure of " + code + " opened the circuit");
     }
     if (broken.contains(code)) {
       throw new UncheckedIOException(new IOException("the test broke " + code));
@@ -63,17 +67,17 @@ public final class FakeDataProvider implements DataProvider {
   }
 
   /**
-   * Opens the circuit of the Data Provider when it is asked for {@code code}, so that it refuses
-   * that call and every later one.
+   * Makes the Data Provider fail with {@link #TRIPPED} when it is asked for {@code code} and open
+   * its circuit on that failure, so that it refuses every later call.
    */
-  public synchronized void openCircuitOn(String code) {
-    opensCircuit = Optional.of(code);
+  public synchronized void tripCircuitOn(String code) {
+    tripsCircuit = Optional.of(code);
   }
 
   /** Closes the circuit of the Data Provider, so that it answers again. */
   public synchronized void closeCircuit() {
     circuitOpen = false;
-    opensCircuit = Optional.empty();
+    tripsCircuit = Optional.empty();
   }
 
   /** Makes the Data Provider describe {@code code} as {@code competition}. */

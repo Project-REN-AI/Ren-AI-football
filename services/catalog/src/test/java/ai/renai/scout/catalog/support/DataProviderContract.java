@@ -116,7 +116,7 @@ public abstract class DataProviderContract {
   }
 
   @Test
-  void refusesWithUnavailableWithoutAskingTheSourceWhileItsCircuitIsOpen() {
+  void refusesWithUnavailableEvenTheCompetitionItKnowsWhileItsCircuitIsOpen() {
     givenCompetition("PL", PREMIER_LEAGUE);
     DataProvider dataProvider = newDataProvider();
     openCircuit(dataProvider);

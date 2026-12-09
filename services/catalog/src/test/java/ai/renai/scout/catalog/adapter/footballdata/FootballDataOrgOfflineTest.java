@@ -30,7 +30,16 @@ class FootballDataOrgOfflineTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"secret-key\n", "secret-key\r\n", "secret\tkey"})
+  @ValueSource(
+      strings = {
+        "secret-key\n",
+        "secret-key\r\n",
+        "secret\tkey",
+        "secret-key\u200b",
+        "\ufeffsecret-key",
+        "secret-key\u2026",
+        "secret key"
+      })
   void neverCarriesTheKeyInTheFailureNorItsCauses(String apiKey) {
     FootballDataOrgDataProvider dataProvider =
         new FootballDataOrgDataProvider(

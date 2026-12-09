@@ -21,6 +21,7 @@ final class FootballDataClient {
   private static final String AUTH_HEADER = "X-Auth-Token";
   private static final String INVALID_RESPONSE = "invalid-response";
   private static final int TOO_MANY_REQUESTS = 429;
+  private static final int DEL = 0x7F;
 
   private final FootballDataProperties properties;
   private final HttpClient http;
@@ -40,10 +41,10 @@ final class FootballDataClient {
           "missing-credentials",
           "FOOTBALL_DATA_API_KEY is not set, so football-data.org is not read");
     }
-    if (properties.apiKey().chars().anyMatch(Character::isISOControl)) {
+    if (!properties.apiKey().chars().allMatch(FootballDataClient::isVisibleAscii)) {
       throw new DataProviderFailure(
           "invalid-configuration",
-          "FOOTBALL_DATA_API_KEY has a control character, such as a newline");
+          "FOOTBALL_DATA_API_KEY has a character outside visible ASCII, such as a newline");
     }
     HttpRequest request = request(path);
     URI uri = request.uri();
@@ -59,6 +60,10 @@ final class FootballDataClient {
       throw new DataProviderFailure(
           INVALID_RESPONSE, "football-data.org answered no JSON to " + uri, e);
     }
+  }
+
+  private static boolean isVisibleAscii(int character) {
+    return character > ' ' && character < DEL;
   }
 
   private HttpRequest request(String path) {

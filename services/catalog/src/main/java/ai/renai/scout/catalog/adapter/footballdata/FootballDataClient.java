@@ -229,7 +229,8 @@ final class FootballDataClient {
     return switch (status) {
       case HttpURLConnection.HTTP_NOT_FOUND -> notFound;
       case HttpURLConnection.HTTP_BAD_REQUEST -> INVALID_CREDENTIALS;
-      case HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> ACCESS_DENIED;
+      case HttpURLConnection.HTTP_UNAUTHORIZED -> ACCESS_DENIED;
+      case HttpURLConnection.HTTP_FORBIDDEN -> "restricted-competition";
       case TOO_MANY_REQUESTS -> RATE_LIMITED;
       default ->
           status >= HttpURLConnection.HTTP_INTERNAL_ERROR ? SERVER_ERROR : "unexpected-status";

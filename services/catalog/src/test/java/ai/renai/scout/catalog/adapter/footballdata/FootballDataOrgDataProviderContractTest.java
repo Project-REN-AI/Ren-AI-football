@@ -61,6 +61,8 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   private static final String RETRY_AFTER = "Retry-After";
   private static final String RATE_LIMITED = "{\"message\": \"You reached your request limit.\"}";
   private static final String DOWN = "DOWN";
+  private static final String RESTRICTED =
+      "{\"message\": \"The resource you are looking for is restricted.\"}";
   private static final String SERVER_DOWN = "{\"message\": \"The server is down.\"}";
   private static final Instant START = Instant.parse("2026-12-09T12:00:00Z");
   private static final Duration CIRCUIT_DEADLINE = QuickResilience.OPEN_FOR.multipliedBy(10);
@@ -127,7 +129,7 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   @CsvSource({
     "400, invalid-credentials",
     "401, access-denied",
-    "403, access-denied",
+    "403, restricted-competition",
     "404, unknown-competition",
     "409, unexpected-status"
   })
@@ -186,6 +188,30 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
     var _ = catchThrowable(() -> dataProvider.competition(DOWN));
 
     assertThat(dataProvider.acceptsCalls()).isFalse();
+  }
+
+  @Test
+  void restrictedCompetitionLeavesTheCircuitClosed() {
+    DataProvider dataProvider = newDataProvider();
+    answer(PL, 403, RESTRICTED);
+
+    for (int call = 0; call < QuickResilience.CIRCUIT_WINDOW; call++) {
+      var _ = catchThrowable(() -> dataProvider.competition(PL));
+    }
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
+  }
+
+  @Test
+  void restrictedCompetitionWhileHalfOpenClosesTheCircuit() {
+    DataProvider dataProvider = newDataProvider();
+    openCircuit(dataProvider);
+    await().atMost(CIRCUIT_DEADLINE).until(dataProvider::acceptsCalls);
+    answer(PL, 403, RESTRICTED);
+
+    var _ = catchThrowable(() -> dataProvider.competition(PL));
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
   }
 
   @Test
@@ -341,7 +367,7 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   @ParameterizedTest
   @CsvSource({
     "404, unknown-competition",
-    "403, access-denied",
+    "403, restricted-competition",
     "401, access-denied",
     "429, rate-limited",
     "500, server-error",

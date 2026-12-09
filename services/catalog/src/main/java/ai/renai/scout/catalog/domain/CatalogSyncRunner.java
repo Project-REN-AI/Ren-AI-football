@@ -116,6 +116,31 @@ public final class CatalogSyncRunner {
   }
 
   /**
+   * Records the end of {@code started}, which this runner started but will never run, with no
+   * outcome, and releases its lock, so that the next sync need not wait for the lock to expire.
+   *
+   * @throws IllegalArgumentException if this runner did not start {@code started}, or already ran
+   *     it
+   */
+  public void abandon(CatalogSync started) {
+    HeldCatalogLock owned = owned(started);
+    try {
+      syncs.save(withOutcomes(started, clock.now(), List.of()));
+    } finally {
+      held.remove(started.id());
+      owned.release();
+    }
+  }
+
+  private HeldCatalogLock owned(CatalogSync started) {
+    HeldCatalogLock owned = held.get(started.id());
+    if (owned == null) {
+      throw new IllegalArgumentException("this runner holds no lock for the sync " + started.id());
+    }
+    return owned;
+  }
+
+  /**
    * Renews the lock of each sync still running once a third of its TTL has passed since the last
    * renewal, by the clock. A sync whose renewal the lock refuses or fails has lost the lock; the
    * failure of a renewal is then thrown.
@@ -158,10 +183,7 @@ public final class CatalogSyncRunner {
    *     it
    */
   public CatalogSync run(CatalogSync started) {
-    HeldCatalogLock owned = held.get(started.id());
-    if (owned == null) {
-      throw new IllegalArgumentException("this runner holds no lock for the sync " + started.id());
-    }
+    HeldCatalogLock owned = owned(started);
     List<CompetitionOutcome> outcomes = new ArrayList<>();
     CatalogSync current = started;
     try {

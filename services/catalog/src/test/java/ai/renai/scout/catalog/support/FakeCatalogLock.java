@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog.support;
 
 import ai.renai.scout.catalog.domain.CatalogLock;
+import ai.renai.scout.catalog.domain.CatalogLockFailure;
 import ai.renai.scout.catalog.domain.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -66,7 +67,7 @@ public final class FakeCatalogLock implements CatalogLock {
     return heldBy() != null;
   }
 
-  /** Makes every later use of the lock fail with an {@link IllegalStateException}. */
+  /** Makes every later use of the lock fail with a {@link CatalogLockFailure}. */
   public synchronized void breakDown() {
     broken = true;
   }
@@ -83,7 +84,8 @@ public final class FakeCatalogLock implements CatalogLock {
 
   private void reachable() {
     if (broken) {
-      throw new IllegalStateException("the test broke the lock");
+      throw new CatalogLockFailure(
+          "the test broke the lock", new IllegalStateException("the lock is broken"));
     }
   }
 }

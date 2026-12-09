@@ -2,12 +2,16 @@
 package ai.renai.scout.catalog.adapter.redis;
 
 import ai.renai.scout.catalog.domain.CatalogLock;
+import ai.renai.scout.catalog.domain.CatalogLockFailure;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -63,30 +67,47 @@ public final class RedisCatalogLock implements CatalogLock {
     byte[] rawKey = key.getBytes(StandardCharsets.UTF_8);
     byte[] token = owner.toString().getBytes(StandardCharsets.UTF_8);
     return Boolean.TRUE.equals(
-        redis.execute(
-            (RedisCallback<Boolean>)
-                connection ->
-                    connection
-                        .stringCommands()
-                        .set(
-                            rawKey,
-                            token,
-                            Expiration.milliseconds(timeToLive.toMillis()),
-                            SetOption.ifAbsent())));
+        reach(
+            "acquire",
+            () ->
+                redis.execute(
+                    (RedisCallback<Boolean>)
+                        connection ->
+                            connection
+                                .stringCommands()
+                                .set(
+                                    rawKey,
+                                    token,
+                                    Expiration.milliseconds(timeToLive.toMillis()),
+                                    SetOption.ifAbsent()))));
   }
 
   @Override
   public boolean renew(UUID owner) {
     return Objects.requireNonNull(
-            redis.execute(
-                RENEW_SCRIPT, keys, owner.toString(), String.valueOf(timeToLive.toMillis())),
+            reach(
+                "renew",
+                () ->
+                    redis.execute(
+                        RENEW_SCRIPT,
+                        keys,
+                        owner.toString(),
+                        String.valueOf(timeToLive.toMillis()))),
             "Redis answers a script outside a pipeline or transaction")
         == 1;
   }
 
   @Override
   public void release(UUID owner) {
-    var _ = redis.execute(RELEASE_SCRIPT, keys, owner.toString());
+    var _ = reach("release", () -> redis.execute(RELEASE_SCRIPT, keys, owner.toString()));
+  }
+
+  private static <T> @Nullable T reach(String operation, Supplier<@Nullable T> command) {
+    try {
+      return command.get();
+    } catch (DataAccessException e) {
+      throw new CatalogLockFailure("could not " + operation + " the catalog lock in Redis", e);
+    }
   }
 
   @Override

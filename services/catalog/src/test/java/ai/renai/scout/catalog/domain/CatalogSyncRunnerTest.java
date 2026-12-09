@@ -456,6 +456,6 @@ class CatalogSyncRunnerTest {
 
     assertThat(List.of(renewal.getClass(), finished.outcomes()))
         .containsExactly(
-            IllegalStateException.class, List.of(CompetitionOutcome.failed(PL, LOCK_LOST)));
+            CatalogLockFailure.class, List.of(CompetitionOutcome.failed(PL, LOCK_LOST)));
   }
 }

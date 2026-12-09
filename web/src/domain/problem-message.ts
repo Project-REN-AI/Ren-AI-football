@@ -17,6 +17,7 @@ const MESSAGES = new Map(
     "catalog.season-not-found": "Não encontramos essa Temporada.",
     "catalog.match-not-found": "Não encontramos essa Partida.",
     "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
+    "catalog.sync-in-progress": "Já há uma Sincronização do Catálogo rodando. Acompanhe o desfecho dela.",
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;

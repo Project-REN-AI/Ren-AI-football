@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.CatalogSyncRunner;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DailySchedule;
 import ai.renai.scout.catalog.domain.SyncTrigger;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -21,7 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-class DailySyncTickerTest {
+class TickerTest {
 
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
   private final FakeClock clock = new FakeClock(Instant.parse("2026-01-01T00:00:00Z"));
@@ -34,11 +35,13 @@ class DailySyncTickerTest {
             new CompetitionCatalog(new FakeCatalogStore(), syncs, ids),
             new FakeDataProvider(),
             syncs,
+            new FakeCatalogLock(clock),
             clock,
             ids,
             List.of("PL"),
             new DailySchedule(LocalTime.of(4, 17)));
-    try (DailySyncTicker ticker = new DailySyncTicker(runner, Duration.ofMillis(20))) {
+    try (Ticker ticker =
+        new Ticker("catalog-sync-tick", runner::runScheduledIfDue, Duration.ofMillis(20))) {
       ticker.start();
       ticker.stop();
       ticker.start();

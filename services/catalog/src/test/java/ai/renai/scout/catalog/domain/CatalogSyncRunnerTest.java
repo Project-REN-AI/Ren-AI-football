@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -51,6 +52,9 @@ class CatalogSyncRunnerTest {
   private static final List<CompetitionOutcome> SYNCED_PL =
       List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null, SECOND_ID));
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
+  private static final UUID OTHER_REPLICA = UUID.fromString("01900000-0000-7000-8000-0000000000ff");
+  private static final UUID THIRD_REPLICA = UUID.fromString("01900000-0000-7000-8000-0000000000fe");
+  private static final String LOCK_LOST = "lock-lost";
 
   private final FakeCatalogStore catalogStore = new FakeCatalogStore();
   private final FakeIdGenerator ids = new FakeIdGenerator();
@@ -58,12 +62,14 @@ class CatalogSyncRunnerTest {
   private final CompetitionCatalog catalog = new CompetitionCatalog(catalogStore, syncs, ids);
   private final FakeDataProvider dataProvider = new FakeDataProvider();
   private final FakeClock clock = new FakeClock(START);
+  private final FakeCatalogLock lock = new FakeCatalogLock(clock);
 
   private CatalogSyncRunner runner(String... competitions) {
     return new CatalogSyncRunner(
         catalog,
         dataProvider,
         syncs,
+        lock,
         clock,
         ids,
         List.of(competitions),
@@ -402,5 +408,123 @@ class CatalogSyncRunnerTest {
         .contains(
             new CatalogSync(
                 SYNC_ID, SyncTrigger.MANUAL, START, START, List.of(PL, BL1), SYNCED_PL));
+  }
+
+  @Test
+  void syncHoldsTheLockUntilItEnds() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+    final boolean otherWhileRunning = lock.acquire(OTHER_REPLICA);
+
+    runner.run(started);
+
+    assertThat(List.of(otherWhileRunning, lock.acquire(OTHER_REPLICA)))
+        .containsExactly(false, true);
+  }
+
+  @Test
+  void manualSyncWhileAnotherHoldsTheLockIsSyncInProgressAndRecordsNothing() {
+    lock.acquire(OTHER_REPLICA);
+    CatalogSyncRunner runner = runner(PL);
+
+    CatalogSyncInProgressError error =
+        catchThrowableOfType(
+            CatalogSyncInProgressError.class,
+            () -> runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(List.of(error.code(), syncs.latest()))
+        .containsExactly(new ProblemCode("catalog.sync-in-progress"), Optional.empty());
+  }
+
+  @Test
+  void scheduledSyncWhileAnotherHoldsTheLockSkipsItsTurnAndRecordsNothing() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    clock.advance(Duration.ofHours(4).plusMinutes(17));
+    lock.acquire(OTHER_REPLICA);
+    final Optional<CatalogSync> whileHeld = runner.runScheduledIfDue();
+    final Optional<CatalogSync> recorded = syncs.latest();
+    lock.release(OTHER_REPLICA);
+    clock.advance(Duration.ofMinutes(1));
+
+    Optional<CatalogSync> laterThatDay = runner.runScheduledIfDue();
+
+    assertThat(List.of(whileHeld, recorded, laterThatDay))
+        .containsExactly(Optional.empty(), Optional.empty(), Optional.empty());
+  }
+
+  @Test
+  void syncRenewsItsLockOnceOneThirdOfTheTtlPassed() {
+    CatalogSyncRunner runner = runner(PL);
+    runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(19));
+    runner.renewLocksIfDue();
+    clock.advance(Duration.ofSeconds(1));
+    runner.renewLocksIfDue();
+    clock.advance(Duration.ofSeconds(59));
+
+    assertThat(lock.acquire(OTHER_REPLICA)).isFalse();
+  }
+
+  @Test
+  void syncDoesNotRenewItsLockBeforeOneThirdOfTheTtlPassed() {
+    CatalogSyncRunner runner = runner(PL);
+    runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(19));
+    runner.renewLocksIfDue();
+    clock.advance(Duration.ofSeconds(41));
+
+    assertThat(lock.acquire(OTHER_REPLICA)).isTrue();
+  }
+
+  @Test
+  void syncThatLostItsLockStopsBeforeTheNextCallToTheDataProvider() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(BL1, BUNDESLIGA);
+    CatalogSyncRunner runner = runner(PL, BL1);
+    final CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(60));
+    lock.acquire(OTHER_REPLICA);
+    runner.renewLocksIfDue();
+
+    CatalogSync finished = runner.run(started);
+
+    assertThat(List.of(finished.outcomes(), catalog.competitions(FIRST_PAGE).items()))
+        .containsExactly(
+            List.of(
+                CompetitionOutcome.failed(PL, LOCK_LOST),
+                CompetitionOutcome.failed(BL1, LOCK_LOST)),
+            List.of());
+  }
+
+  @Test
+  void syncThatLostItsLockLeavesTheLockOfTheNewOwner() {
+    CatalogSyncRunner runner = runner(PL);
+    final CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(60));
+    lock.acquire(OTHER_REPLICA);
+    runner.renewLocksIfDue();
+
+    runner.run(started);
+
+    assertThat(lock.acquire(THIRD_REPLICA)).isFalse();
+  }
+
+  @Test
+  void syncWhoseLockCannotBeRenewedCountsItAsLost() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    CatalogSyncRunner runner = runner(PL);
+    final CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
+    clock.advance(Duration.ofSeconds(20));
+    lock.breakDown();
+    Throwable renewal = catchThrowable(runner::renewLocksIfDue);
+    lock.clear();
+
+    CatalogSync finished = runner.run(started);
+
+    assertThat(List.of(renewal.getClass(), finished.outcomes()))
+        .containsExactly(
+            CatalogLockFailure.class, List.of(CompetitionOutcome.failed(PL, LOCK_LOST)));
   }
 }

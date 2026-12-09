@@ -8,6 +8,7 @@ import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.CatalogPostgres;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeDataProvider;
 import java.io.IOException;
 import java.net.URI;
@@ -35,7 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "catalog-sync.competitions=PL")
-@Import(FakeDataProvider.class)
+@Import({FakeCatalogLock.class, FakeDataProvider.class})
 class CatalogSyncPostgresHttpTest {
 
   private static final CatalogPostgres POSTGRES = new CatalogPostgres();

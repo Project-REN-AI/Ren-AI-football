@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.adapter.http;
 
+import ai.renai.scout.catalog.domain.CatalogSyncInProgressError;
 import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
@@ -78,27 +79,37 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
   private static final String METHOD_NOT_ALLOWED_DETAIL =
       "The resource does not support this method; see the Allow header.";
   private static final Map<ProblemCode, RegisteredProblem> REGISTERED_PROBLEMS =
-      Map.of(
-          INTERNAL_ERROR,
-          new RegisteredProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Error"),
-          INVALID_REQUEST,
-          new RegisteredProblem(HttpStatus.BAD_REQUEST, "Invalid Request"),
-          NOT_FOUND,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Not Found"),
-          METHOD_NOT_ALLOWED,
-          new RegisteredProblem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed"),
-          CompetitionNotFoundError.CODE,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Competition Not Found"),
-          SeasonNotFoundError.CODE,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Season Not Found"),
-          MatchNotFoundError.CODE,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found"),
-          CatalogSyncNotFoundError.CODE,
-          new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found"),
-          UnknownCompetitionError.CODE,
-          new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition"),
-          DataProviderUnavailableError.CODE,
-          new RegisteredProblem(HttpStatus.SERVICE_UNAVAILABLE, "Dependency Unavailable"));
+      Map.ofEntries(
+          Map.entry(
+              INTERNAL_ERROR,
+              new RegisteredProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Error")),
+          Map.entry(
+              INVALID_REQUEST, new RegisteredProblem(HttpStatus.BAD_REQUEST, "Invalid Request")),
+          Map.entry(NOT_FOUND, new RegisteredProblem(HttpStatus.NOT_FOUND, "Not Found")),
+          Map.entry(
+              METHOD_NOT_ALLOWED,
+              new RegisteredProblem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed")),
+          Map.entry(
+              CompetitionNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Competition Not Found")),
+          Map.entry(
+              SeasonNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Season Not Found")),
+          Map.entry(
+              MatchNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found")),
+          Map.entry(
+              CatalogSyncNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found")),
+          Map.entry(
+              CatalogSyncInProgressError.CODE,
+              new RegisteredProblem(HttpStatus.CONFLICT, "Catalog Sync In Progress")),
+          Map.entry(
+              UnknownCompetitionError.CODE,
+              new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition")),
+          Map.entry(
+              DataProviderUnavailableError.CODE,
+              new RegisteredProblem(HttpStatus.SERVICE_UNAVAILABLE, "Dependency Unavailable")));
 
   private final Tracer tracer;
 

@@ -9,7 +9,9 @@ import ai.renai.scout.catalog.adapter.footballdata.FootballDataResiliencePropert
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
+import ai.renai.scout.catalog.adapter.redis.RedisCatalogLock;
 import ai.renai.scout.catalog.adapter.redis.RedisTokenBucket;
+import ai.renai.scout.catalog.domain.CatalogLock;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
@@ -34,7 +36,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
  * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
  * which the service reads only when it has the key, through the token bucket of that key in Redis,
- * with retry and a circuit breaker.
+ * with retry and a circuit breaker. The lock of the catalog is in the same Redis.
  */
 @AutoConfiguration(after = {DataSourceAutoConfiguration.class, DataRedisAutoConfiguration.class})
 @EnableConfigurationProperties({
@@ -43,6 +45,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
   FootballDataResilienceProperties.class
 })
 public class CatalogPortsAutoConfiguration {
+
+  // See ADR-0023
+  private static final Duration CATALOG_LOCK_TTL = Duration.ofSeconds(60);
 
   @Bean
   @ConditionalOnMissingBean
@@ -84,6 +89,12 @@ public class CatalogPortsAutoConfiguration {
       FootballDataQuotaProperties quota) {
     return new RedisTokenBucket(
         redis, properties.apiKey(), quota.perMinute(), Duration.ofMinutes(1));
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  CatalogLock catalogLock(StringRedisTemplate redis) {
+    return new RedisCatalogLock(redis, CATALOG_LOCK_TTL);
   }
 
   @Bean

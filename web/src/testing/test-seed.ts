@@ -2,7 +2,7 @@
 
 import { randomInt } from "node:crypto";
 
-const SEED_VARIABLE = "SCOUT_TEST_SEED";
+const SEED_VARIABLE = "REN_FOOTBALL_TEST_SEED";
 
 function parseSeed(value: string): number {
   const seed = Number(value);
@@ -13,9 +13,9 @@ function parseSeed(value: string): number {
 }
 
 /**
- * Seed of this test run: `SCOUT_TEST_SEED` from `env` when set. Otherwise draws one, writes it back to `env` so the
+ * Seed of this test run: `REN_FOOTBALL_TEST_SEED` from `env` when set. Otherwise draws one, writes it back to `env` so the
  * rest of the run shares it, and prints it to stderr so the run can be reproduced.
- * Throws when `SCOUT_TEST_SEED` is not a non-negative integer.
+ * Throws when `REN_FOOTBALL_TEST_SEED` is not a non-negative integer.
  */
 export function testSeed(env: Record<string, string | undefined> = process.env): number {
   const given = env[SEED_VARIABLE];

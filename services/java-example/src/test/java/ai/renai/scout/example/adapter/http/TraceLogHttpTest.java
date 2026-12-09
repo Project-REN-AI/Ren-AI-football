@@ -32,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Execution(ExecutionMode.SAME_THREAD)
 class TraceLogHttpTest {
 
-  private static final String GREETING = "/greetings?name=Scout";
+  private static final String GREETING = "/greetings?name=Ren%20Football";
   private static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
   private static final String PARENT_SPAN_ID = "b7ad6b7169203331";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-" + PARENT_SPAN_ID + "-01";

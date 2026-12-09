@@ -36,7 +36,7 @@ class HealthProbeHttpTest {
 
   private static final String TRACEPARENT =
       "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-  private static final String GREETING = "/greetings?name=Scout";
+  private static final String GREETING = "/greetings?name=Ren%20Football";
   private static final String REQUEST_DURATION = "http.server.request.duration";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 

@@ -8,13 +8,13 @@ import java.util.Random;
 import java.util.function.LongSupplier;
 
 /**
- * The seed of every random draw in a test run, read from {@code SCOUT_TEST_SEED} so that a run
- * reproduces by exporting the same value.
+ * The seed of every random draw in a test run, read from {@code REN_FOOTBALL_TEST_SEED} so that a
+ * run reproduces by exporting the same value.
  */
 public final class TestSeed {
 
   /** The environment variable the seed of the run is read from. */
-  public static final String VARIABLE = "SCOUT_TEST_SEED";
+  public static final String VARIABLE = "REN_FOOTBALL_TEST_SEED";
 
   private static final long MAX_DRAWN_SEED = Integer.MAX_VALUE;
 
@@ -35,11 +35,11 @@ public final class TestSeed {
   }
 
   /**
-   * Returns the integer in {@code SCOUT_TEST_SEED} of {@code environment}; when it is missing or
-   * blank, returns a seed from {@code draw} and prints {@code SCOUT_TEST_SEED=<seed>} to {@code
-   * out}, so the run can be reproduced.
+   * Returns the integer in {@code REN_FOOTBALL_TEST_SEED} of {@code environment}; when it is
+   * missing or blank, returns a seed from {@code draw} and prints {@code
+   * REN_FOOTBALL_TEST_SEED=<seed>} to {@code out}, so the run can be reproduced.
    *
-   * @throws IllegalArgumentException if {@code SCOUT_TEST_SEED} is not an integer
+   * @throws IllegalArgumentException if {@code REN_FOOTBALL_TEST_SEED} is not an integer
    */
   public static long resolve(Map<String, String> environment, LongSupplier draw, PrintStream out) {
     String value = environment.getOrDefault(VARIABLE, "").strip();

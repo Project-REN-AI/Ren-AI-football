@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/problem/schema.json",
   "title": "Problem",
-  "description": "Body of every Scout HTTP error response (RFC 9457 Problem Details, media type application/problem+json), identified by its ProblemCode. See ADR-0008.",
+  "description": "Body of every Ren Football HTTP error response (RFC 9457 Problem Details, media type application/problem+json), identified by its ProblemCode. See ADR-0008.",
   "type": "object",
   "required": [
     "type",

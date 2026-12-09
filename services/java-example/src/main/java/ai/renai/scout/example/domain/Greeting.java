@@ -25,7 +25,7 @@ public record Greeting(String name) {
     return new Greeting(name);
   }
 
-  /** Returns the greeting sentence, such as {@code Hello, Scout!}. */
+  /** Returns the greeting sentence, such as {@code Hello, Ren Football!}. */
   public String text() {
     return "Hello, " + name + "!";
   }

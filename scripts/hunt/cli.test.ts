@@ -55,7 +55,7 @@ describe("hunt CLI", () => {
     const runs = join(dir, "runs.log");
 
     const { exitCode, output } = await runHunt(
-      huntArgs(result, ["--repeat", "3"], `echo "seed=$SCOUT_TEST_SEED" >> ${runs}`),
+      huntArgs(result, ["--repeat", "3"], `echo "seed=$REN_FOOTBALL_TEST_SEED" >> ${runs}`),
       { nextSeed: seeds("11", "22", "33") },
     );
 
@@ -68,7 +68,7 @@ describe("hunt CLI", () => {
   it("stops at the first failing run and records it with its seed and the command that reproduces it", async () => {
     const dir = workspace();
     const result = join(dir, "run-result.json");
-    const command = `echo x >> ${join(dir, "runs.log")}; [ "$SCOUT_TEST_SEED" != 22 ]`;
+    const command = `echo x >> ${join(dir, "runs.log")}; [ "$REN_FOOTBALL_TEST_SEED" != 22 ]`;
 
     const { exitCode, output } = await runHunt(huntArgs(result, ["--repeat", "3"], command), {
       nextSeed: seeds("11", "22", "33"),

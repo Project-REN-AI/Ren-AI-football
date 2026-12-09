@@ -6,7 +6,7 @@ import { FONT_VARIABLES } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Scout",
+  title: "Ren Football",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

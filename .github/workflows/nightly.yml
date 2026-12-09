@@ -265,7 +265,7 @@ jobs:
           context=""
           if [ "$LANGUAGE" = java ]; then context="--build-context maven-home=$HOME/.m2"; fi
           c4 --check image --kind build -- \
-            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- docker build --progress plain $context --file $TARGET_PATH/Dockerfile --tag scout-$TARGET:nightly ."
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- docker build --progress plain $context --file $TARGET_PATH/Dockerfile --tag ren-football-$TARGET:nightly ."
         env:
           LANGUAGE: ${{ matrix.target.language }}
 

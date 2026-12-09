@@ -9,7 +9,7 @@ const headerGetter: TextMapGetter<Headers> = {
   get: (headers, key) => headers.get(key) ?? undefined,
 };
 
-const tracer = trace.getTracer("@scout/web");
+const tracer = trace.getTracer("@ren-football/web");
 
 function parentContext(request: Request): Context {
   const active = context.active();

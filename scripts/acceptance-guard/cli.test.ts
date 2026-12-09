@@ -84,7 +84,7 @@ describe("acceptance guard CLI", () => {
       const base = commit("base");
       write(FEATURE, PENDING_GREETING);
       write("services/go-example/internal/greeting/greeting.go", "package greeting\n\nfunc Greet() {}\n");
-      write("README.md", "# Scout\n");
+      write("README.md", "# Ren Football\n");
       const target = commit("add pending scenario and its implementation");
 
       const { exitCode, output } = guard(base, target, ACCEPTANCE_TITLE);

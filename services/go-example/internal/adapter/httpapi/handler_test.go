@@ -68,7 +68,7 @@ func TestServeMuxRepliesOtherThanNotFoundAndMethodNotAllowedPassThrough(t *testi
 		method, target string
 		wantStatus     int
 	}{
-		{method: http.MethodGet, target: "/x/../greetings?name=Scout", wantStatus: http.StatusTemporaryRedirect},
+		{method: http.MethodGet, target: "/x/../greetings?name=Ren%20Football", wantStatus: http.StatusTemporaryRedirect},
 		{method: http.MethodPost, target: "/x/../greetings", wantStatus: http.StatusTemporaryRedirect},
 		{method: http.MethodPost, target: "//greetings", wantStatus: http.StatusTemporaryRedirect},
 		{method: http.MethodGet, target: "*", wantStatus: http.StatusBadRequest},
@@ -90,7 +90,7 @@ func TestServeMuxRepliesOtherThanNotFoundAndMethodNotAllowedPassThrough(t *testi
 func TestWrongMethodIsAMethodNotAllowedProblemWithAllow(t *testing.T) {
 	t.Parallel()
 
-	got := serveMethod(t, domain.Greet, http.MethodPost, "/greetings?name=Scout")
+	got := serveMethod(t, domain.Greet, http.MethodPost, "/greetings?name=Ren%20Football")
 
 	assertProblem(t, got, http.StatusMethodNotAllowed, "common.method-not-allowed")
 	assertLogLine(t, got, "INFO", "")
@@ -117,7 +117,7 @@ func TestUnexpectedErrorIsAnInternalProblemThatHidesTheCause(t *testing.T) {
 		return "", errors.New("pq: password authentication failed for user secret-7f3a")
 	}
 
-	got := serve(t, failing, "/greetings?name=Scout")
+	got := serve(t, failing, "/greetings?name=Ren%20Football")
 
 	assertProblem(t, got, http.StatusInternalServerError, "common.internal-error")
 	assertHidden(t, got, "secret-7f3a")
@@ -135,7 +135,7 @@ func TestUnmappedDomainErrorIsAnInternalProblemLoggedWithItsCode(t *testing.T) {
 		return "", domain.NewDomainError("example.unmapped-rule", "rule secret-9c1e broken")
 	}
 
-	got := serve(t, unmapped, "/greetings?name=Scout")
+	got := serve(t, unmapped, "/greetings?name=Ren%20Football")
 
 	assertProblem(t, got, http.StatusInternalServerError, "common.internal-error")
 	assertHidden(t, got, "secret-9c1e", "example.unmapped-rule")

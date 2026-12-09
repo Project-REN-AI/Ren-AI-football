@@ -153,7 +153,7 @@ describe("skip cross-check CLI", () => {
 
   it("files nothing when a root change made every service affected", async () => {
     const base = commit("base");
-    write("package.json", '{"name":"scout"}\n');
+    write("package.json", '{"name":"ren-football"}\n');
     const target = commit("change the root");
 
     const { tracker } = await crossCheck(["--base", base, "--target", target, runResult(failure("catalog"))]);

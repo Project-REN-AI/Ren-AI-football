@@ -30,11 +30,11 @@ services:
     image: postgres:18${DIGEST}
     mem_limit: 1g
   api:
-    image: scout/api${DIGEST}
+    image: ren-football/api${DIGEST}
     mem_limit: 6g
     profiles: [api]
   ingest:
-    image: scout/ingest${DIGEST}
+    image: ren-football/ingest${DIGEST}
     mem_limit: 512m
     profiles: [ingest, api]
 `,
@@ -48,7 +48,7 @@ services:
   });
 
   it("passes the skeleton with no services", () => {
-    const { exitCode, output } = runComposeBudget({ "compose.yaml": "name: scout\nservices: {}\n" });
+    const { exitCode, output } = runComposeBudget({ "compose.yaml": "name: ren-football\nservices: {}\n" });
 
     expect(exitCode).toBe(0);
     expect(output).toContain("compose budget: ok");
@@ -59,7 +59,7 @@ services:
       "compose.yaml": `
 services:
   model:
-    image: scout/model${DIGEST}
+    image: ren-football/model${DIGEST}
     mem_limit: 10GiB
     profiles: [ml]
 `,
@@ -77,11 +77,11 @@ services:
     image: postgres:18${DIGEST}
     mem_limit: 2g
   model:
-    image: scout/model${DIGEST}
+    image: ren-football/model${DIGEST}
     mem_limit: 8704m
     profiles: [ml]
   api:
-    image: scout/api${DIGEST}
+    image: ren-football/api${DIGEST}
     mem_limit: 1g
     profiles: [api]
 `,
@@ -181,7 +181,7 @@ services:
 
   it("passes the local tag of a service built from a Dockerfile", () => {
     const { exitCode, output } = runComposeBudget({
-      "compose.yaml": "services:\n  api:\n    build: .\n    image: scout/api:dev\n    mem_limit: 128m\n",
+      "compose.yaml": "services:\n  api:\n    build: .\n    image: ren-football/api:dev\n    mem_limit: 128m\n",
       Dockerfile: "FROM scratch\n",
     });
 

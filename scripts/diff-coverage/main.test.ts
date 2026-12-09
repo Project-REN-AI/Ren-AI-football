@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const CLI = fileURLToPath(new URL("./main.ts", import.meta.url));
 const PYTHON = "services/scouting";
 const JAVA = "services/catalog";
-const JAVA_FILE = `${JAVA}/src/main/java/ai/renai/scout/catalog/Catalog.java`;
+const JAVA_FILE = `${JAVA}/src/main/java/ai/renai/football/catalog/Catalog.java`;
 const GO = "services/ingestion";
 const GO_MODULE = "github.com/Project-REN-AI/Ren-AI-football/services/ingestion";
 
@@ -163,7 +163,7 @@ describe("diff coverage CLI", () => {
         JAVA,
         base,
         target,
-        report("jacoco.xml", jacoco("ai/renai/scout/catalog", "Catalog.java", hits)),
+        report("jacoco.xml", jacoco("ai/renai/football/catalog", "Catalog.java", hits)),
       );
 
       expect(output).toContain("100.0% (10/10 ");
@@ -178,7 +178,7 @@ describe("diff coverage CLI", () => {
         JAVA,
         base,
         target,
-        report("jacoco.xml", jacoco("ai/renai/scout/catalog", "Catalog.java", hits)),
+        report("jacoco.xml", jacoco("ai/renai/football/catalog", "Catalog.java", hits)),
       );
 
       expect(output).toContain("80.0% (8/10 ");

@@ -271,7 +271,7 @@ describe("pre-push CLI", () => {
     write("web/app.ts", "export const x = 2;\n");
     const target = commit("change web");
 
-    const { exitCode, output } = prePush(pushLine(target), "upstream", "git@example.com:scout.git");
+    const { exitCode, output } = prePush(pushLine(target), "upstream", "git@example.com:ren-football.git");
 
     expect(output).toContain("affected services: web");
     expect(exitCode).toBe(0);

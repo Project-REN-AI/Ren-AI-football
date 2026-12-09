@@ -10,7 +10,7 @@ describe("HomePage", () => {
   it("names the product in the main heading", () => {
     render(<HomePage />);
 
-    expect(screen.queryByRole("heading", { level: 1, name: "Scout" })).not.toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Ren Football" })).not.toBeNull();
   });
 
   it("announces the scoreboard by its accessible name", () => {

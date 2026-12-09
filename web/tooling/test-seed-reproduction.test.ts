@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
-const C3_COMMAND = "vitest run --project 'unit*' --sequence.shuffle --sequence.seed=$SCOUT_TEST_SEED";
+const C3_COMMAND = "vitest run --project 'unit*' --sequence.shuffle --sequence.seed=$REN_FOOTBALL_TEST_SEED";
 const fixtures: string[] = [];
 let runs = 0;
 
@@ -47,7 +47,7 @@ function runSuite(root: string, command: string, seed?: string): Run {
     ...process.env,
     PATH: `${join(web, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
     ORDER_LOG: log,
-    SCOUT_TEST_SEED: seed,
+    REN_FOOTBALL_TEST_SEED: seed,
   };
   for (const name of Object.keys(env)) if (name.startsWith("VITEST") || env[name] === undefined) delete env[name];
   const run = spawnSync("sh", ["-c", `${command} --config ${join(web, "vitest.config.ts")} --root ${root}`], {
@@ -59,7 +59,7 @@ function runSuite(root: string, command: string, seed?: string): Run {
   return { log: readFileSync(log, "utf8").trim().split("\n"), stderr: run.stderr };
 }
 
-describe("SCOUT_TEST_SEED in the web test run", () => {
+describe("REN_FOOTBALL_TEST_SEED in the web test run", () => {
   it("makes the C3 command repeat the same test order and the same seed", () => {
     const root = suiteFixture();
 
@@ -75,7 +75,7 @@ describe("SCOUT_TEST_SEED in the web test run", () => {
     const root = suiteFixture();
 
     const drawn = runSuite(root, "vitest run --project 'unit*' --sequence.shuffle");
-    const seed = /SCOUT_TEST_SEED=(\d+)/.exec(drawn.stderr)?.[1];
+    const seed = /REN_FOOTBALL_TEST_SEED=(\d+)/.exec(drawn.stderr)?.[1];
 
     expect(seed).toBeDefined();
     expect(drawn.log.every((line) => line.startsWith(`${seed} `))).toBe(true);

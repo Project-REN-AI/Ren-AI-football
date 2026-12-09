@@ -27,7 +27,7 @@ var spanIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 func TestRequestLogCarriesTheTraceOfTheIncomingTraceparent(t *testing.T) {
 	t.Parallel()
 
-	_, stdout := serve(t, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greetings?name=Scout", nil))
+	_, stdout := serve(t, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greetings?name=Ren%20Football", nil))
 
 	line := logLineWithTraceID(t, stdout, knownTraceID)
 
@@ -56,7 +56,7 @@ func TestRequestLogCarriesTheTraceOfTheIncomingTraceparent(t *testing.T) {
 func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 	t.Parallel()
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/greetings?name=Scout", strings.NewReader("body-secret-7f3a"))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/greetings?name=Ren%20Football", strings.NewReader("body-secret-7f3a"))
 	request.Header.Set("Authorization", "Bearer token-secret-9c1e")
 
 	_, stdout := serve(t, request)

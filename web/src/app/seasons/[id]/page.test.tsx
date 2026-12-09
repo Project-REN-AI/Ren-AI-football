@@ -14,7 +14,14 @@ async function show(searchParams: Record<string, string> = {}): Promise<void> {
   render(await SeasonPage({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve(searchParams) }));
 }
 
-function answerSeason(name: "updated" | "neverUpdated", matches: "threeMatches" | "empty"): void {
+const ARSENAL_ID = "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b";
+const TEAMS = `/seasons/${ID}/teams?offset=0&limit=200`;
+
+function answerSeason(
+  name: "updated" | "neverUpdated",
+  matches: "threeMatches" | "empty",
+  teams: "twoTeams" | "empty" = "twoTeams",
+): void {
   server().answer(`/seasons/${ID}`, { status: 200, body: { ...catalogExample("getSeason", name), id: ID } });
   server().answer(`/competitions/${COMPETITION_ID}`, {
     status: 200,
@@ -24,10 +31,11 @@ function answerSeason(name: "updated" | "neverUpdated", matches: "threeMatches" 
     status: 200,
     body: catalogExample("listSeasonMatches", matches),
   });
+  server().answer(TEAMS, { status: 200, body: catalogExample("listSeasonTeams", teams) });
 }
 
 describe("SeasonPage", () => {
-  it("lists the Matches by date in Brasília time, with their state and result", async () => {
+  it("lists the Matches by date in Brasília time, with their Teams, state and result", async () => {
     answerSeason("updated", "threeMatches");
 
     await show();
@@ -35,14 +43,64 @@ describe("SeasonPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Premier League 2025/26" })).toBeDefined();
     const rows = within(screen.getByRole("table", { name: "Partidas" })).getAllByRole("row");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "Data e horaEstadoResultado",
-      "15/08/2025 16:00Encerrada4 x 2",
-      "16/08/2025 08:30Adiada—",
-      "24/05/2026 12:00Agendada—",
+      "Data e horaMandanteVisitanteEstadoResultado",
+      "15/08/2025 16:00Arsenal FCChelsea FCEncerrada4 x 2",
+      "16/08/2025 08:30Arsenal FCChelsea FCAdiada—",
+      "24/05/2026 12:00Arsenal FCChelsea FCAgendada—",
     ]);
     expect(screen.getByRole("link", { name: "15/08/2025 16:00" }).getAttribute("href")).toBe(
       "/matches/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
     );
+  });
+
+  it("links each Team of a Match to the Team", async () => {
+    answerSeason("updated", "threeMatches");
+
+    await show();
+
+    const [home] = within(screen.getByRole("table", { name: "Partidas" })).getAllByRole("link", { name: "Arsenal FC" });
+    expect(home?.getAttribute("href")).toBe(`/teams/${ARSENAL_ID}`);
+  });
+
+  it("lists the Teams of the Season by their current name, each a link to the Team", async () => {
+    answerSeason("updated", "threeMatches");
+
+    await show();
+
+    const teams = within(screen.getByRole("table", { name: "Times" }));
+    expect(teams.getAllByRole("row").map((row) => row.textContent)).toEqual(["Time", "Arsenal", "Chelsea FC"]);
+    expect(teams.getByRole("link", { name: "Arsenal" }).getAttribute("href")).toBe(`/teams/${ARSENAL_ID}`);
+  });
+
+  it("says in words that the Season has no Team", async () => {
+    answerSeason("updated", "empty", "empty");
+
+    await show();
+
+    expect(screen.getByText("Nenhum Time nesta Temporada.")).toBeDefined();
+  });
+
+  it("says how many Teams it leaves out when the Season has more than it lists", async () => {
+    answerSeason("updated", "threeMatches");
+    server().answer(TEAMS, { status: 200, body: { ...catalogExample("listSeasonTeams", "twoTeams"), total: 202 } });
+
+    await show();
+
+    expect(screen.getByText("Mostrando 2 de 202 Times.")).toBeDefined();
+  });
+
+  it("still lists the Matches when its Teams cannot be read", async () => {
+    answerSeason("updated", "threeMatches");
+    server().answer(TEAMS, { status: 503, body: "down", contentType: "text/plain" });
+
+    await show();
+
+    expect(within(screen.getByRole("table", { name: "Partidas" })).getAllByRole("row")).toHaveLength(4);
+    expect(
+      within(screen.getByRole("alert")).getByText(
+        "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
+      ),
+    ).toBeDefined();
   });
 
   it("says when the Season was last updated, in Brasília time", async () => {
@@ -77,7 +135,7 @@ describe("SeasonPage", () => {
 
     await show();
 
-    expect(screen.getByRole("status").textContent).toBe("Nenhuma Partida nesta Temporada.");
+    expect(screen.getByText("Nenhuma Partida nesta Temporada.")).toBeDefined();
   });
 
   it("pages through the Matches", async () => {

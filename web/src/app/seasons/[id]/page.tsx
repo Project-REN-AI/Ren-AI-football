@@ -10,7 +10,10 @@ import {
   type SearchParams,
 } from "../../../components/catalog/catalog-page";
 import { MatchTable } from "../../../components/catalog/match-table";
+import { TeamList } from "../../../components/catalog/team-list";
 import { formatInstant } from "../../../domain/catalog-format";
+
+const TEAMS = { offset: 0, limit: 200 };
 
 export default async function SeasonPage({
   params,
@@ -30,9 +33,10 @@ export default async function SeasonPage({
     );
   }
   const { competition: competitionId, label, updatedAt } = season.value;
-  const [competition, matches] = await Promise.all([
+  const [competition, matches, teams] = await Promise.all([
     catalog.getCompetition(competitionId),
     catalog.listSeasonMatches(id, page.request),
+    catalog.listSeasonTeams(id, TEAMS),
   ]);
   const name = competition.ok ? competition.value.name : null;
   return (
@@ -47,14 +51,21 @@ export default async function SeasonPage({
       <p className="text-sm text-muted-foreground">
         {updatedAt === undefined ? "Ainda sem atualização" : `Atualizado em ${formatInstant(updatedAt)}`}
       </p>
-      {matches.ok ? (
-        <>
-          <MatchTable matches={matches.value.items} />
-          {listingPager(page.number, matches.value.total, (target) => `/seasons/${id}?page=${target}`)}
-        </>
-      ) : (
-        <CatalogFailureAlert failure={matches.failure} />
-      )}
+      <section className="grid gap-3">
+        <h2 className="font-display text-xl font-bold">Partidas</h2>
+        {matches.ok ? (
+          <>
+            <MatchTable matches={matches.value.items} />
+            {listingPager(page.number, matches.value.total, (target) => `/seasons/${id}?page=${target}`)}
+          </>
+        ) : (
+          <CatalogFailureAlert failure={matches.failure} />
+        )}
+      </section>
+      <section className="grid gap-3">
+        <h2 className="font-display text-xl font-bold">Times</h2>
+        {teams.ok ? <TeamList teams={teams.value} /> : <CatalogFailureAlert failure={teams.failure} />}
+      </section>
     </CatalogPage>
   );
 }

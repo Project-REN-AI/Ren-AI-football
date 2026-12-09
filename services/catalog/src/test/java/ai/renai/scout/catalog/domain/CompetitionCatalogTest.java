@@ -29,6 +29,7 @@ class CompetitionCatalogTest {
   private static final String PREMIER_LEAGUE_NAME = "Premier League";
   private static final String ENGLAND = "England";
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
+  private static final ProblemCode SEASON_NOT_FOUND = new ProblemCode("catalog.season-not-found");
   private static final ExternalReference PREMIER_LEAGUE =
       new ExternalReference(FOOTBALL_DATA, "2021");
   private static final ProvidedSeason SEASON_2025 =
@@ -57,8 +58,9 @@ class CompetitionCatalogTest {
 
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
   private final FakeClock clock = new FakeClock(FIRST_SYNC);
+  private final FakeCatalogStore store = new FakeCatalogStore();
   private final CompetitionCatalog catalog =
-      new CompetitionCatalog(new FakeCatalogStore(), syncs, new FakeIdGenerator(), clock);
+      new CompetitionCatalog(store, syncs, new FakeIdGenerator(), clock);
 
   @Test
   void recordsNewCompetitionUnderTheNextId() {
@@ -281,7 +283,7 @@ class CompetitionCatalogTest {
         catchThrowableOfType(SeasonNotFoundError.class, () -> catalog.season(SECOND_ID));
 
     assertThat(error)
-        .returns(new ProblemCode("catalog.season-not-found"), DomainError::code)
+        .returns(SEASON_NOT_FOUND, DomainError::code)
         .returns("No season has the id 01900000-0000-7000-8000-000000000002.", DomainError::detail);
   }
 
@@ -291,7 +293,7 @@ class CompetitionCatalogTest {
             catchThrowableOfType(
                     SeasonNotFoundError.class, () -> catalog.matches(FIRST_ID, FIRST_PAGE))
                 .code())
-        .isEqualTo(new ProblemCode("catalog.season-not-found"));
+        .isEqualTo(SEASON_NOT_FOUND);
   }
 
   @Test
@@ -327,7 +329,59 @@ class CompetitionCatalogTest {
             catchThrowableOfType(
                     SeasonNotFoundError.class, () -> catalog.teams(FIRST_ID, FIRST_PAGE))
                 .code())
-        .isEqualTo(new ProblemCode("catalog.season-not-found"));
+        .isEqualTo(SEASON_NOT_FOUND);
+  }
+
+  @Test
+  void findsThePlayerWithId() {
+    Player saka = new Player(FIFTH_ID, "Bukayo Saka", LocalDate.parse("2001-09-05"), "England");
+    store.savePlayer(saka, new ExternalReference("statsbomb", "3468"));
+
+    assertThat(catalog.player(FIFTH_ID)).isEqualTo(saka);
+  }
+
+  @Test
+  void playerWithUnknownIdIsThePlayerNotFoundError() {
+    PlayerNotFoundError error =
+        catchThrowableOfType(PlayerNotFoundError.class, () -> catalog.player(FIFTH_ID));
+
+    assertThat(error)
+        .returns(new ProblemCode("catalog.player-not-found"), DomainError::code)
+        .returns("No player has the id 01900000-0000-7000-8000-000000000005.", DomainError::detail);
+  }
+
+  @Test
+  void listsTheSquadOfTheTeamInTheSeason() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    Player saka = new Player(FIFTH_ID, "Bukayo Saka", null, null);
+    store.savePlayer(saka, new ExternalReference("statsbomb", "3468"));
+    SquadMembership membership = new SquadMembership(saka, THIRD_ID, SECOND_ID, 7, "Right Wing");
+    store.saveSquadMembership(membership);
+
+    assertThat(catalog.squad(THIRD_ID, SECOND_ID, FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(membership), FIRST_PAGE, 1));
+  }
+
+  @Test
+  void squadOfUnknownTeamIsTheTeamNotFoundError() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+
+    assertThat(
+            catchThrowableOfType(
+                    TeamNotFoundError.class, () -> catalog.squad(FIFTH_ID, SECOND_ID, FIRST_PAGE))
+                .code())
+        .isEqualTo(new ProblemCode("catalog.team-not-found"));
+  }
+
+  @Test
+  void squadInUnknownSeasonIsTheSeasonNotFoundError() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+
+    assertThat(
+            catchThrowableOfType(
+                    SeasonNotFoundError.class, () -> catalog.squad(THIRD_ID, FIFTH_ID, FIRST_PAGE))
+                .code())
+        .isEqualTo(SEASON_NOT_FOUND);
   }
 
   private static ProvidedCompetition premierLeague(String name, String area) {

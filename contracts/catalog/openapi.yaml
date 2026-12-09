@@ -5,7 +5,8 @@ info:
   version: 0.1.0
   description: >-
     Public read API of the football catalog: Competitions, their Seasons, the Teams and the Matches
-    of each Season, identified by their Ren Football id.
+    of each Season, the Players and the Squad of each Team in a Season, identified by their Ren
+    Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
     the Catalog Sync, are served only on the management port of the service, which the Compose
     file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
@@ -228,6 +229,86 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "404":
           description: "No Team has the id: catalog.team-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /teams/{id}/squad:
+    get:
+      operationId: listTeamSquad
+      summary: >-
+        Lists the Squad of one Team in one Season, one Squad Membership per Player, by the name of
+        the Player, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: season
+          in: query
+          required: true
+          description: Ren Football id of the Season, a UUID.
+          schema:
+            $ref: "#/components/schemas/Id"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Squad Memberships, by the name of the Player and then by its id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SquadMembershipPage"
+              examples:
+                squad:
+                  value:
+                    items:
+                      - player: { id: 5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d, name: Bukayo Saka }
+                        shirtNumber: 7
+                        position: Right Wing
+                      - player: { id: 6f708192-a3b4-45c6-97d8-f90a1b2c3d4e, name: Declan Rice }
+                    offset: 0
+                    limit: 50
+                    total: 2
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: >-
+            No Team has the id, catalog.team-not-found, or no Season has the id in season,
+            catalog.season-not-found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /players/{id}:
+    get:
+      operationId: getPlayer
+      summary: Returns one Player.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Player.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Player"
+              examples:
+                complete:
+                  value:
+                    id: 5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d
+                    name: Bukayo Saka
+                    dateOfBirth: "2001-09-05"
+                    nationality: England
+                nameOnly:
+                  value:
+                    id: 6f708192-a3b4-45c6-97d8-f90a1b2c3d4e
+                    name: Declan Rice
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Player has the id: catalog.player-not-found."
           content:
             application/problem+json:
               schema:
@@ -675,6 +756,74 @@ components:
           description: >-
             The name in force when the Match starts or, for a Match before the first name the
             catalog saw, that first name.
+    Player:
+      type: object
+      description: >-
+        An athlete who plays for one or more Teams over time. The date of birth and the nationality
+        are absent when the Data Provider does not give them. Neither a photo nor any other image.
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+        dateOfBirth:
+          $ref: "#/components/schemas/Date"
+        nationality:
+          type: string
+          minLength: 1
+          description: The nationality as the Data Provider gives it.
+    SquadPlayer:
+      type: object
+      description: The Player of a Squad Membership.
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+    SquadMembership:
+      type: object
+      description: >-
+        The link of a Player with a Team in a Season. The shirt number and the position are absent
+        when the Data Provider does not give them. A Player may have more than one Squad Membership
+        in the same Season.
+      required: [player]
+      additionalProperties: false
+      properties:
+        player:
+          $ref: "#/components/schemas/SquadPlayer"
+        shirtNumber:
+          type: integer
+          minimum: 0
+        position:
+          type: string
+          minLength: 1
+          description: The position as the Data Provider gives it.
+    SquadMembershipPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SquadMembership"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Players the Squad of the Team has in the Season.
     MatchStatus:
       type: string
       enum: [SCHEDULED, IN_PLAY, FINISHED, POSTPONED, CANCELLED]

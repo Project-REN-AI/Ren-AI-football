@@ -9,7 +9,9 @@ import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Player;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
 import ai.renai.scout.catalog.domain.TeamName;
 import java.sql.ResultSet;
@@ -46,6 +48,13 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static final String SEASON_TYPE = "season";
   private static final String TEAM_TYPE = "team";
   private static final String MATCH_TYPE = "match";
+  private static final String PLAYER_TYPE = "player";
+  private static final String PLAYER_COLUMNS =
+      "select p.id, p.name, p.date_of_birth, p.nationality from players p";
+  private static final String SQUAD_COLUMNS =
+      "select p.id, p.name, p.date_of_birth, p.nationality, sm.team_id, sm.season_id,"
+          + " sm.shirt_number, sm.position from squad_memberships sm"
+          + " join players p on p.id = sm.player_id";
   private static final String COMPETITION_COLUMNS =
       "select c.id, c.name, c.area from competitions c";
   private static final String SEASON_COLUMNS =
@@ -269,6 +278,67 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
+  public void savePlayer(Player player, ExternalReference reference) {
+    writing.executeWithoutResult(status -> {
+      jdbc.sql(
+              "insert into players (id, name, date_of_birth, nationality)"
+                  + " values (:id, :name, :dateOfBirth, :nationality) on conflict (id) do update"
+                  + " set name = excluded.name, date_of_birth = excluded.date_of_birth,"
+                  + " nationality = excluded.nationality")
+          .param(ID, player.id())
+          .param(NAME, player.name())
+          .param("dateOfBirth", player.dateOfBirth())
+          .param("nationality", player.nationality())
+          .update();
+      link(PLAYER_TYPE, player.id(), reference);
+    });
+  }
+
+  @Override
+  public Optional<Player> player(UUID id) {
+    return jdbc.sql(PLAYER_COLUMNS + " where p.id = :id")
+        .param(ID, id)
+        .query(PostgresCatalogStore::playerRow)
+        .optional();
+  }
+
+  @Override
+  public Optional<Player> playerReferencedBy(ExternalReference reference) {
+    return jdbc.sql(PLAYER_COLUMNS + REFERENCED_BY.formatted("p"))
+        .params(referenceKey(PLAYER_TYPE, reference))
+        .query(PostgresCatalogStore::playerRow)
+        .optional();
+  }
+
+  @Override
+  public void saveSquadMembership(SquadMembership membership) {
+    jdbc.sql(
+            "insert into squad_memberships"
+                + " (player_id, team_id, season_id, shirt_number, position)"
+                + " values (:player, :team, :season, :shirtNumber, :position)"
+                + " on conflict (team_id, season_id, player_id) do update"
+                + " set shirt_number = excluded.shirt_number, position = excluded.position")
+        .param("player", membership.player().id())
+        .param(TEAM_PARAMETER, membership.team())
+        .param(SEASON_PARAMETER, membership.season())
+        .param("shirtNumber", membership.shirtNumber())
+        .param("position", membership.position())
+        .update();
+  }
+
+  @Override
+  public Page<SquadMembership> squad(UUID team, UUID season, PageRequest request) {
+    return page(
+        SQUAD_COLUMNS
+            + " where sm.team_id = :team and sm.season_id = :season"
+            + " order by p.name collate \"C\", p.id",
+        "select count(*) from squad_memberships where team_id = :team and season_id = :season",
+        Map.of(TEAM_PARAMETER, team, SEASON_PARAMETER, season),
+        request,
+        PostgresCatalogStore::squadMembershipRow);
+  }
+
+  @Override
   public void saveMatch(Match match, ExternalReference reference) {
     writing.executeWithoutResult(status -> {
       jdbc.sql(
@@ -419,6 +489,23 @@ public final class PostgresCatalogStore implements CatalogStore {
         row.getObject("competition_id", UUID.class),
         row.getObject("start_date", LocalDate.class),
         row.getObject("end_date", LocalDate.class));
+  }
+
+  private static Player playerRow(ResultSet row, int number) throws SQLException {
+    return new Player(
+        row.getObject(ID, UUID.class),
+        row.getString(NAME),
+        row.getObject("date_of_birth", LocalDate.class),
+        row.getString("nationality"));
+  }
+
+  private static SquadMembership squadMembershipRow(ResultSet row, int number) throws SQLException {
+    return new SquadMembership(
+        playerRow(row, number),
+        row.getObject("team_id", UUID.class),
+        row.getObject("season_id", UUID.class),
+        row.getObject("shirt_number", Integer.class),
+        row.getString("position"));
   }
 
   private static Match matchRow(ResultSet row, int number) throws SQLException {

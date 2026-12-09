@@ -8,7 +8,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Reads and records the competitions, seasons, teams and matches of the catalog. */
+/**
+ * Reads and records the competitions, seasons, teams and matches of the catalog, and reads its
+ * players and squads.
+ */
 public final class CompetitionCatalog {
 
   private final CatalogStore store;
@@ -120,6 +123,28 @@ public final class CompetitionCatalog {
   public List<Season> seasonsOf(UUID team) {
     team(team);
     return store.seasonsOf(team);
+  }
+
+  /**
+   * Returns the player with {@code id}.
+   *
+   * @throws PlayerNotFoundError if no player has {@code id}
+   */
+  public Player player(UUID id) {
+    return store.player(id).orElseThrow(() -> new PlayerNotFoundError(id));
+  }
+
+  /**
+   * Returns the page {@code request} asks for of the squad memberships of the team with the id
+   * {@code team} in the season with the id {@code season}, by the name of the player.
+   *
+   * @throws TeamNotFoundError if no team has the id {@code team}
+   * @throws SeasonNotFoundError if no season has the id {@code season}
+   */
+  public Page<SquadMembership> squad(UUID team, UUID season, PageRequest request) {
+    team(team);
+    season(season);
+    return store.squad(team, season, request);
   }
 
   /**

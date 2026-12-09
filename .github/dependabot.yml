@@ -28,6 +28,19 @@ updates:
       maven:
         patterns: ["*"]
 
+  - package-ecosystem: maven
+    directory: /services/catalog
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      maven:
+        patterns: ["*"]
+
   - package-ecosystem: uv
     directory: /services/python-example
     schedule:
@@ -60,6 +73,7 @@ updates:
       - /services/go-example
       - /services/python-example
       - /services/java-example
+      - /services/catalog
     schedule:
       interval: weekly
     cooldown:

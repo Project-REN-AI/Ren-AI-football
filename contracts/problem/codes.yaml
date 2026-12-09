@@ -22,3 +22,6 @@ codes:
   - code: example.blank-name
     status: 422
     title: Blank Name
+  - code: catalog.competition-not-found
+    status: 404
+    title: Competition Not Found

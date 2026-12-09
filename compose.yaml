@@ -24,10 +24,19 @@ services:
 
   postgres:
     image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
-    profiles: [examples]
+    profiles: [examples, catalog]
     mem_limit: 256m
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ./services/catalog/compose/postgres-init.sql:/docker-entrypoint-initdb.d/catalog.sql:ro
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   go-example-runtime:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
@@ -79,3 +88,38 @@ services:
       <<: *example-healthcheck
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       start_period: 30s
+
+  catalog:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    profiles: [catalog]
+    mem_limit: 512m
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: catalog
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
+      SPRING_DATASOURCE_USERNAME: catalog
+    ports:
+      - "127.0.0.1:8084:8080"
+    depends_on:
+      otel-lgtm:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *example-healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    profiles: [catalog]
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      <<: *example-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

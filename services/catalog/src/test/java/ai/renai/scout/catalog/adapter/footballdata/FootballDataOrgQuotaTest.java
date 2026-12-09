@@ -76,6 +76,20 @@ class FootballDataOrgQuotaTest {
   }
 
   @Test
+  void quotaWaitExceededDoesNotCountTowardTheCircuit() {
+    FootballDataOrgDataProvider dataProvider = dataProvider(API_KEY, clock::advance);
+    for (int call = 0; call < QuickResilience.CIRCUIT_WINDOW / 2; call++) {
+      failureOf(dataProvider);
+    }
+    bucket.drainFor(MAX_WAIT.plusSeconds(1));
+    for (int call = 0; call < QuickResilience.CIRCUIT_WINDOW / 2; call++) {
+      failureOf(dataProvider);
+    }
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
+  }
+
+  @Test
   void cancelsTheCallWhenInterruptedWhileWaitingForTheToken() {
     FootballDataOrgDataProvider dataProvider = interruptedWhileWaiting();
 
@@ -161,6 +175,7 @@ class FootballDataOrgQuotaTest {
         new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
         bucket,
         new FootballDataQuotaProperties(QUOTA, MAX_WAIT),
+        QuickResilience.properties(),
         pause);
   }
 

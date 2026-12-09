@@ -182,6 +182,14 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          description: >-
+            The circuit of the Data Provider is open, so no Catalog Sync starts:
+            common.dependency-unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /sync/latest:
     get:
       operationId: getLatestCatalogSync
@@ -496,7 +504,10 @@ components:
           description: Code of the Competition in the configuration, such as PL.
         status:
           type: string
-          enum: [SYNCED, FAILED]
+          enum: [SYNCED, FAILED, CIRCUIT_OPEN]
+          description: >-
+            CIRCUIT_OPEN when the circuit of the Data Provider was open, so it was not asked for the
+            Competition.
         failure:
           type: string
           pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"

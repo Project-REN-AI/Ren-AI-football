@@ -2,10 +2,13 @@
 package ai.renai.scout.catalog.adapter.footballdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.DataProviderFailure;
+import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
@@ -15,10 +18,13 @@ import ai.renai.scout.catalog.support.DataProviderContract;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeTokenBucket;
 import ai.renai.scout.catalog.support.FootballDataOrgWireMock;
+import ai.renai.scout.catalog.support.FootballDataOrgWireMock.Answer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,9 +60,17 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   private static final int QUOTA = 10;
   private static final String RETRY_AFTER = "Retry-After";
   private static final String RATE_LIMITED = "{\"message\": \"You reached your request limit.\"}";
+  private static final String DOWN = "DOWN";
+  private static final String RESTRICTED =
+      "{\"message\": \"The resource you are looking for is restricted.\"}";
+  private static final String SERVER_DOWN = "{\"message\": \"The server is down.\"}";
+  private static final Instant START = Instant.parse("2026-12-09T12:00:00Z");
+  private static final Duration CIRCUIT_DEADLINE = QuickResilience.OPEN_FOR.multipliedBy(10);
   private static final FootballDataOrgWireMock FOOTBALL_DATA = new FootballDataOrgWireMock();
 
   @Container static final GenericContainer<?> CONTAINER = FOOTBALL_DATA.container();
+
+  private final FakeClock clock = new FakeClock(START);
 
   @BeforeEach
   void startEmpty() {
@@ -75,6 +89,140 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   @Override
   protected DataProvider newDataProvider() {
     return dataProvider(API_KEY);
+  }
+
+  @Override
+  protected void openCircuit(DataProvider dataProvider) {
+    answer(DOWN, 503, SERVER_DOWN);
+    for (int call = 0;
+        call < QuickResilience.CIRCUIT_WINDOW && dataProvider.acceptsCalls();
+        call++) {
+      var _ = catchThrowable(() -> dataProvider.competition(DOWN));
+    }
+  }
+
+  @Test
+  void retriesServerErrorsUntilTheDataProviderAnswers() {
+    inTurn(Answer.of(503, SERVER_DOWN), Answer.of(500, SERVER_DOWN), premierLeague());
+
+    assertThat(newDataProvider().competition(PL)).isEqualTo(PREMIER_LEAGUE);
+  }
+
+  @Test
+  void retriesTimeoutUntilTheDataProviderAnswers() {
+    inTurn(new Answer(200, "{}", TIMEOUT.multipliedBy(3), Map.of()), premierLeague());
+
+    assertThat(newDataProvider().competition(PL)).isEqualTo(PREMIER_LEAGUE);
+  }
+
+  @Test
+  void failsWithTheLastFailureOnceItsAttemptsRunOut() {
+    Answer[] answers = new Answer[QuickResilience.MAX_ATTEMPTS + 1];
+    Arrays.fill(answers, Answer.of(503, SERVER_DOWN));
+    answers[QuickResilience.MAX_ATTEMPTS] = premierLeague();
+    inTurn(answers);
+
+    assertThat(failure(newDataProvider())).isEqualTo("server-error");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "400, invalid-credentials",
+    "401, access-denied",
+    "403, restricted-competition",
+    "404, unknown-competition",
+    "409, unexpected-status"
+  })
+  void doesNotRetryClientErrorsOtherThanRateLimited(int status, String failure) {
+    inTurn(Answer.of(status, "{\"message\": \"written by the test\"}"), premierLeague());
+
+    assertThat(failure(newDataProvider())).isEqualTo(failure);
+  }
+
+  @Test
+  void retriesRateLimitedOnceItsRetryAfterHasPassed() {
+    inTurn(
+        new Answer(429, RATE_LIMITED, Duration.ZERO, Map.of(RETRY_AFTER, "30")), premierLeague());
+
+    ProvidedCompetition competition = newDataProvider().competition(PL);
+
+    assertThat(List.of(competition, clock.now().isBefore(START.plusSeconds(30))))
+        .containsExactly(PREMIER_LEAGUE, false);
+  }
+
+  @Test
+  void eachAttemptTakesOneTokenOfTheBucket() {
+    inTurn(Answer.of(503, SERVER_DOWN), premierLeague());
+    FakeTokenBucket bucket = newBucket();
+
+    dataProvider(API_KEY, bucket).competition(PL);
+
+    assertThat(IntStream.range(0, QUOTA).mapToObj(_ -> bucket.take()))
+        .as("two attempts at the competition and one read of its matches")
+        .filteredOn(Duration::isPositive)
+        .hasSize(3);
+  }
+
+  @Test
+  void closesTheCircuitWhenTheCallWhileHalfOpenSucceeds() {
+    givenCompetition(PL, PREMIER_LEAGUE);
+    DataProvider dataProvider = newDataProvider();
+    openCircuit(dataProvider);
+
+    ProvidedCompetition competition =
+        await()
+            .atMost(CIRCUIT_DEADLINE)
+            .ignoreException(DataProviderUnavailableError.class)
+            .until(() -> dataProvider.competition(PL), Objects::nonNull);
+
+    assertThat(List.of(competition, dataProvider.acceptsCalls()))
+        .containsExactly(PREMIER_LEAGUE, true);
+  }
+
+  @Test
+  void opensTheCircuitAgainWhenTheCallWhileHalfOpenFails() {
+    DataProvider dataProvider = newDataProvider();
+    openCircuit(dataProvider);
+    await().atMost(CIRCUIT_DEADLINE).until(dataProvider::acceptsCalls);
+
+    var _ = catchThrowable(() -> dataProvider.competition(DOWN));
+
+    assertThat(dataProvider.acceptsCalls()).isFalse();
+  }
+
+  @Test
+  void restrictedCompetitionLeavesTheCircuitClosed() {
+    DataProvider dataProvider = newDataProvider();
+    answer(PL, 403, RESTRICTED);
+
+    for (int call = 0; call < QuickResilience.CIRCUIT_WINDOW; call++) {
+      var _ = catchThrowable(() -> dataProvider.competition(PL));
+    }
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
+  }
+
+  @Test
+  void restrictedCompetitionWhileHalfOpenClosesTheCircuit() {
+    DataProvider dataProvider = newDataProvider();
+    openCircuit(dataProvider);
+    await().atMost(CIRCUIT_DEADLINE).until(dataProvider::acceptsCalls);
+    answer(PL, 403, RESTRICTED);
+
+    var _ = catchThrowable(() -> dataProvider.competition(PL));
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
+  }
+
+  @Test
+  void competitionItDoesNotKnowLeavesTheCircuitClosed() {
+    DataProvider dataProvider = newDataProvider();
+
+    for (int call = 0; call < QuickResilience.CIRCUIT_WINDOW; call++) {
+      var _ = catchThrowable(() -> dataProvider.competition("XYZ"));
+    }
+
+    assertThat(dataProvider.acceptsCalls()).isTrue();
   }
 
   @Test
@@ -219,7 +367,7 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   @ParameterizedTest
   @CsvSource({
     "404, unknown-competition",
-    "403, access-denied",
+    "403, restricted-competition",
     "401, access-denied",
     "429, rate-limited",
     "500, server-error",
@@ -387,33 +535,44 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
         .hasSize(2);
   }
 
-  private static Duration waitAfterRateLimited(Map<String, String> headers) {
+  private Duration waitAfterRateLimited(Map<String, String> headers) {
     FOOTBALL_DATA.answerCompetition(PL, API_KEY, 429, RATE_LIMITED, Duration.ZERO, headers);
     FakeTokenBucket bucket = newBucket();
     failure(dataProvider(API_KEY, bucket));
     return bucket.take();
   }
 
+  private static Answer premierLeague() {
+    return Answer.of(200, competitionJson(PL, PREMIER_LEAGUE));
+  }
+
+  private void inTurn(Answer... answers) {
+    givenCompetition(PL, PREMIER_LEAGUE);
+    FOOTBALL_DATA.answerCompetitionInTurn(PL, API_KEY, List.of(answers));
+  }
+
   private static void answer(String code, int status, String body) {
     FOOTBALL_DATA.answerCompetition(code, API_KEY, status, body, Duration.ZERO);
   }
 
-  private static DataProvider dataProvider(String apiKey) {
+  private DataProvider dataProvider(String apiKey) {
     return dataProvider(apiKey, newBucket());
   }
 
-  private static DataProvider dataProvider(String apiKey, FakeTokenBucket bucket) {
+  private DataProvider dataProvider(String apiKey, FakeTokenBucket bucket) {
     return new FootballDataOrgDataProvider(
         new FootballDataProperties(FOOTBALL_DATA.baseUrl(), apiKey, TIMEOUT, TIMEOUT),
         bucket,
-        new FootballDataQuotaProperties(QUOTA, Duration.ofMinutes(2)));
+        new FootballDataQuotaProperties(QUOTA, Duration.ofMinutes(2)),
+        QuickResilience.properties(),
+        clock::advance);
   }
 
-  private static FakeTokenBucket newBucket() {
-    return new FakeTokenBucket(new FakeClock(), QUOTA, Duration.ofMinutes(1));
+  private FakeTokenBucket newBucket() {
+    return new FakeTokenBucket(clock, QUOTA, Duration.ofMinutes(1));
   }
 
-  private static String failure(DataProvider dataProvider) {
+  private String failure(DataProvider dataProvider) {
     return catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition(PL))
         .failure();
   }

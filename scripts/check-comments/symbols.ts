@@ -41,7 +41,9 @@ export function lineRange(first: number, last: number): number[] {
 function stripAnnotations(text: string): string {
   let rest = text;
   for (let match = ANNOTATION.exec(rest); match !== null; match = ANNOTATION.exec(rest)) {
-    rest = rest.slice(match[0].length);
+    const after = rest.slice(match[0].length);
+    if (after.trimStart().startsWith("(")) break;
+    rest = after;
   }
   return rest.trim();
 }

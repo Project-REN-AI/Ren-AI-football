@@ -62,11 +62,17 @@ public final class CatalogSyncRunner {
    * holds the lock until it runs to its end.
    *
    * @throws UnknownCompetitionError if {@code competition} is not in the configuration
+   * @throws DataProviderUnavailableError if the {@code trigger} is {@code MANUAL} and the circuit
+   *     of the Data Provider is open; nothing is recorded then and the lock is not taken
    * @throws CatalogSyncInProgressError if another sync, in any replica, holds the lock; nothing is
    *     recorded then
    */
   public CatalogSync start(SyncTrigger trigger, Optional<String> competition) {
     List<String> covered = competition.map(this::configured).orElse(competitions);
+    if (trigger == SyncTrigger.MANUAL && !dataProvider.acceptsCalls()) {
+      throw new DataProviderUnavailableError(
+          "The circuit of the Data Provider is open, so the sync would not reach it.");
+    }
     UUID id = ids.next();
     HeldCatalogLock taken =
         HeldCatalogLock.take(lock, id, clock).orElseThrow(CatalogSyncInProgressError::new);
@@ -173,11 +179,13 @@ public final class CatalogSyncRunner {
    * describe is {@code FAILED} with the failure of the Data Provider, and one the catalog rejects,
    * such as one with a blank name, is {@code FAILED} with {@code rejected-by-catalog}; neither
    * stops the others, and the catalog keeps nothing of a competition that failed. What the Data
-   * Provider no longer sends stays in the catalog. Once the sync has lost the lock, it calls the
-   * Data Provider no more, and each competition not yet done is {@code FAILED} with {@code
-   * lock-lost}. The outcome of each competition is recorded as soon as it is done, and the end is
-   * recorded even when the sync stops early on an unexpected failure, which is then thrown. The
-   * lock is released after the end is recorded.
+   * Provider no longer sends stays in the catalog. Once the circuit of the Data Provider is open,
+   * that competition and every one after it are {@code CIRCUIT_OPEN}, and the Data Provider is not
+   * asked for them. Once the sync has lost the lock, it calls the Data Provider no more, and each
+   * competition not yet done is {@code FAILED} with {@code lock-lost}. The outcome of each
+   * competition is recorded as soon as it is done, and the end is recorded even when the sync stops
+   * early on an unexpected failure, which is then thrown. The lock is released after the end is
+   * recorded.
    *
    * @throws IllegalArgumentException if this runner did not start {@code started}, or already ran
    *     it
@@ -186,9 +194,19 @@ public final class CatalogSyncRunner {
     HeldCatalogLock owned = owned(started);
     List<CompetitionOutcome> outcomes = new ArrayList<>();
     CatalogSync current = started;
+    boolean stopped = false;
     try {
       for (String code : started.competitions()) {
-        outcomes.add(owned.lost() ? lockLost(code) : syncCompetition(code));
+        CompetitionOutcome outcome;
+        if (owned.lost()) {
+          outcome = lockLost(code);
+        } else if (stopped) {
+          outcome = CompetitionOutcome.circuitOpen(code);
+        } else {
+          outcome = syncCompetition(code);
+        }
+        stopped = outcome.status() == CompetitionOutcome.Status.CIRCUIT_OPEN;
+        outcomes.add(outcome);
         current = withOutcomes(started, null, outcomes);
         syncs.save(current);
       }
@@ -223,6 +241,8 @@ public final class CatalogSyncRunner {
     try {
       Competition recorded = catalog.record(dataProvider.competition(code));
       return CompetitionOutcome.synced(code, recorded.id());
+    } catch (DataProviderUnavailableError _) {
+      return CompetitionOutcome.circuitOpen(code);
     } catch (DataProviderFailure failure) {
       return CompetitionOutcome.failed(code, failure.failure());
     } catch (IllegalArgumentException | IllegalStateException _) {

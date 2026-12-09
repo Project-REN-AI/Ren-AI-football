@@ -36,19 +36,26 @@ public final class FootballDataOrgDataProvider implements DataProvider {
    * Reads football-data.org as {@code properties} configure it, each call only with a token of
    * {@code bucket}, waiting for one up to the maximum wait of {@code quota}. A {@code 429} drains
    * {@code bucket} until the {@code Retry-After} of the answer, or for a minute when it has no
-   * delay in seconds. See ADR-0022.
+   * delay in seconds. See ADR-0022. A call that times out or that football-data.org answers with
+   * {@code 5xx} or {@code 429} is retried as {@code resilience} configures, never before the {@code
+   * Retry-After} of a {@code 429}; once too many calls fail, the circuit of football-data.org opens
+   * and refuses calls without reading it. See ADR-0024.
    */
   public FootballDataOrgDataProvider(
-      FootballDataProperties properties, TokenBucket bucket, FootballDataQuotaProperties quota) {
-    this(properties, bucket, quota, Thread::sleep);
+      FootballDataProperties properties,
+      TokenBucket bucket,
+      FootballDataQuotaProperties quota,
+      FootballDataResilienceProperties resilience) {
+    this(properties, bucket, quota, resilience, Thread::sleep);
   }
 
   FootballDataOrgDataProvider(
       FootballDataProperties properties,
       TokenBucket bucket,
       FootballDataQuotaProperties quota,
+      FootballDataResilienceProperties resilience,
       Pause pause) {
-    this.client = new FootballDataClient(properties, bucket, quota.maxWait(), pause);
+    this.client = new FootballDataClient(properties, bucket, quota.maxWait(), pause, resilience);
   }
 
   @Override
@@ -65,6 +72,11 @@ public final class FootballDataOrgDataProvider implements DataProvider {
             .map(FootballDataMatches::translate)
             .toList();
     return new ProvidedCompetition(reference, name, area, seasons, matches);
+  }
+
+  @Override
+  public boolean acceptsCalls() {
+    return client.acceptsCalls();
   }
 
   private static ProvidedSeason season(JsonNode season) {

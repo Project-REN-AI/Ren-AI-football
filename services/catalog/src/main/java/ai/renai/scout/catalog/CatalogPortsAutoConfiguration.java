@@ -4,7 +4,9 @@ package ai.renai.scout.catalog;
 import ai.renai.scout.catalog.adapter.clock.SystemClock;
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
+import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
 import ai.renai.scout.catalog.domain.CatalogStore;
+import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.IdGenerator;
@@ -18,8 +20,8 @@ import org.springframework.context.annotation.Bean;
 
 /**
  * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
- * has a bean of its port, such as a Fake that a test imports; the catalog store needs the {@link
- * DataSource} of the Postgres database.
+ * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
+ * need the {@link DataSource} of the Postgres database.
  */
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
 public class CatalogPortsAutoConfiguration {
@@ -46,5 +48,12 @@ public class CatalogPortsAutoConfiguration {
   @Bean
   CompetitionCatalog competitionCatalog(CatalogStore store, IdGenerator ids) {
     return new CompetitionCatalog(store, ids);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  @ConditionalOnBean(DataSource.class)
+  CatalogSyncStore catalogSyncStore(DataSource dataSource) {
+    return new PostgresCatalogSyncStore(dataSource);
   }
 }

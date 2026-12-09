@@ -5,8 +5,10 @@ info:
   version: 0.1.0
   description: >-
     Public read API of the football catalog: Competitions, identified by their Ren Football id.
-    No External Reference of a Data Provider leaves this API. Every error is a Problem
-    (contracts/problem/schema.json), identified by its ProblemCode.
+    No External Reference of a Data Provider leaves the public operations. The operations tagged management,
+    the Catalog Sync, are served only on the management port of the service, which the Compose
+    file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
+    its ProblemCode.
   license:
     name: PolyForm-Noncommercial-1.0.0
     identifier: PolyForm-Noncommercial-1.0.0
@@ -52,6 +54,80 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
+  /sync:
+    post:
+      operationId: startCatalogSync
+      tags: [management]
+      summary: Starts a manual Catalog Sync and answers before it runs.
+      description: >-
+        Syncs the Competition the competition parameter names or, without it, every Competition
+        in the configuration of the service. Served only on the management port.
+      parameters:
+        - name: competition
+          in: query
+          required: false
+          description: Code of the one Competition to sync, as the configuration names it, such as PL.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "202":
+          description: The Catalog Sync started; the Location header points at it.
+          headers:
+            Location:
+              description: Path of the Catalog Sync, /sync/{id}.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSyncStarted"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "422":
+          description: "The Competition is not in the configuration: catalog.unknown-competition."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sync/latest:
+    get:
+      operationId: getLatestCatalogSync
+      tags: [management]
+      summary: Returns the Catalog Sync that started last. Served only on the management port.
+      responses:
+        "200":
+          description: The Catalog Sync.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSync"
+        "404":
+          $ref: "#/components/responses/CatalogSyncNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /sync/{id}:
+    get:
+      operationId: getCatalogSync
+      tags: [management]
+      summary: Returns one Catalog Sync. Served only on the management port.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Catalog Sync, running or finished.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSync"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/CatalogSyncNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     id:
@@ -85,6 +161,12 @@ components:
       description: >-
         A parameter is of the wrong type or outside its range: common.invalid-request, with one
         errors item naming each invalid parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    CatalogSyncNotFound:
+      description: "No Catalog Sync has the id, or none has started yet: catalog.sync-not-found."
       content:
         application/problem+json:
           schema:
@@ -138,3 +220,63 @@ components:
           type: integer
           minimum: 0
           description: How many Competitions the whole listing has.
+    Instant:
+      type: string
+      format: date-time
+      pattern: "Z$"
+      description: An instant in ISO 8601, in UTC.
+    CatalogSyncStarted:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+    CatalogSync:
+      type: object
+      description: >-
+        One run that brings the configured Competitions of a Data Provider into the catalog. It only
+        creates and updates; what the Data Provider stops sending stays in the catalog.
+      required: [id, trigger, startedAt, outcomes]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        trigger:
+          type: string
+          enum: [SCHEDULED, MANUAL]
+        startedAt:
+          $ref: "#/components/schemas/Instant"
+        finishedAt:
+          $ref: "#/components/schemas/Instant"
+          description: Absent while the Catalog Sync runs.
+        outcomes:
+          type: array
+          description: The outcome of each Competition already done, in the order they ran.
+          items:
+            $ref: "#/components/schemas/CompetitionOutcome"
+    CompetitionOutcome:
+      type: object
+      required: [competition, status]
+      additionalProperties: false
+      properties:
+        competition:
+          type: string
+          minLength: 1
+          description: Code of the Competition in the configuration, such as PL.
+        status:
+          type: string
+          enum: [SYNCED, FAILED]
+        failure:
+          type: string
+          pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          description: Why the Competition FAILED, such as missing-credentials; only when it did.
+      if:
+        properties:
+          status:
+            const: FAILED
+      then:
+        required: [failure]
+      else:
+        not:
+          required: [failure]

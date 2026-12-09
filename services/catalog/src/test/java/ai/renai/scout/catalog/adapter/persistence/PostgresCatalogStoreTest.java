@@ -43,7 +43,12 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
                         + " and tablename <> 'flyway_schema_history' order by tablename")
                 .query(String.class)
                 .list())
-        .isEqualTo(List.of("competitions", "external_references"));
+        .isEqualTo(
+            List.of(
+                "catalog_sync_competitions",
+                "catalog_syncs",
+                "competitions",
+                "external_references"));
   }
 
   @Test

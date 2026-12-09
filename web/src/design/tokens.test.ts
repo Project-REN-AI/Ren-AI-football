@@ -80,6 +80,10 @@ describe("generated tokens.css", () => {
     );
   });
 
+  it("caps the content width with the max-w-content utility", () => {
+    expect(renderTokensCss()).toContain("--container-content: 1440px;");
+  });
+
   it("drops the enter motion under prefers-reduced-motion", () => {
     expect(renderTokensCss()).toContain(
       "@media (prefers-reduced-motion: reduce) {\n  :root {\n    --duration-enter: 0ms;\n  }\n}",

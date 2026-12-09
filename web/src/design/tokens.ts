@@ -214,6 +214,8 @@ export const CONTROL_HEIGHT: Readonly<Record<Density, string>> = { default: "40p
 
 export const RADIUS = "0px";
 
+export const CONTENT_MAX_WIDTH = "1440px";
+
 export const TEXT_SIZES = {
   xs: "12px",
   sm: "13px",

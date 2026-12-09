@@ -50,8 +50,9 @@ class CompetitionHttpTest {
   private static final Competition BUNDESLIGA =
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000002"), "Bundesliga", "Germany");
-  private static final Competition SERIE_A =
-      new Competition(UUID.fromString("01900000-0000-7000-8000-000000000003"), "Serie A", "Italy");
+  private static final Competition PRIMEIRA_LIGA =
+      new Competition(
+          UUID.fromString("01900000-0000-7000-8000-000000000003"), "Primeira Liga", "Portugal");
 
   @LocalServerPort private int port;
 
@@ -60,7 +61,7 @@ class CompetitionHttpTest {
   @BeforeEach
   void keepThreeCompetitions() {
     store.clear();
-    store.saveCompetition(SERIE_A, new ExternalReference("football-data", "2019"));
+    store.saveCompetition(PRIMEIRA_LIGA, new ExternalReference("football-data", "2017"));
     store.saveCompetition(PREMIER_LEAGUE, new ExternalReference("football-data", "2021"));
     store.saveCompetition(BUNDESLIGA, new ExternalReference("football-data", "2002"));
   }
@@ -79,7 +80,7 @@ class CompetitionHttpTest {
                 List.of(
                     competitionJson(BUNDESLIGA),
                     competitionJson(PREMIER_LEAGUE),
-                    competitionJson(SERIE_A)),
+                    competitionJson(PRIMEIRA_LIGA)),
                 "offset",
                 0,
                 "limit",

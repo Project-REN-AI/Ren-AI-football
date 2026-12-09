@@ -27,15 +27,16 @@ public abstract class CatalogStoreContract {
   private static final Competition BUNDESLIGA =
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000002"), "Bundesliga", "Germany");
-  private static final Competition SERIE_A =
-      new Competition(UUID.fromString("01900000-0000-7000-8000-000000000003"), "Serie A", "Italy");
+  private static final Competition PRIMEIRA_LIGA =
+      new Competition(
+          UUID.fromString("01900000-0000-7000-8000-000000000003"), "Primeira Liga", "Portugal");
   private static final String FOOTBALL_DATA = "football-data";
   private static final ExternalReference PREMIER_LEAGUE_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2021");
   private static final ExternalReference BUNDESLIGA_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2002");
-  private static final ExternalReference SERIE_A_REFERENCE =
-      new ExternalReference(FOOTBALL_DATA, "2019");
+  private static final ExternalReference PRIMEIRA_LIGA_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "2017");
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
 
   /** Returns a store that no test has saved into yet. */
@@ -111,7 +112,7 @@ public abstract class CatalogStoreContract {
   @Test
   void listsCompetitionsByNameOnePageAtTimeWithTheTotal() {
     CatalogStore store = newCatalogStore();
-    store.saveCompetition(SERIE_A, SERIE_A_REFERENCE);
+    store.saveCompetition(PRIMEIRA_LIGA, PRIMEIRA_LIGA_REFERENCE);
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
     store.saveCompetition(BUNDESLIGA, BUNDESLIGA_REFERENCE);
 
@@ -122,7 +123,7 @@ public abstract class CatalogStoreContract {
                 store.competitions(new PageRequest(5, 2))))
         .containsExactly(
             new Page<>(List.of(BUNDESLIGA, PREMIER_LEAGUE), new PageRequest(0, 2), 3),
-            new Page<>(List.of(SERIE_A), new PageRequest(2, 2), 3),
+            new Page<>(List.of(PRIMEIRA_LIGA), new PageRequest(2, 2), 3),
             new Page<>(List.of(), new PageRequest(5, 2), 3));
   }
 

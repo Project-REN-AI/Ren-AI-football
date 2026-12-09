@@ -120,6 +120,7 @@ jobs:
       - run: bun scripts/compose-budget/main.ts .
       - run: bun scripts/problem-registry/main.ts . --base "$BASE_SHA"
       - run: bun scripts/runtime-version/main.ts .
+      - run: bun scripts/check-design-tokens/main.ts .
 
       - run: bun install --frozen-lockfile
 

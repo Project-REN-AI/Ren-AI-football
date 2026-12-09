@@ -1,4 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreExportsUsedInFile": { "interface": true, "type": true }
+  "ignoreExportsUsedInFile": { "interface": true, "type": true },
+  "workspaces": {
+    "web": { "ignoreDependencies": ["@fontsource-variable/archivo", "@fontsource-variable/jetbrains-mono"] }
+  }
 }

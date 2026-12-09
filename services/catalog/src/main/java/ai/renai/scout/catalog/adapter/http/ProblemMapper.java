@@ -7,6 +7,7 @@ import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.MatchNotFoundError;
+import ai.renai.scout.catalog.domain.PlayerNotFoundError;
 import ai.renai.scout.catalog.domain.ProblemCode;
 import ai.renai.scout.catalog.domain.SeasonNotFoundError;
 import ai.renai.scout.catalog.domain.TeamNotFoundError;
@@ -99,6 +100,9 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           Map.entry(
               TeamNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Team Not Found")),
+          Map.entry(
+              PlayerNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Player Not Found")),
           Map.entry(
               MatchNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found")),

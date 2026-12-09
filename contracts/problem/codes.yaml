@@ -31,6 +31,9 @@ codes:
   - code: catalog.team-not-found
     status: 404
     title: Team Not Found
+  - code: catalog.player-not-found
+    status: 404
+    title: Player Not Found
   - code: catalog.match-not-found
     status: 404
     title: Match Not Found

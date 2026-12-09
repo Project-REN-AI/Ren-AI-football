@@ -7,11 +7,14 @@ import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Player;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,6 +33,9 @@ public final class FakeCatalogStore implements CatalogStore {
   private static final Comparator<Team> BY_CURRENT_NAME_THEN_ID =
       Comparator.comparing((Team t) -> t.currentName().name())
           .thenComparing(t -> t.id().toString());
+  private static final Comparator<SquadMembership> BY_PLAYER_NAME_THEN_ID =
+      Comparator.comparing((SquadMembership m) -> m.player().name())
+          .thenComparing(m -> m.player().id().toString());
   private static final Comparator<Match> BY_START_THEN_ID =
       Comparator.comparing(Match::startsAt).thenComparing(m -> m.id().toString());
 
@@ -38,6 +44,8 @@ public final class FakeCatalogStore implements CatalogStore {
   private Entities<Team> teamTable = new Entities<>();
   private Set<SeasonTeam> seasonTeams = new HashSet<>();
   private Entities<Match> matchTable = new Entities<>();
+  private Entities<Player> playerTable = new Entities<>();
+  private Map<SquadKey, SquadMembership> squadMemberships = new LinkedHashMap<>();
 
   @Override
   public synchronized <T> T atomically(Supplier<T> changes) {
@@ -46,6 +54,8 @@ public final class FakeCatalogStore implements CatalogStore {
     Entities<Team> teamsBefore = teamTable.copy();
     Set<SeasonTeam> seasonTeamsBefore = new HashSet<>(seasonTeams);
     Entities<Match> matchesBefore = matchTable.copy();
+    Entities<Player> playersBefore = playerTable.copy();
+    Map<SquadKey, SquadMembership> squadMembershipsBefore = new LinkedHashMap<>(squadMemberships);
     boolean kept = false;
     try {
       T result = changes.get();
@@ -58,6 +68,8 @@ public final class FakeCatalogStore implements CatalogStore {
         teamTable = teamsBefore;
         seasonTeams = seasonTeamsBefore;
         matchTable = matchesBefore;
+        playerTable = playersBefore;
+        squadMemberships = squadMembershipsBefore;
       }
     }
   }
@@ -142,6 +154,55 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
+  public synchronized void savePlayer(Player player, ExternalReference reference) {
+    playerTable.save(player.id(), player, reference);
+  }
+
+  @Override
+  public synchronized Optional<Player> player(UUID id) {
+    return playerTable.byId(id);
+  }
+
+  @Override
+  public synchronized Optional<Player> playerReferencedBy(ExternalReference reference) {
+    return playerTable.referencedBy(reference);
+  }
+
+  @Override
+  public synchronized void saveSquadMembership(SquadMembership membership) {
+    if (playerTable.byId(membership.player().id()).isEmpty()
+        || teamTable.byId(membership.team()).isEmpty()
+        || seasonTable.byId(membership.season()).isEmpty()) {
+      throw new IllegalArgumentException(membership + " is of an unsaved player, team or season");
+    }
+    squadMemberships.put(
+        new SquadKey(membership.player().id(), membership.team(), membership.season()), membership);
+  }
+
+  @Override
+  public synchronized Page<SquadMembership> squad(UUID team, UUID season, PageRequest request) {
+    List<SquadMembership> squad =
+        squadMemberships.values().stream()
+            .filter(m -> m.team().equals(team) && m.season().equals(season))
+            .map(this::withPlayerAsSaved)
+            .sorted(BY_PLAYER_NAME_THEN_ID)
+            .toList();
+    return new Page<>(
+        squad.stream().skip(request.offset()).limit(request.limit()).toList(),
+        request,
+        squad.size());
+  }
+
+  private SquadMembership withPlayerAsSaved(SquadMembership membership) {
+    return new SquadMembership(
+        playerTable.byId(membership.player().id()).orElseThrow(),
+        membership.team(),
+        membership.season(),
+        membership.shirtNumber(),
+        membership.position());
+  }
+
+  @Override
   public synchronized void saveMatch(Match match, ExternalReference reference) {
     matchTable.save(match.id(), match, reference);
   }
@@ -161,16 +222,23 @@ public final class FakeCatalogStore implements CatalogStore {
     return matchTable.page(m -> m.season().equals(season), BY_START_THEN_ID, request);
   }
 
-  /** Forgets every competition, season, team, match and reference, as a new store. */
+  /**
+   * Forgets every competition, season, team, player, squad membership, match and reference, as a
+   * new store.
+   */
   public synchronized void clear() {
     competitionTable = new Entities<>();
     seasonTable = new Entities<>();
     teamTable = new Entities<>();
     seasonTeams = new HashSet<>();
     matchTable = new Entities<>();
+    playerTable = new Entities<>();
+    squadMemberships = new LinkedHashMap<>();
   }
 
   private record SeasonTeam(UUID season, UUID team) {}
+
+  private record SquadKey(UUID player, UUID team, UUID season) {}
 
   private static final class Entities<E> {
 

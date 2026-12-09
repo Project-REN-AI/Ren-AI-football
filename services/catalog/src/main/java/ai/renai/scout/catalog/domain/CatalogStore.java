@@ -7,8 +7,9 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Port that keeps the catalog: each {@link Competition}, {@link Season}, {@link Team} and {@link
- * Match} with one {@link ExternalReference} per Data Provider that knows it.
+ * Port that keeps the catalog: each {@link Competition}, {@link Season}, {@link Team}, {@link
+ * Player} and {@link Match} with one {@link ExternalReference} per Data Provider that knows it, and
+ * each {@link SquadMembership}.
  */
 public interface CatalogStore {
 
@@ -89,6 +90,34 @@ public interface CatalogStore {
    * first, and then by id.
    */
   List<Season> seasonsOf(UUID team);
+
+  /**
+   * Keeps {@code player}, replacing the name, date of birth and nationality saved before under its
+   * id, and links {@code reference} to it. Either both changes are kept or neither is.
+   *
+   * @throws IllegalStateException if {@code reference} is linked to another player, or the player
+   *     already has another reference in the same Data Provider
+   */
+  void savePlayer(Player player, ExternalReference reference);
+
+  /** Returns the player saved under {@code id}, or empty when there is none. */
+  Optional<Player> player(UUID id);
+
+  /** Returns the player {@code reference} is linked to, or empty when there is none. */
+  Optional<Player> playerReferencedBy(ExternalReference reference);
+
+  /**
+   * Keeps {@code membership}, of a player, a team and a season already saved, replacing the shirt
+   * number and position saved before for the same player, team and season.
+   */
+  void saveSquadMembership(SquadMembership membership);
+
+  /**
+   * Returns the page {@code request} asks for of the squad memberships of the team with the id
+   * {@code team} in the season with the id {@code season}, each with its player as saved, by the
+   * name of the player and then by its id.
+   */
+  Page<SquadMembership> squad(UUID team, UUID season, PageRequest request);
 
   /**
    * Keeps {@code match}, of a season and between teams already saved, replacing what was saved

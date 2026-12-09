@@ -4,7 +4,7 @@
 
 ## Quando ocorre
 
-`GET /seasons/{id}`, `GET /seasons/{id}/matches` ou `GET /seasons/{id}/teams` do serviço `catalog` recebeu um `id` que é um UUID válido, mas nenhuma Temporada do catálogo tem esse id. O `instance` traz o caminho pedido, sem query string. Um `id` que não é UUID é outro erro: [`common.invalid-request`](common.invalid-request.md), com `parameter` igual a `id`.
+`GET /seasons/{id}`, `GET /seasons/{id}/matches` ou `GET /seasons/{id}/teams` do serviço `catalog` recebeu um `id` que é um UUID válido, mas nenhuma Temporada do catálogo tem esse id; ou `GET /teams/{id}/squad` recebeu em `season` um UUID válido que não é o id de nenhuma Temporada. O `instance` traz o caminho pedido, sem query string. Um `id` ou um `season` que não é UUID é outro erro: [`common.invalid-request`](common.invalid-request.md), com `parameter` igual a `id` ou `season`.
 
 ## O que o cliente deve fazer
 

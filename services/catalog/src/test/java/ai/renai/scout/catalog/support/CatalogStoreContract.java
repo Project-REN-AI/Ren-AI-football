@@ -13,7 +13,9 @@ import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Player;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
 import ai.renai.scout.catalog.domain.TeamName;
 import java.time.Instant;
@@ -39,6 +41,8 @@ public abstract class CatalogStoreContract {
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000003"), "Primeira Liga", "Portugal");
   private static final String FOOTBALL_DATA = "football-data";
+  private static final String STATSBOMB = "statsbomb";
+  private static final String UNKNOWN_EXTERNAL_ID = "9999";
   private static final ExternalReference PREMIER_LEAGUE_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2021");
   private static final ExternalReference BUNDESLIGA_REFERENCE =
@@ -112,6 +116,23 @@ public abstract class CatalogStoreContract {
   private static final ExternalReference FINISHED_MATCH_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "537785");
 
+  private static final Player SAKA =
+      new Player(
+          UUID.fromString("01900000-0000-7000-8000-000000000041"),
+          "Bukayo Saka",
+          LocalDate.parse("2001-09-05"),
+          "England");
+  private static final Player RICE =
+      new Player(
+          UUID.fromString("01900000-0000-7000-8000-000000000042"), "Declan Rice", null, null);
+  private static final Player JORGINHO =
+      new Player(
+          UUID.fromString("01900000-0000-7000-8000-000000000043"),
+          "Jorginho",
+          LocalDate.parse("1991-12-20"),
+          null);
+  private static final ExternalReference SAKA_REFERENCE = new ExternalReference(STATSBOMB, "3468");
+
   /** Returns a store that no test has saved into yet. */
   protected abstract CatalogStore newCatalogStore();
 
@@ -152,7 +173,7 @@ public abstract class CatalogStoreContract {
     CatalogStore store = newCatalogStore();
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
 
-    assertThat(store.competitionReferencedBy(new ExternalReference("statsbomb", "2021"))).isEmpty();
+    assertThat(store.competitionReferencedBy(new ExternalReference(STATSBOMB, "2021"))).isEmpty();
   }
 
   @Test
@@ -170,7 +191,7 @@ public abstract class CatalogStoreContract {
   @Test
   void linksOneReferencePerDataProviderToTheSameCompetition() {
     CatalogStore store = newCatalogStore();
-    ExternalReference statsBomb = new ExternalReference("statsbomb", "2");
+    ExternalReference statsBomb = new ExternalReference(STATSBOMB, "2");
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
 
     store.saveCompetition(PREMIER_LEAGUE, statsBomb);
@@ -239,14 +260,15 @@ public abstract class CatalogStoreContract {
 
     assertThatIllegalStateException()
         .isThrownBy(() ->
-            store.saveCompetition(PREMIER_LEAGUE, new ExternalReference(FOOTBALL_DATA, "9999")));
+            store.saveCompetition(
+                PREMIER_LEAGUE, new ExternalReference(FOOTBALL_DATA, UNKNOWN_EXTERNAL_ID)));
   }
 
   @Test
   void keepsTheStoreUnchangedAfterRejectingSecondReferenceOfTheSameDataProvider() {
     CatalogStore store = newCatalogStore();
     Competition renamed = new Competition(PREMIER_LEAGUE.id(), "English Premier League", "UK");
-    ExternalReference other = new ExternalReference(FOOTBALL_DATA, "9999");
+    ExternalReference other = new ExternalReference(FOOTBALL_DATA, UNKNOWN_EXTERNAL_ID);
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
 
     var _ = catchThrowable(() -> store.saveCompetition(renamed, other));
@@ -509,8 +531,9 @@ public abstract class CatalogStoreContract {
     store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
 
     assertThatIllegalStateException()
-        .isThrownBy(
-            () -> store.saveMatch(FINISHED_MATCH, new ExternalReference(FOOTBALL_DATA, "9999")));
+        .isThrownBy(() ->
+            store.saveMatch(
+                FINISHED_MATCH, new ExternalReference(FOOTBALL_DATA, UNKNOWN_EXTERNAL_ID)));
   }
 
   private static String renameAndAddToSeasonThenFail(CatalogStore store) {
@@ -628,5 +651,203 @@ public abstract class CatalogStoreContract {
 
     assertThat(List.of(store.team(ARSENAL), store.seasonsOf(ARSENAL)))
         .containsExactly(Optional.of(ARSENAL_TEAM), List.of());
+  }
+
+  @Test
+  void findsSavedPlayerByIdAndByItsExternalReference() {
+    CatalogStore store = newCatalogStore();
+
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+
+    assertThat(List.of(store.player(SAKA.id()), store.playerReferencedBy(SAKA_REFERENCE)))
+        .containsOnly(Optional.of(SAKA));
+  }
+
+  @Test
+  void findsSavedPlayerWithoutDateOfBirthNorNationality() {
+    CatalogStore store = newCatalogStore();
+
+    store.savePlayer(RICE, new ExternalReference(STATSBOMB, "1"));
+
+    assertThat(store.player(RICE.id())).contains(RICE);
+  }
+
+  @Test
+  void findsNoPlayerForAnUnknownIdNorForTheReferenceOfAnotherKindOfEntity() {
+    CatalogStore store = newCatalogStore();
+    store.saveTeam(ARSENAL_TEAM, SAKA_REFERENCE);
+    store.savePlayer(RICE, new ExternalReference(STATSBOMB, "1"));
+
+    assertThat(List.of(store.player(SAKA.id()), store.playerReferencedBy(SAKA_REFERENCE)))
+        .containsOnly(Optional.empty());
+  }
+
+  @Test
+  void savingTheSamePlayerAgainReplacesItsNameDateOfBirthAndNationality() {
+    CatalogStore store = newCatalogStore();
+    Player corrected = new Player(SAKA.id(), "Saka", null, "Nigeria");
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+
+    store.savePlayer(corrected, SAKA_REFERENCE);
+
+    assertThat(store.player(SAKA.id())).contains(corrected);
+  }
+
+  @Test
+  void rejectsPlayerReferenceAlreadyLinkedToAnotherPlayerAndKeepsTheStoreUnchanged() {
+    CatalogStore store = newCatalogStore();
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+
+    Throwable thrown = catchThrowable(() -> store.savePlayer(RICE, SAKA_REFERENCE));
+
+    assertThat(List.of(thrown.getClass(), store.player(RICE.id())))
+        .containsExactly(IllegalStateException.class, Optional.empty());
+  }
+
+  @Test
+  void rejectsSecondPlayerReferenceOfTheSameDataProvider() {
+    CatalogStore store = newCatalogStore();
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () -> store.savePlayer(SAKA, new ExternalReference(STATSBOMB, UNKNOWN_EXTERNAL_ID)));
+  }
+
+  @Test
+  void listsTheSquadOfOneTeamInOneSeasonByPlayerNameOnePageAtTimeWithTheTotal() {
+    CatalogStore store = withPlayers();
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, "Right Wing");
+    SquadMembership rice = new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), null, null);
+    SquadMembership jorginho =
+        new SquadMembership(JORGINHO, ARSENAL, SEASON_2025.id(), 20, "Center Defensive Midfield");
+    store.saveSquadMembership(saka);
+    store.saveSquadMembership(jorginho);
+    store.saveSquadMembership(rice);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2024.id(), 7, null));
+    store.saveSquadMembership(new SquadMembership(RICE, CHELSEA, SEASON_2025.id(), 41, null));
+
+    assertThat(
+            List.of(
+                store.squad(ARSENAL, SEASON_2025.id(), new PageRequest(0, 2)),
+                store.squad(ARSENAL, SEASON_2025.id(), new PageRequest(2, 2)),
+                store.squad(CHELSEA, SEASON_2024.id(), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(List.of(saka, rice), new PageRequest(0, 2), 3),
+            new Page<>(List.of(jorginho), new PageRequest(2, 2), 3),
+            new Page<>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void listsPlayersWithTheSameNameInTheSquadById() {
+    CatalogStore store = withPlayers();
+    Player laterId =
+        new Player(
+            UUID.fromString("01900000-0000-7000-8000-0000000000ff"), "Bukayo Saka", null, null);
+    store.savePlayer(laterId, new ExternalReference(STATSBOMB, "2"));
+    SquadMembership later = new SquadMembership(laterId, ARSENAL, SEASON_2025.id(), null, null);
+    SquadMembership earlier = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), null, null);
+    store.saveSquadMembership(later);
+    store.saveSquadMembership(earlier);
+
+    assertThat(store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items())
+        .containsExactly(earlier, later);
+  }
+
+  @Test
+  void keepsMoreThanOneSquadMembershipOfThePlayerInTheSameSeason() {
+    CatalogStore store = withPlayers();
+    SquadMembership arsenal = new SquadMembership(JORGINHO, ARSENAL, SEASON_2025.id(), 20, null);
+    SquadMembership chelsea = new SquadMembership(JORGINHO, CHELSEA, SEASON_2025.id(), 5, null);
+
+    store.saveSquadMembership(arsenal);
+    store.saveSquadMembership(chelsea);
+
+    assertThat(
+            List.of(
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items(),
+                store.squad(CHELSEA, SEASON_2025.id(), FIRST_PAGE).items()))
+        .containsExactly(List.of(arsenal), List.of(chelsea));
+  }
+
+  @Test
+  void savingTheSameSquadMembershipAgainReplacesItsShirtNumberAndPosition() {
+    CatalogStore store = withPlayers();
+    SquadMembership moved = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), null, "Left Wing");
+    store.saveSquadMembership(
+        new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, "Right Wing"));
+
+    store.saveSquadMembership(moved);
+
+    assertThat(store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(moved), FIRST_PAGE, 1));
+  }
+
+  @Test
+  void listsTheSquadWithEachPlayerAsSaved() {
+    CatalogStore store = withPlayers();
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    Player corrected = new Player(SAKA.id(), "Saka", null, "Nigeria");
+
+    store.savePlayer(corrected, SAKA_REFERENCE);
+
+    assertThat(store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items())
+        .containsExactly(new SquadMembership(corrected, ARSENAL, SEASON_2025.id(), 7, null));
+  }
+
+  @Test
+  void rejectsSquadMembershipOfUnsavedPlayerTeamOrSeasonAndKeepsTheStoreUnchanged() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    UUID unsaved = UUID.fromString("01900000-0000-7000-8000-0000000000ee");
+    Player unsavedPlayer = new Player(unsaved, "Unsaved", null, null);
+
+    List<Throwable> thrown =
+        List.of(
+            catchThrowable(() ->
+                store.saveSquadMembership(
+                    new SquadMembership(unsavedPlayer, ARSENAL, SEASON_2025.id(), null, null))),
+            catchThrowable(() ->
+                store.saveSquadMembership(
+                    new SquadMembership(SAKA, unsaved, SEASON_2025.id(), null, null))),
+            catchThrowable(() ->
+                store.saveSquadMembership(
+                    new SquadMembership(SAKA, ARSENAL, unsaved, null, null))));
+
+    assertThat(
+            List.of(
+                thrown.stream().allMatch(RuntimeException.class::isInstance),
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).total(),
+                store.squad(unsaved, SEASON_2025.id(), FIRST_PAGE).total(),
+                store.squad(ARSENAL, unsaved, FIRST_PAGE).total()))
+        .containsExactly(true, 0L, 0L, 0L);
+  }
+
+  @Test
+  void atomicallyKeepsNoPlayerNorSquadMembershipWhenTheChangesThrow() {
+    CatalogStore store = withPremierLeagueSeason();
+
+    var _ = catchThrowable(() -> store.atomically(() -> savePlayerInSquadThenFail(store)));
+
+    assertThat(
+            List.of(
+                store.player(SAKA.id()),
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).total()))
+        .containsExactly(Optional.empty(), 0L);
+  }
+
+  private static String savePlayerInSquadThenFail(CatalogStore store) {
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    throw new IllegalArgumentException("the changes failed");
+  }
+
+  private CatalogStore withPlayers() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.savePlayer(RICE, new ExternalReference(STATSBOMB, "1"));
+    store.savePlayer(JORGINHO, new ExternalReference(STATSBOMB, "3"));
+    return store;
   }
 }

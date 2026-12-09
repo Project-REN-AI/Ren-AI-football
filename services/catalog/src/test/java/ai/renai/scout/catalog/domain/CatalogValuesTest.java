@@ -142,4 +142,23 @@ class CatalogValuesTest {
             () -> new Match(ID, ID, ID, ID, Instant.parse("2026-01-01T15:00:00Z"), status, result))
         .withMessageContaining("has a result");
   }
+
+  @ParameterizedTest
+  @CsvSource({"' ', England, blank name", "Bukayo Saka, ' ', blank nationality"})
+  void playerRejectsBlankNameOrBlankNationality(String name, String nationality, String message) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new Player(ID, name, null, nationality))
+        .withMessage("player " + ID + " has a " + message);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"-1, Winger, negative shirt number", "7, ' ', blank position"})
+  void squadMembershipRejectsNegativeShirtNumberOrBlankPosition(
+      int shirtNumber, String position, String message) {
+    Player player = new Player(ID, "Bukayo Saka", null, null);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new SquadMembership(player, ID, ID, shirtNumber, position))
+        .withMessageContaining(message);
+  }
 }

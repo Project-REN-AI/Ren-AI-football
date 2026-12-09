@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -39,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
       "catalog-sync.check-interval=PT0.05S"
     })
 @Import({
+  FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,

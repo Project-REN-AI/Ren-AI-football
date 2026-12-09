@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.adapter.footballdata;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ai.renai.scout.catalog.support.CatalogSyncManagement;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -25,6 +26,7 @@ import org.springframework.context.annotation.Import;
       "football-data.base-url=http://127.0.0.1:9/v4"
     })
 @Import({
+  FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,

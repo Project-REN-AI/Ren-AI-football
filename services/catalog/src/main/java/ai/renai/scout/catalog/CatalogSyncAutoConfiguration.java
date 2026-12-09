@@ -3,7 +3,8 @@ package ai.renai.scout.catalog;
 
 import ai.renai.scout.catalog.adapter.sync.CatalogSyncLauncher;
 import ai.renai.scout.catalog.adapter.sync.CatalogSyncProperties;
-import ai.renai.scout.catalog.adapter.sync.DailySyncTicker;
+import ai.renai.scout.catalog.adapter.sync.Ticker;
+import ai.renai.scout.catalog.domain.CatalogLock;
 import ai.renai.scout.catalog.domain.CatalogSyncRunner;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
@@ -31,6 +32,7 @@ public class CatalogSyncAutoConfiguration {
       CompetitionCatalog catalog,
       DataProvider dataProvider,
       CatalogSyncStore syncs,
+      CatalogLock lock,
       Clock clock,
       IdGenerator ids,
       CatalogSyncProperties properties) {
@@ -38,6 +40,7 @@ public class CatalogSyncAutoConfiguration {
         catalog,
         dataProvider,
         syncs,
+        lock,
         clock,
         ids,
         properties.competitions(),
@@ -50,7 +53,13 @@ public class CatalogSyncAutoConfiguration {
   }
 
   @Bean
-  DailySyncTicker dailySyncTicker(CatalogSyncRunner runner, CatalogSyncProperties properties) {
-    return new DailySyncTicker(runner, properties.checkInterval());
+  Ticker dailySyncTicker(CatalogSyncRunner runner, CatalogSyncProperties properties) {
+    return new Ticker("catalog-sync-tick", runner::runScheduledIfDue, properties.checkInterval());
+  }
+
+  @Bean
+  Ticker catalogLockRenewalTicker(CatalogSyncRunner runner, CatalogSyncProperties properties) {
+    return new Ticker(
+        "catalog-lock-renewal", runner::renewLocksIfDue, properties.lockCheckInterval());
   }
 }

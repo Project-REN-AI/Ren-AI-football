@@ -5,6 +5,7 @@ import ai.renai.scout.catalog.domain.CatalogSync;
 import ai.renai.scout.catalog.domain.CatalogSyncRunner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -32,9 +33,19 @@ public final class CatalogSyncLauncher implements DisposableBean {
     this.runner = runner;
   }
 
-  /** Runs {@code started} in the background and returns at once. */
+  /**
+   * Runs {@code started} in the background and returns at once.
+   *
+   * @throws RejectedExecutionException once the service has stopped; {@code started} then ends with
+   *     no outcome and releases its lock
+   */
   public void launch(CatalogSync started) {
-    threads.execute(() -> runner.run(started));
+    try {
+      threads.execute(() -> runner.run(started));
+    } catch (RejectedExecutionException e) {
+      runner.abandon(started);
+      throw e;
+    }
   }
 
   @Override

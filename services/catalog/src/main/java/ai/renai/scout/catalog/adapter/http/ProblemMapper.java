@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.adapter.http;
 
+import ai.renai.scout.catalog.domain.CatalogSyncInProgressError;
 import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DomainError;
@@ -94,6 +95,8 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found"),
           CatalogSyncNotFoundError.CODE,
           new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found"),
+          CatalogSyncInProgressError.CODE,
+          new RegisteredProblem(HttpStatus.CONFLICT, "Catalog Sync In Progress"),
           UnknownCompetitionError.CODE,
           new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition"));
 

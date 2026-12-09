@@ -12,13 +12,13 @@ import org.springframework.web.bind.WebDataBinder;
  * never turns text such as {@code 1-2-3-4-5} into an id. Any other text is a parameter of the wrong
  * type.
  */
-final class CanonicalUuidEditor extends PropertyEditorSupport {
+public final class CanonicalUuidEditor extends PropertyEditorSupport {
 
   private static final Pattern CANONICAL =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
   /** Makes {@code binder} bind every {@link UUID} parameter with this editor. */
-  static void registerOn(WebDataBinder binder) {
+  public static void registerOn(WebDataBinder binder) {
     binder.registerCustomEditor(UUID.class, new CanonicalUuidEditor());
   }
 

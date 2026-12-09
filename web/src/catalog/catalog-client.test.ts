@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { captureStdoutJsonLines } from "../observability/testing/capture-stdout";
+import { type CatalogOperation, catalogExamples, catalogPath } from "../testing/catalog-contract";
+import { CatalogServer } from "../testing/catalog-server";
+import { problemBody } from "../testing/problem-contract";
+import { type CatalogClient, type CatalogResult, httpCatalogClient } from "./catalog-client";
+
+const ID = "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f";
+const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+let server: CatalogServer;
+let client: CatalogClient;
+
+beforeAll(async () => {
+  server = await CatalogServer.start();
+  client = httpCatalogClient(server.baseUrl, { timeoutMilliseconds: 200 });
+});
+
+afterEach(() => {
+  server.reset();
+  vi.restoreAllMocks();
+});
+
+afterAll(() => server.stop());
+
+const CALLS: Record<CatalogOperation, (catalog: CatalogClient) => Promise<CatalogResult<unknown>>> = {
+  listCompetitions: (catalog) => catalog.listCompetitions({ offset: 0, limit: 50 }),
+  getCompetition: (catalog) => catalog.getCompetition(ID),
+  listCompetitionSeasons: (catalog) => catalog.listCompetitionSeasons(ID, { offset: 0, limit: 50 }),
+  getSeason: (catalog) => catalog.getSeason(ID),
+  listSeasonMatches: (catalog) => catalog.listSeasonMatches(ID, { offset: 0, limit: 50 }),
+  getMatch: (catalog) => catalog.getMatch(ID),
+};
+
+function requestPath(operation: CatalogOperation): string {
+  const path = catalogPath(operation).replace("{id}", ID);
+  return operation.startsWith("list") ? `${path}?offset=0&limit=50` : path;
+}
+
+const SUCCESSES = (Object.keys(CALLS) as CatalogOperation[]).flatMap((operation) =>
+  catalogExamples(operation, 200).map(([name, body]): [CatalogOperation, string, unknown] => [operation, name, body]),
+);
+
+const NOT_FOUND = (
+  ["getCompetition", "listCompetitionSeasons", "getSeason", "listSeasonMatches", "getMatch"] as const
+).flatMap((operation) =>
+  catalogExamples(operation, 404).map(([, body]): [CatalogOperation, unknown] => [operation, body]),
+);
+
+describe("httpCatalogClient", () => {
+  it.each(SUCCESSES)("reads the %s example %s from the path of the operation", async (operation, _name, body) => {
+    server.answer(requestPath(operation), { status: 200, body });
+
+    expect(await CALLS[operation](client)).toEqual({ ok: true, value: body });
+  });
+
+  it("asks for the page it is given", async () => {
+    const [, body] = catalogExamples("listCompetitions", 200)[1] ?? [];
+    server.answer("/competitions?offset=100&limit=50", { status: 200, body });
+
+    expect(await client.listCompetitions({ offset: 100, limit: 50 })).toEqual({ ok: true, value: body });
+  });
+
+  it.each(NOT_FOUND)("answers the not-found Problem of %s with its code and trace id", async (operation, body) => {
+    server.answer(requestPath(operation), { status: 404, body });
+
+    expect(await CALLS[operation](client)).toEqual({
+      ok: false,
+      failure: { code: (body as { code: string }).code, traceId: TRACE_ID },
+    });
+  });
+
+  it("passes on the code of a server error Problem", async () => {
+    const body = problemBody("common.internal-error", { status: 500, title: "Internal Error" });
+    server.answer(requestPath("getSeason"), { status: 500, body });
+
+    expect(await client.getSeason(ID)).toEqual({
+      ok: false,
+      failure: { code: "common.internal-error", traceId: "0af7651916cd43dd8448eb211c80319c" },
+    });
+  });
+
+  it("calls the catalog unavailable when it answers an error that is not a Problem", async () => {
+    server.answer(requestPath("getMatch"), { status: 502, body: "<html>Bad Gateway</html>", contentType: "text/html" });
+
+    expect(await client.getMatch(ID)).toEqual({ ok: false, failure: { code: "common.dependency-unavailable" } });
+  });
+
+  it("calls the catalog unavailable when it does not answer in time", async () => {
+    const [, body] = catalogExamples("getMatch", 200)[0] ?? [];
+    server.answer(requestPath("getMatch"), { status: 200, body, hang: true });
+
+    expect(await client.getMatch(ID)).toEqual({ ok: false, failure: { code: "common.dependency-unavailable" } });
+  });
+
+  it("calls the catalog unavailable when nothing listens at its address", async () => {
+    const closed = await CatalogServer.start();
+    const unreachable = httpCatalogClient(closed.baseUrl);
+    await closed.stop();
+
+    expect(await unreachable.listCompetitions({ offset: 0, limit: 50 })).toEqual({
+      ok: false,
+      failure: { code: "common.dependency-unavailable" },
+    });
+  });
+
+  it("fails with an internal error and logs it when a success body breaks the contract", async () => {
+    const lines = captureStdoutJsonLines();
+    server.answer(requestPath("getCompetition"), { status: 200, body: { id: ID, name: "Premier League" } });
+
+    expect(await client.getCompetition(ID)).toEqual({ ok: false, failure: { code: "common.internal-error" } });
+    expect(lines()).toEqual([
+      expect.objectContaining({
+        level: "ERROR",
+        message: "catalog response breaks the contract",
+        operation: "getCompetition",
+      }),
+    ]);
+  });
+
+  it("fails with an internal error when a success body is not JSON", async () => {
+    captureStdoutJsonLines();
+    server.answer(requestPath("getCompetition"), { status: 200, body: "{", contentType: "application/json" });
+
+    expect(await client.getCompetition(ID)).toEqual({ ok: false, failure: { code: "common.internal-error" } });
+  });
+
+  it("keeps the id inside its path segment", async () => {
+    const [, body] = catalogExamples("getMatch", 200)[0] ?? [];
+    server.answer("/competitions", { status: 200, body });
+
+    expect(await client.getMatch("../competitions")).toEqual({
+      ok: false,
+      failure: { code: "common.dependency-unavailable" },
+    });
+  });
+});

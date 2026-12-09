@@ -28,6 +28,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CompetitionPage"
+              examples:
+                twoCompetitions:
+                  value:
+                    items:
+                      - { id: 0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f, name: Campeonato Brasileiro Série A, area: Brazil }
+                      - { id: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f, name: Premier League, area: England }
+                    offset: 0
+                    limit: 50
+                    total: 2
+                empty:
+                  value: { items: [], offset: 0, limit: 50, total: 0 }
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "500":
@@ -45,6 +56,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Competition"
+              examples:
+                premierLeague:
+                  value: { id: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f, name: Premier League, area: England }
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -66,6 +80,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SeasonPage"
+              examples:
+                twoSeasons:
+                  value:
+                    items:
+                      - id: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                        competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                        label: "2025/26"
+                        startDate: "2025-08-15"
+                        endDate: "2026-05-24"
+                        updatedAt: "2026-12-09T03:12:45Z"
+                      - id: 3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e
+                        competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                        label: "2024/25"
+                        startDate: "2024-08-16"
+                        endDate: "2025-05-25"
+                    offset: 0
+                    limit: 50
+                    total: 2
+                empty:
+                  value: { items: [], offset: 0, limit: 50, total: 0 }
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -85,6 +119,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Season"
+              examples:
+                updated:
+                  value:
+                    id: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                    competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                    label: "2025/26"
+                    startDate: "2025-08-15"
+                    endDate: "2026-05-24"
+                    updatedAt: "2026-12-09T03:12:45Z"
+                neverUpdated:
+                  value:
+                    id: 3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e
+                    competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                    label: "2024/25"
+                    startDate: "2024-08-16"
+                    endDate: "2025-05-25"
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -106,6 +156,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MatchPage"
+              examples:
+                threeMatches:
+                  value:
+                    items:
+                      - id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                        season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                        startsAt: "2025-08-15T19:00:00Z"
+                        status: FINISHED
+                        result: { regularTime: { home: 4, away: 2 } }
+                      - id: 1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9
+                        season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                        startsAt: "2025-08-16T11:30:00Z"
+                        status: POSTPONED
+                      - id: 2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901
+                        season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                        startsAt: "2026-05-24T15:00:00Z"
+                        status: SCHEDULED
+                    offset: 0
+                    limit: 50
+                    total: 3
+                empty:
+                  value: { items: [], offset: 0, limit: 50, total: 0 }
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -125,6 +197,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Match"
+              examples:
+                finished:
+                  value:
+                    id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                    startsAt: "2025-08-15T19:00:00Z"
+                    status: FINISHED
+                    result: { regularTime: { home: 4, away: 2 } }
+                decidedOnPenalties:
+                  value:
+                    id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                    startsAt: "2025-08-15T19:00:00Z"
+                    status: FINISHED
+                    result:
+                      regularTime: { home: 1, away: 1 }
+                      extraTime: { home: 0, away: 0 }
+                      penalties: { home: 4, away: 3 }
+                scheduled:
+                  value:
+                    id: 2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901
+                    season: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                    startsAt: "2026-05-24T15:00:00Z"
+                    status: SCHEDULED
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -133,6 +229,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+              examples:
+                notFound:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.match-not-found.md
+                    title: Not Found
+                    status: 404
+                    detail: No Match has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                    code: catalog.match-not-found
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /matches/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
         "500":
           $ref: "#/components/responses/InternalError"
   /sync:
@@ -252,12 +358,32 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+          examples:
+            notFound:
+              value:
+                type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.competition-not-found.md
+                title: Not Found
+                status: 404
+                detail: No Competition has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                code: catalog.competition-not-found
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                instance: /competitions/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
     SeasonNotFound:
       description: "No Season has the id: catalog.season-not-found."
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+          examples:
+            notFound:
+              value:
+                type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.season-not-found.md
+                title: Not Found
+                status: 404
+                detail: No Season has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                code: catalog.season-not-found
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                instance: /seasons/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
     CatalogSyncNotFound:
       description: "No Catalog Sync has the id, or none has started yet: catalog.sync-not-found."
       content:

@@ -18,11 +18,22 @@ public record CatalogSyncManagement(int port) {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final Duration SYNC_DEADLINE = Duration.ofSeconds(10);
+  private static final int SYNC_IN_PROGRESS = 409;
 
-  /** Starts the sync of every configured competition and returns its id. */
-  public String startSync() throws IOException, InterruptedException {
+  /**
+   * Starts the sync of every configured competition, once the sync before it has released the lock,
+   * and returns its id.
+   */
+  public String startSync() {
     return String.valueOf(
-        body(send("/sync", HttpRequest.newBuilder().POST(HttpRequest.BodyPublishers.noBody())))
+        body(await()
+                .atMost(SYNC_DEADLINE)
+                .until(
+                    () ->
+                        send(
+                            "/sync",
+                            HttpRequest.newBuilder().POST(HttpRequest.BodyPublishers.noBody())),
+                    response -> response.statusCode() != SYNC_IN_PROGRESS))
             .get("id"));
   }
 

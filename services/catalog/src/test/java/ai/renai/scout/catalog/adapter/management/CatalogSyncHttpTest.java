@@ -2,11 +2,13 @@
 package ai.renai.scout.catalog.adapter.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -21,6 +23,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -40,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "catalog-sync.competitions=PL,BL1")
 @Import({
+  FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -73,9 +77,11 @@ class CatalogSyncHttpTest {
   @Autowired private FakeCatalogStore catalog;
   @Autowired private FakeCatalogSyncStore syncs;
   @Autowired private FakeDataProvider dataProvider;
+  @Autowired private FakeCatalogLock lock;
 
   @BeforeEach
   void startEmpty() {
+    lock.clear();
     catalog.clear();
     syncs.clear();
     dataProvider.clear();
@@ -154,6 +160,19 @@ class CatalogSyncHttpTest {
   }
 
   @Test
+  void syncWhileAnotherHoldsTheLockIsTheSyncInProgressProblemAndRecordsNothing()
+      throws IOException, InterruptedException {
+    lock.acquire(UUID.fromString("01900000-0000-7000-8000-0000000000ff"));
+
+    HttpResponse<String> response = post(SYNC);
+
+    assertThat(List.of(body(response), body(get(LATEST, LATEST))))
+        .extracting(problem -> problem.get(STATUS), problem -> problem.get(CODE))
+        .containsExactly(
+            tuple(409, "catalog.sync-in-progress"), tuple(404, "catalog.sync-not-found"));
+  }
+
+  @Test
   void emptyCompetitionIsAnInvalidRequestNamingIt() throws IOException, InterruptedException {
     assertThat(body(post(SYNC + "?competition=")))
         .containsEntry(STATUS, 400)
@@ -215,9 +234,12 @@ class CatalogSyncHttpTest {
   }
 
   private Map<String, Object> finished(String id) {
-    return await()
-        .atMost(Duration.ofSeconds(10))
-        .until(() -> body(get(ONE, "/sync/" + id)), sync -> sync.containsKey(FINISHED_AT));
+    Map<String, Object> finished =
+        await()
+            .atMost(Duration.ofSeconds(10))
+            .until(() -> body(get(ONE, "/sync/" + id)), sync -> sync.containsKey(FINISHED_AT));
+    await().atMost(Duration.ofSeconds(10)).until(() -> !lock.held());
+    return finished;
   }
 
   private HttpResponse<String> post(String pathAndQuery) throws IOException, InterruptedException {

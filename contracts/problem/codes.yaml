@@ -28,6 +28,9 @@ codes:
   - code: catalog.sync-not-found
     status: 404
     title: Catalog Sync Not Found
+  - code: catalog.sync-in-progress
+    status: 409
+    title: Catalog Sync In Progress
   - code: catalog.unknown-competition
     status: 422
     title: Unknown Competition

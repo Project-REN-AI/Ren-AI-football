@@ -32,7 +32,7 @@ class TickerTest {
   void runsTheScheduledSyncAfterBeingStoppedAndStartedAgain() throws Exception {
     CatalogSyncRunner runner =
         new CatalogSyncRunner(
-            new CompetitionCatalog(new FakeCatalogStore(), syncs, ids),
+            new CompetitionCatalog(new FakeCatalogStore(), syncs, ids, clock),
             new FakeDataProvider(),
             syncs,
             new FakeCatalogLock(clock),

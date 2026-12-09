@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.Team;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -53,9 +54,24 @@ class MatchHttpTest {
   private static final String FOOTBALL_DATA = "football-data";
   private static final String SEASON = "season";
   private static final String STATUS = "status";
+  private static final String ARSENAL_FC = "Arsenal FC";
+  private static final String CHELSEA_FC = "Chelsea FC";
+  private static final String HOME_TEAM = "homeTeam";
+  private static final String AWAY_TEAM = "awayTeam";
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
-  private static final ExternalReference ARSENAL = new ExternalReference(FOOTBALL_DATA, "57");
-  private static final ExternalReference CHELSEA = new ExternalReference(FOOTBALL_DATA, "61");
+  private static final Team ARSENAL_TEAM =
+      Team.named(
+              UUID.fromString("01900000-0000-7000-8000-000000000031"),
+              ARSENAL_FC,
+              Instant.parse("2025-07-01T03:00:00Z"))
+          .renamed("Arsenal", Instant.parse("2025-10-01T03:00:00Z"));
+  private static final Team CHELSEA_TEAM =
+      Team.named(
+          UUID.fromString("01900000-0000-7000-8000-000000000032"),
+          CHELSEA_FC,
+          Instant.parse("2025-07-01T03:00:00Z"));
+  private static final UUID ARSENAL = ARSENAL_TEAM.id();
+  private static final UUID CHELSEA = CHELSEA_TEAM.id();
   private static final Competition PREMIER_LEAGUE =
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000001"), "Premier League", "England");
@@ -105,6 +121,8 @@ class MatchHttpTest {
     store.clear();
     store.saveCompetition(PREMIER_LEAGUE, new ExternalReference(FOOTBALL_DATA, "2021"));
     store.saveSeason(SEASON_2025, new ExternalReference(FOOTBALL_DATA, "2403"));
+    store.saveTeam(ARSENAL_TEAM, new ExternalReference(FOOTBALL_DATA, "57"));
+    store.saveTeam(CHELSEA_TEAM, new ExternalReference(FOOTBALL_DATA, "61"));
     store.saveMatch(SCHEDULED, new ExternalReference(FOOTBALL_DATA, "3"));
     store.saveMatch(ON_PENALTIES, new ExternalReference(FOOTBALL_DATA, "1"));
     store.saveMatch(IN_REGULAR_TIME, new ExternalReference(FOOTBALL_DATA, "2"));
@@ -169,7 +187,7 @@ class MatchHttpTest {
   }
 
   @Test
-  void returnsTheMatchWithTheIdWithoutTheReferencesOfItsTeams()
+  void returnsTheMatchWithTheNameEachTeamHadThenWithoutTheReferencesOfItsTeams()
       throws IOException, InterruptedException {
     HttpResponse<String> response = get(ONE, "/matches/" + ON_PENALTIES.id());
 
@@ -224,6 +242,10 @@ class MatchHttpTest {
         ON_PENALTIES.id().toString(),
         SEASON,
         SEASON_2025.id().toString(),
+        HOME_TEAM,
+        teamJson(ARSENAL, ARSENAL_FC),
+        AWAY_TEAM,
+        teamJson(CHELSEA, CHELSEA_FC),
         "startsAt",
         "2025-08-15T19:00:00Z",
         STATUS,
@@ -241,6 +263,10 @@ class MatchHttpTest {
         IN_REGULAR_TIME.id().toString(),
         SEASON,
         SEASON_2025.id().toString(),
+        HOME_TEAM,
+        teamJson(CHELSEA, CHELSEA_FC),
+        AWAY_TEAM,
+        teamJson(ARSENAL, ARSENAL_FC),
         "startsAt",
         "2025-08-23T14:00:00Z",
         STATUS,
@@ -255,10 +281,18 @@ class MatchHttpTest {
         SCHEDULED.id().toString(),
         SEASON,
         SEASON_2025.id().toString(),
+        HOME_TEAM,
+        teamJson(ARSENAL, "Arsenal"),
+        AWAY_TEAM,
+        teamJson(CHELSEA, CHELSEA_FC),
         "startsAt",
         "2026-05-24T15:00:00Z",
         STATUS,
         "SCHEDULED");
+  }
+
+  private static Map<String, Object> teamJson(UUID id, String name) {
+    return Map.of("id", id.toString(), "name", name);
   }
 
   private static Map<String, Object> goalsJson(int home, int away) {

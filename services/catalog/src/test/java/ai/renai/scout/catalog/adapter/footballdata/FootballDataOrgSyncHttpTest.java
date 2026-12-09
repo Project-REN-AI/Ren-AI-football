@@ -125,7 +125,8 @@ class FootballDataOrgSyncHttpTest {
         200,
         """
         {"matches": [{"id": 537785, "season": {"id": 2403}, "utcDate": "2025-08-15T19:00:00Z",
-          "status": "FINISHED", "homeTeam": {"id": 57}, "awayTeam": {"id": 61},
+          "status": "FINISHED", "homeTeam": {"id": 57, "name": "Arsenal FC"},
+          "awayTeam": {"id": 61, "name": "Chelsea FC"},
           "score": {"duration": "REGULAR", "fullTime": {"home": 4, "away": 2}}}]}
         """);
     CatalogSyncManagement management = new CatalogSyncManagement(managementPort);

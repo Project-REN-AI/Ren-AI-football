@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
+import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,6 +23,8 @@ class CompetitionCatalogTest {
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
   private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-000000000003");
   private static final UUID FOURTH_ID = UUID.fromString("01900000-0000-7000-8000-000000000004");
+  private static final UUID FIFTH_ID = UUID.fromString("01900000-0000-7000-8000-000000000005");
+  private static final Instant FIRST_SYNC = Instant.parse("2025-07-01T03:00:00Z");
   private static final String FOOTBALL_DATA = "football-data";
   private static final String PREMIER_LEAGUE_NAME = "Premier League";
   private static final String ENGLAND = "England";
@@ -32,8 +36,12 @@ class CompetitionCatalogTest {
           new ExternalReference(FOOTBALL_DATA, "2403"),
           LocalDate.parse("2025-08-15"),
           LocalDate.parse("2026-05-24"));
-  private static final ExternalReference ARSENAL = new ExternalReference(FOOTBALL_DATA, "57");
-  private static final ExternalReference CHELSEA = new ExternalReference(FOOTBALL_DATA, "61");
+  private static final String ARSENAL_FC = "Arsenal FC";
+  private static final ExternalReference ARSENAL_REFERENCE =
+      new ExternalReference(FOOTBALL_DATA, "57");
+  private static final ProvidedTeam ARSENAL = new ProvidedTeam(ARSENAL_REFERENCE, ARSENAL_FC);
+  private static final ProvidedTeam CHELSEA =
+      new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "61"), "Chelsea FC");
   private static final Instant KICK_OFF = Instant.parse("2025-08-17T15:30:00Z");
   private static final MatchResult TWO_ONE =
       new MatchResult(new MatchResult.Goals(2, 1), null, null);
@@ -48,8 +56,9 @@ class CompetitionCatalogTest {
           TWO_ONE);
 
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
+  private final FakeClock clock = new FakeClock(FIRST_SYNC);
   private final CompetitionCatalog catalog =
-      new CompetitionCatalog(new FakeCatalogStore(), syncs, new FakeIdGenerator());
+      new CompetitionCatalog(new FakeCatalogStore(), syncs, new FakeIdGenerator(), clock);
 
   @Test
   void recordsNewCompetitionUnderTheNextId() {
@@ -108,10 +117,10 @@ class CompetitionCatalogTest {
                 new Season(SECOND_ID, FIRST_ID, SEASON_2025.startDate(), SEASON_2025.endDate())),
             List.of(
                 new Match(
-                    THIRD_ID,
+                    FIFTH_ID,
                     SECOND_ID,
-                    ARSENAL,
-                    CHELSEA,
+                    THIRD_ID,
+                    FOURTH_ID,
                     KICK_OFF,
                     MatchStatus.FINISHED,
                     TWO_ONE)));
@@ -132,10 +141,65 @@ class CompetitionCatalogTest {
 
     catalog.record(withSeasonAndMatches(FINISHED));
 
-    assertThat(catalog.match(THIRD_ID))
+    assertThat(catalog.match(FIFTH_ID))
         .isEqualTo(
             new Match(
-                THIRD_ID, SECOND_ID, ARSENAL, CHELSEA, KICK_OFF, MatchStatus.FINISHED, TWO_ONE));
+                FIFTH_ID, SECOND_ID, THIRD_ID, FOURTH_ID, KICK_OFF, MatchStatus.FINISHED, TWO_ONE));
+  }
+
+  @Test
+  void recordsEachTeamOnceWithItsNameSinceTheSyncAndAsPlayingInTheSeasonOfItsMatches() {
+    catalog.record(withSeasonAndMatches(FINISHED, chelseaAgainstArsenalNamed(ARSENAL.name())));
+
+    assertThat(
+            List.of(
+                catalog.teams(SECOND_ID, FIRST_PAGE),
+                catalog.seasonsOf(THIRD_ID),
+                catalog.seasonsOf(FOURTH_ID)))
+        .containsExactly(
+            new Page<>(
+                List.of(
+                    Team.named(THIRD_ID, ARSENAL_FC, FIRST_SYNC),
+                    Team.named(FOURTH_ID, "Chelsea FC", FIRST_SYNC)),
+                FIRST_PAGE,
+                2),
+            List.of(catalog.season(SECOND_ID)),
+            List.of(catalog.season(SECOND_ID)));
+  }
+
+  @Test
+  void syncThatSeesAnotherNameEndsTheCurrentOneAtTheSyncAndStartsTheNewOne() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    clock.advance(Duration.ofDays(92));
+
+    catalog.record(withSeasonAndMatches(chelseaAgainstArsenalNamed("Arsenal")));
+
+    Instant renamingSync = FIRST_SYNC.plus(Duration.ofDays(92));
+    assertThat(catalog.team(THIRD_ID).names())
+        .containsExactly(
+            new TeamName(ARSENAL_FC, FIRST_SYNC, renamingSync),
+            new TeamName("Arsenal", renamingSync, null));
+  }
+
+  @Test
+  void syncThatSeesTheCurrentNameAgainKeepsTheTeamAsItWas() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    clock.advance(Duration.ofDays(92));
+
+    catalog.record(withSeasonAndMatches(FINISHED));
+
+    assertThat(catalog.team(THIRD_ID)).isEqualTo(Team.named(THIRD_ID, ARSENAL_FC, FIRST_SYNC));
+  }
+
+  private static ProvidedMatch chelseaAgainstArsenalNamed(String nameOfArsenal) {
+    return new ProvidedMatch(
+        new ExternalReference(FOOTBALL_DATA, "537786"),
+        SEASON_2025.reference(),
+        CHELSEA,
+        new ProvidedTeam(ARSENAL_REFERENCE, nameOfArsenal),
+        KICK_OFF.plus(Duration.ofDays(7)),
+        MatchStatus.SCHEDULED,
+        null);
   }
 
   @Test
@@ -238,6 +302,32 @@ class CompetitionCatalogTest {
     assertThat(error)
         .returns(new ProblemCode("catalog.match-not-found"), DomainError::code)
         .returns("No match has the id 01900000-0000-7000-8000-000000000003.", DomainError::detail);
+  }
+
+  @Test
+  void teamWithUnknownIdIsTheTeamNotFoundError() {
+    TeamNotFoundError error =
+        catchThrowableOfType(TeamNotFoundError.class, () -> catalog.team(THIRD_ID));
+
+    assertThat(error)
+        .returns(new ProblemCode("catalog.team-not-found"), DomainError::code)
+        .returns("No team has the id 01900000-0000-7000-8000-000000000003.", DomainError::detail);
+  }
+
+  @Test
+  void seasonsOfUnknownTeamAreTheTeamNotFoundError() {
+    assertThat(
+            catchThrowableOfType(TeamNotFoundError.class, () -> catalog.seasonsOf(THIRD_ID)).code())
+        .isEqualTo(new ProblemCode("catalog.team-not-found"));
+  }
+
+  @Test
+  void teamsOfUnknownSeasonAreTheSeasonNotFoundError() {
+    assertThat(
+            catchThrowableOfType(
+                    SeasonNotFoundError.class, () -> catalog.teams(FIRST_ID, FIRST_PAGE))
+                .code())
+        .isEqualTo(new ProblemCode("catalog.season-not-found"));
   }
 
   private static ProvidedCompetition premierLeague(String name, String area) {

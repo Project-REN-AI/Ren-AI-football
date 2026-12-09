@@ -29,9 +29,17 @@ export interface MatchResult {
   readonly penalties?: Goals;
 }
 
+/** One Team of a Match: its id and the name it had when the Match starts. */
+export interface MatchTeam {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface Match {
   readonly id: string;
   readonly season: string;
+  readonly homeTeam: MatchTeam;
+  readonly awayTeam: MatchTeam;
   readonly startsAt: string;
   readonly status: MatchStatus;
   readonly result?: MatchResult;

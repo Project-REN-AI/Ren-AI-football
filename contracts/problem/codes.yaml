@@ -28,6 +28,9 @@ codes:
   - code: catalog.season-not-found
     status: 404
     title: Season Not Found
+  - code: catalog.team-not-found
+    status: 404
+    title: Team Not Found
   - code: catalog.match-not-found
     status: 404
     title: Match Not Found

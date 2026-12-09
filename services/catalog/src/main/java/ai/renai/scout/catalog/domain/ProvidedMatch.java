@@ -6,15 +6,15 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A {@link Match} as a Data Provider describes it, already in the vocabulary of the catalog: its
- * {@code reference} and the one of its {@code season} in that Data Provider, the references of the
- * {@code homeTeam} and the {@code awayTeam}, the instant it {@code startsAt}, its {@link
- * MatchStatus} and, once it is {@code FINISHED}, its {@link MatchResult}.
+ * {@code reference} and the one of its {@code season} in that Data Provider, the {@code homeTeam}
+ * and the {@code awayTeam}, the instant it {@code startsAt}, its {@link MatchStatus} and, once it
+ * is {@code FINISHED}, its {@link MatchResult}.
  */
 public record ProvidedMatch(
     ExternalReference reference,
     ExternalReference season,
-    ExternalReference homeTeam,
-    ExternalReference awayTeam,
+    ProvidedTeam homeTeam,
+    ProvidedTeam awayTeam,
     Instant startsAt,
     MatchStatus status,
     @Nullable MatchResult result) {}

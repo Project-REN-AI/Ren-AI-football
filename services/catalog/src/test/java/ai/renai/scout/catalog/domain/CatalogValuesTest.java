@@ -138,15 +138,8 @@ class CatalogValuesTest {
     MatchResult result = new MatchResult(new MatchResult.Goals(1, 0), null, null);
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() ->
-            new Match(
-                ID,
-                ID,
-                new ExternalReference("football-data", "57"),
-                new ExternalReference("football-data", "61"),
-                Instant.parse("2026-01-01T15:00:00Z"),
-                status,
-                result))
+        .isThrownBy(
+            () -> new Match(ID, ID, ID, ID, Instant.parse("2026-01-01T15:00:00Z"), status, result))
         .withMessageContaining("has a result");
   }
 }

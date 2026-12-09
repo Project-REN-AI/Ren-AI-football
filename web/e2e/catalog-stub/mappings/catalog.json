@@ -169,6 +169,14 @@
             {
               "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
               "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "homeTeam": {
+                "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+                "name": "Arsenal FC"
+              },
+              "awayTeam": {
+                "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+                "name": "Chelsea FC"
+              },
               "startsAt": "2025-08-15T19:00:00Z",
               "status": "FINISHED",
               "result": {
@@ -181,12 +189,28 @@
             {
               "id": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9",
               "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "homeTeam": {
+                "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+                "name": "Arsenal FC"
+              },
+              "awayTeam": {
+                "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+                "name": "Chelsea FC"
+              },
               "startsAt": "2025-08-16T11:30:00Z",
               "status": "POSTPONED"
             },
             {
               "id": "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901",
               "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "homeTeam": {
+                "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+                "name": "Arsenal FC"
+              },
+              "awayTeam": {
+                "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+                "name": "Chelsea FC"
+              },
               "startsAt": "2026-05-24T15:00:00Z",
               "status": "SCHEDULED"
             }
@@ -228,6 +252,14 @@
         "jsonBody": {
           "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
           "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "homeTeam": {
+            "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+            "name": "Arsenal FC"
+          },
+          "awayTeam": {
+            "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+            "name": "Chelsea FC"
+          },
           "startsAt": "2025-08-15T19:00:00Z",
           "status": "FINISHED",
           "result": {
@@ -252,6 +284,14 @@
         "jsonBody": {
           "id": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9",
           "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "homeTeam": {
+            "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+            "name": "Arsenal FC"
+          },
+          "awayTeam": {
+            "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+            "name": "Chelsea FC"
+          },
           "startsAt": "2025-08-16T11:30:00Z",
           "status": "POSTPONED"
         }
@@ -270,6 +310,14 @@
         "jsonBody": {
           "id": "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901",
           "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+          "homeTeam": {
+            "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+            "name": "Arsenal FC"
+          },
+          "awayTeam": {
+            "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+            "name": "Chelsea FC"
+          },
           "startsAt": "2026-05-24T15:00:00Z",
           "status": "SCHEDULED"
         }

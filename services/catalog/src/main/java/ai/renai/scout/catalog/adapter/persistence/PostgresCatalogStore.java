@@ -10,12 +10,17 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Season;
+import ai.renai.scout.catalog.domain.Team;
+import ai.renai.scout.catalog.domain.TeamName;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,21 +44,26 @@ public final class PostgresCatalogStore implements CatalogStore {
 
   private static final String COMPETITION_TYPE = "competition";
   private static final String SEASON_TYPE = "season";
+  private static final String TEAM_TYPE = "team";
   private static final String MATCH_TYPE = "match";
   private static final String COMPETITION_COLUMNS =
       "select c.id, c.name, c.area from competitions c";
   private static final String SEASON_COLUMNS =
       "select s.id, s.competition_id, s.start_date, s.end_date from seasons s";
   private static final String MATCH_COLUMNS =
-      "select m.id, m.season_id, m.home_team_data_provider, m.home_team_external_id,"
-          + " m.away_team_data_provider, m.away_team_external_id, m.starts_at, m.status,"
+      "select m.id, m.season_id, m.home_team_id, m.away_team_id, m.starts_at, m.status,"
           + " m.regular_time_home, m.regular_time_away, m.extra_time_home, m.extra_time_away,"
           + " m.penalties_home, m.penalties_away from matches m";
   private static final String REFERENCED_BY =
       " join external_references r on r.entity_id = %s.id and r.entity_type = :type"
           + " where r.data_provider = :dataProvider and r.external_id = :externalId";
+  private static final String TEAM_NAMES =
+      "select n.team_id, n.name, n.since, n.until from team_names n";
   private static final String LIMIT_OFFSET = " limit :limit offset :offset";
   private static final String ID = "id";
+  private static final String NAME = "name";
+  private static final String SEASON_PARAMETER = "season";
+  private static final String TEAM_PARAMETER = "team";
   private static final String LIMIT = "limit";
   private static final String OFFSET = "offset";
 
@@ -83,7 +93,7 @@ public final class PostgresCatalogStore implements CatalogStore {
               "insert into competitions (id, name, area) values (:id, :name, :area)"
                   + " on conflict (id) do update set name = excluded.name, area = excluded.area")
           .param(ID, competition.id())
-          .param("name", competition.name())
+          .param(NAME, competition.name())
           .param("area", competition.area())
           .update();
       link(COMPETITION_TYPE, competition.id(), reference);
@@ -160,21 +170,117 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
+  public void saveTeam(Team team, ExternalReference reference) {
+    writing.executeWithoutResult(status -> {
+      jdbc.sql("insert into teams (id) values (:id) on conflict (id) do nothing")
+          .param(ID, team.id())
+          .update();
+      jdbc.sql("delete from team_names where team_id = :id").param(ID, team.id()).update();
+      for (TeamName name : team.names()) {
+        jdbc.sql(
+                "insert into team_names (team_id, name, since, until)"
+                    + " values (:id, :name, :since, :until)")
+            .param(ID, team.id())
+            .param(NAME, name.name())
+            .param("since", utc(name.since()))
+            .param("until", name.until() == null ? null : utc(name.until()))
+            .update();
+      }
+      link(TEAM_TYPE, team.id(), reference);
+    });
+  }
+
+  @Override
+  public Optional<Team> team(UUID id) {
+    return teamsWithIds(List.of(id)).stream().findFirst();
+  }
+
+  @Override
+  public Optional<Team> teamReferencedBy(ExternalReference reference) {
+    return jdbc.sql("select t.id from teams t" + REFERENCED_BY.formatted("t"))
+        .params(referenceKey(TEAM_TYPE, reference))
+        .query(UUID.class)
+        .optional()
+        .flatMap(this::team);
+  }
+
+  @Override
+  public void addTeamToSeason(UUID season, UUID team) {
+    jdbc.sql(
+            "insert into season_teams (season_id, team_id) values (:season, :team)"
+                + " on conflict do nothing")
+        .param(SEASON_PARAMETER, season)
+        .param(TEAM_PARAMETER, team)
+        .update();
+  }
+
+  @Override
+  public Page<Team> teams(UUID season, PageRequest request) {
+    return Objects.requireNonNull(
+        reading.execute(status -> {
+          List<UUID> page =
+              jdbc.sql(
+                      "select st.team_id from season_teams st join team_names n"
+                          + " on n.team_id = st.team_id and n.until is null"
+                          + " where st.season_id = :season"
+                          + " order by n.name collate \"C\", st.team_id"
+                          + LIMIT_OFFSET)
+                  .param(SEASON_PARAMETER, season)
+                  .param(LIMIT, request.limit())
+                  .param(OFFSET, request.offset())
+                  .query((row, number) -> row.getObject("team_id", UUID.class))
+                  .list();
+          long total =
+              jdbc.sql("select count(*) from season_teams where season_id = :season")
+                  .param(SEASON_PARAMETER, season)
+                  .query(Long.class)
+                  .single();
+          return new Page<>(teamsWithIds(page), request, total);
+        }));
+  }
+
+  private List<Team> teamsWithIds(List<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    Map<UUID, List<TeamName>> names = new LinkedHashMap<>();
+    ids.forEach(id -> names.put(id, new ArrayList<>()));
+    jdbc.sql(TEAM_NAMES + " where n.team_id in (:ids) order by n.since")
+        .param("ids", ids)
+        .query(PostgresCatalogStore::namedTeamRow)
+        .list()
+        .forEach(named ->
+            names.computeIfAbsent(named.team(), team -> new ArrayList<>()).add(named.name()));
+    return names.entrySet().stream()
+        .filter(entry -> !entry.getValue().isEmpty())
+        .map(entry -> new Team(entry.getKey(), entry.getValue()))
+        .toList();
+  }
+
+  @Override
+  public List<Season> seasonsOf(UUID team) {
+    return jdbc.sql(
+            SEASON_COLUMNS
+                + " join season_teams st on st.season_id = s.id where st.team_id = :team"
+                + " order by s.start_date desc, s.id")
+        .param(TEAM_PARAMETER, team)
+        .query(PostgresCatalogStore::seasonRow)
+        .list();
+  }
+
+  @Override
   public void saveMatch(Match match, ExternalReference reference) {
     writing.executeWithoutResult(status -> {
       jdbc.sql(
-              "insert into matches (id, season_id, home_team_data_provider,"
-                  + " home_team_external_id, away_team_data_provider, away_team_external_id,"
+              "insert into matches (id, season_id, home_team_id, away_team_id,"
                   + " starts_at, status, regular_time_home, regular_time_away, extra_time_home,"
                   + " extra_time_away, penalties_home, penalties_away)"
-                  + " values (:id, :season, :homeProvider, :homeId, :awayProvider, :awayId,"
-                  + " :startsAt, :status, :regularHome, :regularAway, :extraHome, :extraAway,"
+                  + " values (:id, :season, :homeTeam, :awayTeam, :startsAt, :status,"
+                  + " :regularHome, :regularAway, :extraHome, :extraAway,"
                   + " :penaltiesHome, :penaltiesAway) on conflict (id) do update"
                   + " set season_id = excluded.season_id,"
-                  + " home_team_data_provider = excluded.home_team_data_provider,"
-                  + " home_team_external_id = excluded.home_team_external_id,"
-                  + " away_team_data_provider = excluded.away_team_data_provider,"
-                  + " away_team_external_id = excluded.away_team_external_id,"
+                  + " home_team_id = excluded.home_team_id,"
+                  + " away_team_id = excluded.away_team_id,"
                   + " starts_at = excluded.starts_at, status = excluded.status,"
                   + " regular_time_home = excluded.regular_time_home,"
                   + " regular_time_away = excluded.regular_time_away,"
@@ -183,12 +289,10 @@ public final class PostgresCatalogStore implements CatalogStore {
                   + " penalties_home = excluded.penalties_home,"
                   + " penalties_away = excluded.penalties_away")
           .param(ID, match.id())
-          .param("season", match.season())
-          .param("homeProvider", match.homeTeam().dataProvider())
-          .param("homeId", match.homeTeam().id())
-          .param("awayProvider", match.awayTeam().dataProvider())
-          .param("awayId", match.awayTeam().id())
-          .param("startsAt", match.startsAt().atOffset(ZoneOffset.UTC))
+          .param(SEASON_PARAMETER, match.season())
+          .param("homeTeam", match.homeTeam())
+          .param("awayTeam", match.awayTeam())
+          .param("startsAt", utc(match.startsAt()))
           .param("status", match.status().name())
           .params(resultParams(match.result()))
           .update();
@@ -288,9 +392,25 @@ public final class PostgresCatalogStore implements CatalogStore {
         "externalId", reference.id());
   }
 
+  private static OffsetDateTime utc(Instant instant) {
+    return instant.atOffset(ZoneOffset.UTC);
+  }
+
+  private static NamedTeam namedTeamRow(ResultSet row, int number) throws SQLException {
+    OffsetDateTime until = row.getObject("until", OffsetDateTime.class);
+    return new NamedTeam(
+        row.getObject("team_id", UUID.class),
+        new TeamName(
+            row.getString(NAME),
+            row.getObject("since", OffsetDateTime.class).toInstant(),
+            until == null ? null : until.toInstant()));
+  }
+
+  private record NamedTeam(UUID team, TeamName name) {}
+
   private static Competition competitionRow(ResultSet row, int number) throws SQLException {
     return new Competition(
-        row.getObject(ID, UUID.class), row.getString("name"), row.getString("area"));
+        row.getObject(ID, UUID.class), row.getString(NAME), row.getString("area"));
   }
 
   private static Season seasonRow(ResultSet row, int number) throws SQLException {
@@ -306,10 +426,8 @@ public final class PostgresCatalogStore implements CatalogStore {
     return new Match(
         row.getObject(ID, UUID.class),
         row.getObject("season_id", UUID.class),
-        new ExternalReference(
-            row.getString("home_team_data_provider"), row.getString("home_team_external_id")),
-        new ExternalReference(
-            row.getString("away_team_data_provider"), row.getString("away_team_external_id")),
+        row.getObject("home_team_id", UUID.class),
+        row.getObject("away_team_id", UUID.class),
         row.getObject("starts_at", OffsetDateTime.class).toInstant(),
         MatchStatus.valueOf(row.getString("status")),
         regularTime == null

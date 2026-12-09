@@ -224,6 +224,18 @@ describe("pre-push CLI", () => {
     expect(exitCode).toBe(1);
   });
 
+  it("fails when the web uses a literal color instead of a design token", () => {
+    const base = commit("base");
+    write("web/src/app/page.tsx", 'export const style = { color: "#c8102e" };\n');
+    const target = commit("hard-code the primary");
+
+    const { exitCode, output } = prePush(pushLine(target), "--base", base);
+
+    expect(output).toContain("web/src/app/page.tsx:1: literal hex color #c8102e");
+    expect(output).toMatch(/pre-push failed: bun \S+check-design-tokens\/main\.ts \./);
+    expect(exitCode).toBe(1);
+  });
+
   it("runs check-comments on the lines the push adds", () => {
     const base = commit("base");
     write("web/app.ts", "// narrating the code\nexport const x = 2;\n");

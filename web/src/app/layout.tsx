@@ -2,6 +2,8 @@
 
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { FONT_VARIABLES } from "./fonts";
+import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Scout",
@@ -9,8 +11,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="pt-BR">
-      <body>{children}</body>
+    <html lang="pt-BR" className={FONT_VARIABLES}>
+      <body className="bg-background font-sans text-base text-foreground antialiased">{children}</body>
     </html>
   );
 }

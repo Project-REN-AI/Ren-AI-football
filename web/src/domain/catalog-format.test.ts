@@ -39,25 +39,25 @@ describe("formatMatchResult", () => {
     expect(formatMatchResult({ regularTime: { home: 4, away: 2 } })).toBe("4 x 2");
   });
 
-  it("adds the goals of extra time", () => {
+  it("adds the goals of extra time as the Data Provider reports them", () => {
     expect(formatMatchResult({ regularTime: { home: 1, away: 1 }, extraTime: { home: 1, away: 0 } })).toBe(
-      "2 x 1 (prorrogação)",
+      "1 x 1 (prorrogação 1 x 0)",
     );
   });
 
-  it("adds the shoot-out after a draw", () => {
+  it("adds the shoot-out after extra time", () => {
     expect(
       formatMatchResult({
         regularTime: { home: 1, away: 1 },
         extraTime: { home: 0, away: 0 },
         penalties: { home: 4, away: 3 },
       }),
-    ).toBe("1 x 1 (4 x 3 nos pênaltis)");
+    ).toBe("1 x 1 (prorrogação 0 x 0, pênaltis 4 x 3)");
   });
 
   it("shows the shoot-out of a Match without extra time", () => {
     expect(formatMatchResult({ regularTime: { home: 0, away: 0 }, penalties: { home: 5, away: 6 } })).toBe(
-      "0 x 0 (5 x 6 nos pênaltis)",
+      "0 x 0 (pênaltis 5 x 6)",
     );
   });
 });

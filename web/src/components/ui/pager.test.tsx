@@ -8,24 +8,40 @@ afterEach(cleanup);
 
 const href = (page: number) => `/seasons/1?page=${page}`;
 
+function links(): [string | null, string | null][] {
+  const pagination = screen.getByRole("navigation", { name: "Paginação" });
+  return within(pagination)
+    .getAllByRole("link")
+    .map((link) => [link.getAttribute("aria-label") ?? link.textContent, link.getAttribute("href")]);
+}
+
 describe("Pager", () => {
-  it("links only to the next page from the first", () => {
+  it("numbers the pages and links only to the next one from the first", () => {
     render(<Pager page={1} pages={3} href={href} />);
 
-    const pagination = screen.getByRole("navigation", { name: "Paginação" });
-    expect(
-      within(pagination)
-        .getAllByRole("link")
-        .map((link) => [link.textContent, link.getAttribute("href")]),
-    ).toEqual([["Próxima", "/seasons/1?page=2"]]);
-    expect(pagination.textContent).toContain("Página 1 de 3");
+    expect(links()).toEqual([
+      ["Página 2", "/seasons/1?page=2"],
+      ["Página 3", "/seasons/1?page=3"],
+      ["Próxima", "/seasons/1?page=2"],
+    ]);
+    expect(screen.getByText("1").getAttribute("aria-current")).toBe("page");
   });
 
   it("links only to the previous page from the last", () => {
     render(<Pager page={3} pages={3} href={href} />);
 
-    const links = within(screen.getByRole("navigation", { name: "Paginação" })).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Anterior"]);
+    expect(links().map(([name]) => name)).toEqual(["Anterior", "Página 1", "Página 2"]);
+  });
+
+  it("marks the pages it leaves out", () => {
+    render(<Pager page={5} pages={8} href={href} />);
+
+    const pagination = screen.getByRole("navigation", { name: "Paginação" });
+    expect(
+      within(pagination)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["1", "…", "4", "5", "6", "…", "8"]);
   });
 
   it("shows nothing when the listing fits in one page", () => {

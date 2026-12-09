@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { describe, expect, it } from "vitest";
-import { type CatalogOperation, catalogExamples, catalogSchemaViolations } from "../testing/catalog-contract";
+import {
+  CATALOG_OPERATIONS,
+  type CatalogOperation,
+  catalogExamples,
+  catalogSchemaViolations,
+} from "../testing/catalog-contract";
 import { CATALOG_BODIES } from "./catalog-body";
 
-const OPERATIONS: CatalogOperation[] = [
-  "listCompetitions",
-  "getCompetition",
-  "listCompetitionSeasons",
-  "getSeason",
-  "listSeasonMatches",
-  "getMatch",
-];
-
-const EXAMPLES: [CatalogOperation, string, unknown][] = OPERATIONS.flatMap((operation) =>
+const EXAMPLES: [CatalogOperation, string, unknown][] = CATALOG_OPERATIONS.flatMap((operation) =>
   catalogExamples(operation, 200).map(([name, body]): [CatalogOperation, string, unknown] => [operation, name, body]),
 );
 
@@ -86,7 +82,7 @@ function firstExample(operation: CatalogOperation): Record<string, unknown> {
 
 describe("CATALOG_BODIES", () => {
   it("has examples for every operation it reads", () => {
-    expect(OPERATIONS.filter((operation) => catalogExamples(operation, 200).length === 0)).toEqual([]);
+    expect(CATALOG_OPERATIONS.filter((operation) => catalogExamples(operation, 200).length === 0)).toEqual([]);
   });
 
   it.each(EXAMPLES)("reads the %s example %s of the contract as it is", (operation, _name, body) => {

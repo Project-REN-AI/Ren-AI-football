@@ -37,14 +37,13 @@ function goals({ home, away }: Goals): string {
 }
 
 /**
- * The MatchResult as the goals of the Match, extra time included, such as `2 x 1 (prorrogação)`, followed by the
- * shoot-out when there was one, such as `1 x 1 (4 x 3 nos pênaltis)`.
+ * The MatchResult as the Data Provider reports it: the goals of regular time, followed by those of extra time and of
+ * the shoot-out when the Match had them, such as `1 x 1 (prorrogação 0 x 0, pênaltis 4 x 3)`.
  */
 export function formatMatchResult({ regularTime, extraTime, penalties }: MatchResult): string {
-  const total = goals({
-    home: regularTime.home + (extraTime?.home ?? 0),
-    away: regularTime.away + (extraTime?.away ?? 0),
-  });
-  if (penalties !== undefined) return `${total} (${goals(penalties)} nos pênaltis)`;
-  return extraTime === undefined ? total : `${total} (prorrogação)`;
+  const after = [
+    ...(extraTime === undefined ? [] : [`prorrogação ${goals(extraTime)}`]),
+    ...(penalties === undefined ? [] : [`pênaltis ${goals(penalties)}`]),
+  ];
+  return after.length === 0 ? goals(regularTime) : `${goals(regularTime)} (${after.join(", ")})`;
 }

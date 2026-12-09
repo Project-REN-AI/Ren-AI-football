@@ -17,7 +17,7 @@ export function MatchDetails({ match }: { readonly match: Match }) {
         <MatchStatusBadge status={match.status} />
       </dd>
       <dt className="text-muted-foreground">Resultado</dt>
-      <dd className="font-display text-xl font-bold">
+      <dd className="font-semibold">
         {match.result === undefined ? "Sem Resultado ainda" : formatMatchResult(match.result)}
       </dd>
     </dl>

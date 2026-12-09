@@ -2,7 +2,8 @@
 
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { catalogExample, useCatalogServer } from "../../testing/catalog-page-server";
+import { catalogExample } from "../../testing/catalog-contract";
+import { useCatalogServer } from "../../testing/catalog-page-server";
 import CompetitionsPage from "./page";
 
 const server = useCatalogServer();
@@ -51,11 +52,22 @@ describe("CompetitionsPage", () => {
     await show({ page: "2" });
 
     const pagination = screen.getByRole("navigation", { name: "Paginação" });
-    expect(pagination.textContent).toContain("Página 2 de 3");
+    expect(within(pagination).getByText("2").getAttribute("aria-current")).toBe("page");
     expect(within(pagination).getByRole("link", { name: "Anterior" }).getAttribute("href")).toBe(
       "/competitions?page=1",
     );
     expect(within(pagination).getByRole("link", { name: "Próxima" }).getAttribute("href")).toBe("/competitions?page=3");
+  });
+
+  it("answers not found for a page past the last one", async () => {
+    server().answer("/competitions?offset=100&limit=50", {
+      status: 200,
+      body: { ...example("empty"), offset: 100, total: 2 },
+    });
+
+    await expect(CompetitionsPage({ searchParams: Promise.resolve({ page: "3" }) })).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
   });
 
   it("says in Portuguese that the catalog is out when it does not answer", async () => {

@@ -2,7 +2,8 @@
 
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { catalogExample, useCatalogServer } from "../../../testing/catalog-page-server";
+import { catalogExample } from "../../../testing/catalog-contract";
+import { useCatalogServer } from "../../../testing/catalog-page-server";
 import SeasonPage from "./page";
 
 const server = useCatalogServer();
@@ -89,7 +90,9 @@ describe("SeasonPage", () => {
     await show({ page: "2" });
 
     const pagination = screen.getByRole("navigation", { name: "Paginação" });
-    expect(pagination.textContent).toContain("Página 2 de 8");
+    expect(within(pagination).getByRole("link", { name: "Página 8" }).getAttribute("href")).toBe(
+      `/seasons/${ID}?page=8`,
+    );
     expect(within(pagination).getByRole("link", { name: "Próxima" }).getAttribute("href")).toBe(
       `/seasons/${ID}?page=3`,
     );

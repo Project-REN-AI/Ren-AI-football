@@ -18,8 +18,17 @@ const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false
 ajv.addSchema(JSON.parse(readContract("problem/schema.json")) as object);
 ajv.addSchema({ ...OPENAPI, $id: OPENAPI_ID });
 
-export type CatalogOperation =
-  "listCompetitions" | "getCompetition" | "listCompetitionSeasons" | "getSeason" | "listSeasonMatches" | "getMatch";
+/** The operationId of every public GET operation of contracts/catalog that the web reads. */
+export const CATALOG_OPERATIONS = [
+  "listCompetitions",
+  "getCompetition",
+  "listCompetitionSeasons",
+  "getSeason",
+  "listSeasonMatches",
+  "getMatch",
+] as const;
+
+export type CatalogOperation = (typeof CATALOG_OPERATIONS)[number];
 
 function escape(token: string): string {
   return token.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -66,4 +75,11 @@ export function catalogSchemaViolations(operation: CatalogOperation, status: num
   if (validate === undefined) throw new Error(`no schema for ${operation} ${status}`);
   if (validate(body) === true) return [];
   return (validate.errors ?? []).map(({ instancePath, message = "" }) => `${instancePath} ${message}`);
+}
+
+/** The body of the example `name` that contracts/catalog gives for `operation` with `status`. */
+export function catalogExample(operation: CatalogOperation, name: string, status = 200): Record<string, unknown> {
+  const found = catalogExamples(operation, status).find(([candidate]) => candidate === name);
+  if (found === undefined) throw new Error(`contracts/catalog has no example ${name} for ${operation} ${status}`);
+  return found[1] as Record<string, unknown>;
 }

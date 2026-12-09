@@ -2,7 +2,6 @@
 
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { type CatalogOperation, catalogExamples } from "./catalog-contract";
 import { CatalogServer } from "./catalog-server";
 
 /**
@@ -27,11 +26,4 @@ export function useCatalogServer(): () => CatalogServer {
     if (server === undefined) throw new Error("the CatalogServer starts in beforeAll");
     return server;
   };
-}
-
-/** The body of the example `name` that contracts/catalog gives for `operation` with `status`. */
-export function catalogExample(operation: CatalogOperation, name: string, status = 200): Record<string, unknown> {
-  const found = catalogExamples(operation, status).find(([candidate]) => candidate === name);
-  if (found === undefined) throw new Error(`contracts/catalog has no example ${name} for ${operation} ${status}`);
-  return found[1] as Record<string, unknown>;
 }

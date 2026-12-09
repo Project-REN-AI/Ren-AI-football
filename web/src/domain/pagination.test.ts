@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { describe, expect, it } from "vitest";
-import { pageCount, pageNumber, pageRequest } from "./pagination";
+import { pageCount, pageNumber, pageRequest, pageWindow } from "./pagination";
 
 describe("pageNumber", () => {
   it.each([
@@ -21,6 +21,19 @@ describe("pageNumber", () => {
 describe("pageRequest", () => {
   it("skips the pages before the one asked for", () => {
     expect(pageRequest(3, 50)).toEqual({ offset: 100, limit: 50 });
+  });
+});
+
+describe("pageWindow", () => {
+  it.each([
+    [1, 1, [1]],
+    [1, 3, [1, 2, 3]],
+    [1, 8, [1, 2, "gap", 8]],
+    [5, 8, [1, "gap", 4, 5, 6, "gap", 8]],
+    [3, 8, [1, 2, 3, 4, "gap", 8]],
+    [8, 8, [1, "gap", 7, 8]],
+  ])("numbers the pages around page %i of %i", (page, pages, window) => {
+    expect(pageWindow(page, pages)).toEqual(window);
   });
 });
 

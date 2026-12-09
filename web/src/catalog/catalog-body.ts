@@ -43,8 +43,8 @@ function integer(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTE
   return value;
 }
 
-function optional<T>(value: unknown, read: Reader<T>): { readonly present: true; readonly value: T } | null {
-  return value === undefined ? null : { present: true, value: read(value) };
+function optional<Key extends string, T>(key: Key, value: unknown, read: Reader<T>): { readonly [K in Key]?: T } {
+  return value === undefined ? {} : ({ [key]: read(value) } as { readonly [K in Key]?: T });
 }
 
 function competition(value: unknown): Competition {
@@ -53,16 +53,15 @@ function competition(value: unknown): Competition {
 }
 
 function season(value: unknown): Season {
-  const members = ["id", "competition", "label", "startDate", "endDate", "updatedAt"];
-  const fields = object(value, members, members.slice(0, -1));
-  const updatedAt = optional(fields["updatedAt"], (instant) => text(instant, INSTANT));
+  const required = ["id", "competition", "label", "startDate", "endDate"];
+  const fields = object(value, [...required, "updatedAt"], required);
   return {
     id: text(fields["id"], ID),
     competition: text(fields["competition"], ID),
     label: text(fields["label"], SEASON_LABEL),
     startDate: text(fields["startDate"], DATE),
     endDate: text(fields["endDate"], DATE),
-    ...(updatedAt === null ? {} : { updatedAt: updatedAt.value }),
+    ...optional("updatedAt", fields["updatedAt"], (instant) => text(instant, INSTANT)),
   };
 }
 
@@ -73,12 +72,10 @@ function goals(value: unknown): Goals {
 
 function matchResult(value: unknown): MatchResult {
   const fields = object(value, ["regularTime", "extraTime", "penalties"], ["regularTime"]);
-  const extraTime = optional(fields["extraTime"], goals);
-  const penalties = optional(fields["penalties"], goals);
   return {
     regularTime: goals(fields["regularTime"]),
-    ...(extraTime === null ? {} : { extraTime: extraTime.value }),
-    ...(penalties === null ? {} : { penalties: penalties.value }),
+    ...optional("extraTime", fields["extraTime"], goals),
+    ...optional("penalties", fields["penalties"], goals),
   };
 }
 
@@ -95,14 +92,16 @@ function match(value: unknown): Match {
     ["id", "season", "startsAt", "status"],
   );
   const status = matchStatus(fields["status"]);
-  const result = optional(fields["result"], matchResult);
-  if (result !== null && status !== "FINISHED") throw new ContractViolation("result on a Match not FINISHED");
+  const result = optional("result", fields["result"], matchResult);
+  if (result.result !== undefined && status !== "FINISHED") {
+    throw new ContractViolation("result on a Match not FINISHED");
+  }
   return {
     id: text(fields["id"], ID),
     season: text(fields["season"], ID),
     startsAt: text(fields["startsAt"], INSTANT),
     status,
-    ...(result === null ? {} : { result: result.value }),
+    ...result,
   };
 }
 

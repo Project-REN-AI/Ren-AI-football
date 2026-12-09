@@ -2,7 +2,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { captureStdoutJsonLines } from "../observability/testing/capture-stdout";
-import { type CatalogOperation, catalogExamples, catalogPath } from "../testing/catalog-contract";
+import { type CatalogOperation, catalogExample, catalogExamples, catalogPath } from "../testing/catalog-contract";
+
 import { CatalogServer } from "../testing/catalog-server";
 import { problemBody } from "../testing/problem-contract";
 import { type CatalogClient, type CatalogResult, httpCatalogClient } from "./catalog-client";
@@ -57,7 +58,7 @@ describe("httpCatalogClient", () => {
   });
 
   it("asks for the page it is given", async () => {
-    const [, body] = catalogExamples("listCompetitions", 200)[1] ?? [];
+    const body = catalogExample("listCompetitions", "empty");
     server.answer("/competitions?offset=100&limit=50", { status: 200, body });
 
     expect(await client.listCompetitions({ offset: 100, limit: 50 })).toEqual({ ok: true, value: body });
@@ -127,13 +128,26 @@ describe("httpCatalogClient", () => {
     expect(await client.getCompetition(ID)).toEqual({ ok: false, failure: { code: "common.internal-error" } });
   });
 
-  it("keeps the id inside its path segment", async () => {
-    const [, body] = catalogExamples("getMatch", 200)[0] ?? [];
-    server.answer("/competitions", { status: 200, body });
+  it.each([
+    ["getCompetition", "catalog.competition-not-found"],
+    ["listCompetitionSeasons", "catalog.competition-not-found"],
+    ["getSeason", "catalog.season-not-found"],
+    ["listSeasonMatches", "catalog.season-not-found"],
+    ["getMatch", "catalog.match-not-found"],
+  ] as const)(
+    "answers %s with an id that is not a Ren Football id as not found, without asking",
+    async (operation, code) => {
+      const [, body] = catalogExamples("getMatch", 200)[0] ?? [];
+      server.answer("/competitions", { status: 200, body });
+      const call = {
+        getCompetition: () => client.getCompetition("../competitions"),
+        listCompetitionSeasons: () => client.listCompetitionSeasons("../competitions", { offset: 0, limit: 50 }),
+        getSeason: () => client.getSeason("../competitions"),
+        listSeasonMatches: () => client.listSeasonMatches("../competitions", { offset: 0, limit: 50 }),
+        getMatch: () => client.getMatch("../competitions"),
+      }[operation];
 
-    expect(await client.getMatch("../competitions")).toEqual({
-      ok: false,
-      failure: { code: "common.dependency-unavailable" },
-    });
-  });
+      expect(await call()).toEqual({ ok: false, failure: { code } });
+    },
+  );
 });

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import type { ReactNode } from "react";
+import { ICON_STROKE } from "./icon";
 
 function PitchOutline() {
   return (
     <svg aria-hidden="true" viewBox="0 0 120 80" className="h-16 w-24 text-muted-foreground" fill="none">
-      <g stroke="currentColor" strokeWidth="1.5">
+      <g stroke="currentColor" strokeWidth={ICON_STROKE}>
         <rect x="2" y="2" width="116" height="76" />
         <line x1="60" y1="2" x2="60" y2="78" />
         <circle cx="60" cy="40" r="10" />

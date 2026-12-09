@@ -1,46 +1,44 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { catalogClient, PAGE_SIZE } from "../../../catalog/catalog";
+import { catalogClient } from "../../../catalog/catalog";
 import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
-import { CatalogPage } from "../../../components/catalog/catalog-page";
+import {
+  CatalogPage,
+  COMPETITIONS_CRUMB,
+  listingPager,
+  requestedPage,
+  type SearchParams,
+} from "../../../components/catalog/catalog-page";
 import { SeasonList } from "../../../components/catalog/season-list";
-import { Pager } from "../../../components/ui/pager";
-import { pageCount, pageNumber, pageRequest } from "../../../domain/pagination";
-
-const COMPETITIONS = [{ label: "Competições", href: "/competitions" }];
 
 export default async function CompetitionPage({
   params,
   searchParams,
 }: {
   readonly params: Promise<{ readonly id: string }>;
-  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+  readonly searchParams: SearchParams;
 }) {
   const { id } = await params;
-  const page = pageNumber((await searchParams)["page"]);
+  const page = await requestedPage(searchParams);
   const catalog = catalogClient();
   const [competition, seasons] = await Promise.all([
     catalog.getCompetition(id),
-    catalog.listCompetitionSeasons(id, pageRequest(page, PAGE_SIZE)),
+    catalog.listCompetitionSeasons(id, page.request),
   ]);
   if (!competition.ok) {
     return (
-      <CatalogPage title="Competição" trail={COMPETITIONS}>
+      <CatalogPage title="Competição" trail={[COMPETITIONS_CRUMB]}>
         <CatalogFailureAlert failure={competition.failure} />
       </CatalogPage>
     );
   }
   return (
-    <CatalogPage title={competition.value.name} trail={COMPETITIONS}>
+    <CatalogPage title={competition.value.name} trail={[COMPETITIONS_CRUMB]}>
       <p className="text-sm text-muted-foreground">{competition.value.area}</p>
       {seasons.ok ? (
         <>
           <SeasonList seasons={seasons.value.items} />
-          <Pager
-            page={page}
-            pages={pageCount(seasons.value.total, PAGE_SIZE)}
-            href={(target) => `/competitions/${id}?page=${target}`}
-          />
+          {listingPager(page.number, seasons.value.total, (target) => `/competitions/${id}?page=${target}`)}
         </>
       ) : (
         <CatalogFailureAlert failure={seasons.failure} />

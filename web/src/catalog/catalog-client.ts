@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import type { Competition, Match, Page, Season } from "../domain/catalog";
+import type { PageRequest } from "../domain/pagination";
 import { parseProblem, type ProblemCode } from "../domain/problem";
 import { logger } from "../observability/logger";
 import { CATALOG_BODIES } from "./catalog-body";
@@ -13,11 +14,6 @@ export interface CatalogFailure {
 
 export type CatalogResult<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: CatalogFailure };
-
-export interface PageRequest {
-  readonly offset: number;
-  readonly limit: number;
-}
 
 /** The public read API of the catalog, as contracts/catalog/openapi.yaml describes it. */
 export interface CatalogClient {
@@ -32,6 +28,7 @@ export interface CatalogClient {
 type Operation = keyof typeof CATALOG_BODIES;
 
 const DEFAULT_TIMEOUT_MILLISECONDS = 5000;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UNAVAILABLE: CatalogResult<never> = {
   ok: false,
   failure: { code: "common.dependency-unavailable" as ProblemCode },
@@ -56,7 +53,8 @@ async function failure(response: Response): Promise<CatalogResult<never>> {
 /**
  * A CatalogClient over HTTP at `baseUrl`. A Problem answer fails with its ProblemCode; no answer within the timeout,
  * or an error answer that is not a Problem, fails with `common.dependency-unavailable`; a success body that breaks
- * the contract fails with `common.internal-error` and is logged.
+ * the contract fails with `common.internal-error` and is logged. An id that is not a Ren Football id fails, without a
+ * request, with the not-found ProblemCode of its entity.
  */
 export function httpCatalogClient(
   baseUrl: string,
@@ -84,13 +82,27 @@ export function httpCatalogClient(
     return { ok: true, value: value as NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>> };
   }
 
-  const segment = encodeURIComponent;
+  function readOne<O extends Operation>(
+    operation: O,
+    notFound: string,
+    id: string,
+    path: (id: string) => string,
+    page?: PageRequest,
+  ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
+    if (!ID.test(id)) return Promise.resolve({ ok: false, failure: { code: notFound as ProblemCode } });
+    return read(operation, path(id), page);
+  }
+
+  const COMPETITION = "catalog.competition-not-found";
+  const SEASON = "catalog.season-not-found";
   return {
     listCompetitions: (page) => read("listCompetitions", "/competitions", page),
-    getCompetition: (id) => read("getCompetition", `/competitions/${segment(id)}`),
-    listCompetitionSeasons: (id, page) => read("listCompetitionSeasons", `/competitions/${segment(id)}/seasons`, page),
-    getSeason: (id) => read("getSeason", `/seasons/${segment(id)}`),
-    listSeasonMatches: (id, page) => read("listSeasonMatches", `/seasons/${segment(id)}/matches`, page),
-    getMatch: (id) => read("getMatch", `/matches/${segment(id)}`),
+    getCompetition: (id) => readOne("getCompetition", COMPETITION, id, (valid) => `/competitions/${valid}`),
+    listCompetitionSeasons: (id, page) =>
+      readOne("listCompetitionSeasons", COMPETITION, id, (valid) => `/competitions/${valid}/seasons`, page),
+    getSeason: (id) => readOne("getSeason", SEASON, id, (valid) => `/seasons/${valid}`),
+    listSeasonMatches: (id, page) =>
+      readOne("listSeasonMatches", SEASON, id, (valid) => `/seasons/${valid}/matches`, page),
+    getMatch: (id) => readOne("getMatch", "catalog.match-not-found", id, (valid) => `/matches/${valid}`),
   };
 }

@@ -2,11 +2,9 @@
 
 import { catalogClient } from "../../../catalog/catalog";
 import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
-import { CatalogPage } from "../../../components/catalog/catalog-page";
+import { CatalogPage, COMPETITIONS_CRUMB } from "../../../components/catalog/catalog-page";
 import { MatchDetails } from "../../../components/catalog/match-details";
 import type { Crumb } from "../../../components/ui/breadcrumb";
-
-const COMPETITIONS: Crumb = { label: "Competições", href: "/competitions" };
 
 export default async function MatchPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   const { id } = await params;
@@ -14,14 +12,14 @@ export default async function MatchPage({ params }: { readonly params: Promise<{
   const match = await catalog.getMatch(id);
   if (!match.ok) {
     return (
-      <CatalogPage title="Partida" trail={[COMPETITIONS]}>
+      <CatalogPage title="Partida" trail={[COMPETITIONS_CRUMB]}>
         <CatalogFailureAlert failure={match.failure} />
       </CatalogPage>
     );
   }
   const season = await catalog.getSeason(match.value.season);
   const competition = season.ok ? await catalog.getCompetition(season.value.competition) : null;
-  const trail: Crumb[] = [COMPETITIONS];
+  const trail: Crumb[] = [COMPETITIONS_CRUMB];
   if (season.ok && competition?.ok === true) {
     trail.push({ label: competition.value.name, href: `/competitions/${competition.value.id}` });
   }

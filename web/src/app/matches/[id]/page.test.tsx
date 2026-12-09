@@ -2,7 +2,8 @@
 
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { catalogExample, useCatalogServer } from "../../../testing/catalog-page-server";
+import { catalogExample } from "../../../testing/catalog-contract";
+import { useCatalogServer } from "../../../testing/catalog-page-server";
 import MatchPage from "./page";
 
 const server = useCatalogServer();
@@ -45,7 +46,7 @@ describe("MatchPage", () => {
 
     await show();
 
-    expect(detail("Resultado")).toBe("1 x 1 (4 x 3 nos pênaltis)");
+    expect(detail("Resultado")).toBe("1 x 1 (prorrogação 0 x 0, pênaltis 4 x 3)");
   });
 
   it("says a Match not played yet has no result", async () => {

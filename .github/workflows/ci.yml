@@ -466,15 +466,25 @@ jobs:
           docker run --detach --rm --name e2e-web --network e2e --publish 3000:3000 \
             --env CATALOG_API_URL=http://catalog-stub:8080 "$IMAGE"
           bun run --cwd web playwright install --with-deps chromium
-          for _ in $(seq 1 30); do
-            docker exec catalog-stub wget -q -O /dev/null http://127.0.0.1:8080/__admin/health \
-              && curl --fail --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/ && break
+          ready=false
+          for _ in $(seq 1 60); do
+            if docker exec catalog-stub wget -q -O /dev/null http://127.0.0.1:8080/__admin/health \
+              && curl --fail --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/; then
+              ready=true
+              break
+            fi
             sleep 1
           done
           status=0
-          bun run --cwd web test:e2e || status=$?
+          if [ "$ready" = true ]; then
+            bun run --cwd web test:e2e || status=$?
+          else
+            echo "::error::the web or the catalog stub did not come up in 60 seconds"
+            status=1
+          fi
           if [ "$status" -ne 0 ]; then docker logs e2e-web; docker logs catalog-stub; fi
           docker stop e2e-web catalog-stub
+          docker network rm e2e
           exit "$status"
 
       - if: ${{ matrix.category == 'test' && github.event_name == 'merge_group' && contains(fromJSON(env.DIFF_COVERAGE_LANGUAGES), matrix.service.language) }}

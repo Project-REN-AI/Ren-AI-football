@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -88,6 +89,20 @@ public final class FootballDataOrgWireMock {
    */
   public void answerCompetition(
       String code, String apiKey, int status, String body, Duration delay) {
+    answerCompetition(code, apiKey, status, body, delay, Map.of());
+  }
+
+  /**
+   * Answers {@code GET /v4/competitions/{code}} that carries {@code apiKey} in {@code X-Auth-Token}
+   * with {@code status}, {@code body} and {@code headers}, delayed by {@code delay}.
+   */
+  public void answerCompetition(
+      String code,
+      String apiKey,
+      int status,
+      String body,
+      Duration delay,
+      Map<String, String> headers) {
     ObjectNode mapping = MAPPER.createObjectNode();
     ObjectNode request = mapping.putObject("request");
     request.put("method", "GET");
@@ -97,7 +112,9 @@ public final class FootballDataOrgWireMock {
     response.put("status", status);
     response.put("body", body);
     response.put("fixedDelayMilliseconds", delay.toMillis());
-    response.putObject(HEADERS).put("Content-Type", "application/json");
+    ObjectNode responseHeaders =
+        response.putObject(HEADERS).put("Content-Type", "application/json");
+    headers.forEach(responseHeaders::put);
     admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
   }
 

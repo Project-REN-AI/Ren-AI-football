@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.CatalogSyncManagement;
+import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -44,6 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,

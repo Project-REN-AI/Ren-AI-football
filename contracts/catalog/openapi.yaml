@@ -186,7 +186,8 @@ paths:
       summary: Starts a manual Catalog Sync and answers before it runs.
       description: >-
         Syncs the Competition the competition parameter names or, without it, every Competition
-        in the configuration of the service. Served only on the management port.
+        in the configuration of the service. Only one Catalog Sync runs at a time, in any replica.
+        Served only on the management port.
       parameters:
         - name: competition
           in: query
@@ -209,6 +210,14 @@ paths:
                 $ref: "#/components/schemas/CatalogSyncStarted"
         "400":
           $ref: "#/components/responses/InvalidRequest"
+        "409":
+          description: >-
+            Another Catalog Sync holds the lock of the catalog, in any replica, and this one did not
+            start: catalog.sync-in-progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           description: "The Competition is not in the configuration: catalog.unknown-competition."
           content:
@@ -646,7 +655,9 @@ components:
         failure:
           type: string
           pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-          description: Why the Competition FAILED, such as missing-credentials; only when it did.
+          description: >-
+            Why the Competition FAILED, such as missing-credentials, or lock-lost when the Catalog
+            Sync lost the lock of the catalog before reaching it; only when it did.
       if:
         properties:
           status:

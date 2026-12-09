@@ -18,6 +18,7 @@ const MESSAGES = new Map(
     "catalog.team-not-found": "Não encontramos esse Time.",
     "catalog.match-not-found": "Não encontramos essa Partida.",
     "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
+    "catalog.sync-in-progress": "Já há uma Sincronização do Catálogo rodando. Acompanhe o desfecho dela.",
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;

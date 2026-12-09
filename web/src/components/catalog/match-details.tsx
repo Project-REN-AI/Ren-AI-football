@@ -7,7 +7,7 @@ import { MatchStatusBadge } from "./match-status-badge";
 /** One Match: when it starts in Brasília time, its MatchStatus and its MatchResult, or that it has none yet. */
 export function MatchDetails({ match }: { readonly match: Match }) {
   return (
-    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[max-content_1fr]">
+    <dl className="grid gap-x-6 gap-y-3 text-sm max-w-md sm:grid-cols-2">
       <dt className="text-muted-foreground">Data e hora</dt>
       <dd>
         <time dateTime={match.startsAt}>{formatInstant(match.startsAt)}</time> (horário de Brasília)

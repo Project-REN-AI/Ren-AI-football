@@ -7,15 +7,15 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A game between two teams in the {@link Season} with the id {@code season}, identified by the Ren
- * Football {@code id}: the {@code homeTeam} and the {@code awayTeam}, by their {@link
- * ExternalReference}, the instant it {@code startsAt}, its {@link MatchStatus} and, once it is
- * {@code FINISHED}, its {@link MatchResult}.
+ * Football {@code id}: the {@code homeTeam} and the {@code awayTeam}, by the ids of their {@link
+ * Team}, the instant it {@code startsAt}, its {@link MatchStatus} and, once it is {@code FINISHED},
+ * its {@link MatchResult}.
  */
 public record Match(
     UUID id,
     UUID season,
-    ExternalReference homeTeam,
-    ExternalReference awayTeam,
+    UUID homeTeam,
+    UUID awayTeam,
     Instant startsAt,
     MatchStatus status,
     @Nullable MatchResult result) {

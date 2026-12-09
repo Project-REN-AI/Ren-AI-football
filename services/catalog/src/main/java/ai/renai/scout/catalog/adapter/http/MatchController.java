@@ -6,11 +6,15 @@ import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Team;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,31 +51,51 @@ public class MatchController {
       @PathVariable UUID id,
       @RequestParam(defaultValue = "0") @Min(0) int offset,
       @RequestParam(defaultValue = "50") @Min(1) @Max(PageResponse.MAX_LIMIT) int limit) {
-    return PageResponse.of(catalog.matches(id, new PageRequest(offset, limit)), MatchResponse::of);
+    Map<UUID, Team> teams = new HashMap<>();
+    return PageResponse.of(
+        catalog.matches(id, new PageRequest(offset, limit)),
+        match -> MatchResponse.of(match, team -> teams.computeIfAbsent(team, catalog::team)));
   }
 
-  /** Returns the match with {@code id}. */
+  /** Returns the match with {@code id}, with the name each team had when it starts. */
   @GetMapping("/matches/{id}")
   public MatchResponse match(@PathVariable UUID id) {
-    return MatchResponse.of(catalog.match(id));
+    return MatchResponse.of(catalog.match(id), catalog::team);
   }
 
   /**
-   * Body of a match: its Ren Football id, the id of its season, the instant it starts, its status
-   * and, once it is finished, its result; never the External References of its teams.
+   * Body of a match: its Ren Football id, the id of its season, its home and away teams, the
+   * instant it starts, its status and, once it is finished, its result; never the External
+   * References of its teams.
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record MatchResponse(
-      UUID id, UUID season, Instant startsAt, MatchStatus status, @Nullable ResultResponse result) {
+      UUID id,
+      UUID season,
+      MatchTeamResponse homeTeam,
+      MatchTeamResponse awayTeam,
+      Instant startsAt,
+      MatchStatus status,
+      @Nullable ResultResponse result) {
 
-    static MatchResponse of(Match match) {
+    static MatchResponse of(Match match, Function<UUID, Team> teams) {
       MatchResult result = match.result();
       return new MatchResponse(
           match.id(),
           match.season(),
+          MatchTeamResponse.of(teams.apply(match.homeTeam()), match.startsAt()),
+          MatchTeamResponse.of(teams.apply(match.awayTeam()), match.startsAt()),
           match.startsAt(),
           match.status(),
           result == null ? null : ResultResponse.of(result));
+    }
+  }
+
+  /** Body of a team of a match: its Ren Football id and the name it had when the match starts. */
+  public record MatchTeamResponse(UUID id, String name) {
+
+    static MatchTeamResponse of(Team team, Instant startsAt) {
+      return new MatchTeamResponse(team.id(), team.nameAt(startsAt));
     }
   }
 

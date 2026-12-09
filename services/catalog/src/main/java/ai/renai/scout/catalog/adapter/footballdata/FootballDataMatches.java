@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.MatchResult;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
+import ai.renai.scout.catalog.domain.ProvidedTeam;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -25,8 +26,8 @@ final class FootballDataMatches {
     return new ProvidedMatch(
         reference(match),
         reference(match.path("season")),
-        reference(match.path("homeTeam")),
-        reference(match.path("awayTeam")),
+        team(match.path("homeTeam")),
+        team(match.path("awayTeam")),
         instant(match, "utcDate"),
         status,
         status == MatchStatus.FINISHED ? result(match.path("score")) : null);
@@ -34,6 +35,10 @@ final class FootballDataMatches {
 
   private static ExternalReference reference(JsonNode entity) {
     return new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, id(entity));
+  }
+
+  private static ProvidedTeam team(JsonNode team) {
+    return new ProvidedTeam(reference(team), text(team, "name"));
   }
 
   private static MatchStatus status(String status) {

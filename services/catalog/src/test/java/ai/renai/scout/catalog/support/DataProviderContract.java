@@ -12,6 +12,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
+import ai.renai.scout.catalog.domain.ProvidedTeam;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,8 +29,10 @@ public abstract class DataProviderContract {
   private static final String FOOTBALL_DATA = "football-data";
   private static final ExternalReference CURRENT_SEASON =
       new ExternalReference(FOOTBALL_DATA, "2403");
-  private static final ExternalReference ARSENAL = new ExternalReference(FOOTBALL_DATA, "57");
-  private static final ExternalReference CHELSEA = new ExternalReference(FOOTBALL_DATA, "61");
+  private static final ProvidedTeam ARSENAL =
+      new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "57"), "Arsenal FC");
+  private static final ProvidedTeam CHELSEA =
+      new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "61"), "Chelsea FC");
 
   /**
    * The competition the contract makes the Data Provider describe by the code {@code PL}: two

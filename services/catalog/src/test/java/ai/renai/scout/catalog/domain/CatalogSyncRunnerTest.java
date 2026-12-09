@@ -53,9 +53,10 @@ class CatalogSyncRunnerTest {
   private final FakeCatalogStore catalogStore = new FakeCatalogStore();
   private final FakeIdGenerator ids = new FakeIdGenerator();
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
-  private final CompetitionCatalog catalog = new CompetitionCatalog(catalogStore, syncs, ids);
-  private final FakeDataProvider dataProvider = new FakeDataProvider();
   private final FakeClock clock = new FakeClock(START);
+  private final CompetitionCatalog catalog =
+      new CompetitionCatalog(catalogStore, syncs, ids, clock);
+  private final FakeDataProvider dataProvider = new FakeDataProvider();
 
   private CatalogSyncRunner runner(String... competitions) {
     return new CatalogSyncRunner(
@@ -145,8 +146,8 @@ class CatalogSyncRunnerTest {
         new ProvidedMatch(
             new ExternalReference(FOOTBALL_DATA, "537785"),
             new ExternalReference(FOOTBALL_DATA, "9999"),
-            new ExternalReference(FOOTBALL_DATA, "57"),
-            new ExternalReference(FOOTBALL_DATA, "61"),
+            new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "57"), "Arsenal FC"),
+            new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "61"), "Chelsea FC"),
             START,
             MatchStatus.SCHEDULED,
             null);

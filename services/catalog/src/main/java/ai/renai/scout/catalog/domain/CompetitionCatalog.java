@@ -2,24 +2,31 @@
 package ai.renai.scout.catalog.domain;
 
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Reads and records the competitions, seasons and matches of the catalog. */
+/** Reads and records the competitions, seasons, teams and matches of the catalog. */
 public final class CompetitionCatalog {
 
   private final CatalogStore store;
   private final CatalogSyncStore syncs;
   private final IdGenerator ids;
+  private final Clock clock;
 
   /**
    * Creates the catalog kept in {@code store}, which reads in {@code syncs} when each competition
-   * was last synced and draws the ids of new entities from {@code ids}.
+   * was last synced, draws the ids of new entities from {@code ids} and dates the names of the
+   * teams by {@code clock}.
    */
-  public CompetitionCatalog(CatalogStore store, CatalogSyncStore syncs, IdGenerator ids) {
+  public CompetitionCatalog(
+      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids, Clock clock) {
     this.store = store;
     this.syncs = syncs;
     this.ids = ids;
+    this.clock = clock;
   }
 
   /** Returns the page {@code request} asks for of every competition, by name and then by id. */
@@ -85,10 +92,43 @@ public final class CompetitionCatalog {
   }
 
   /**
-   * Records {@code provided} with its seasons and matches, each under the id already linked to its
-   * reference or, when there is none, under the next id, and returns the competition. Either the
-   * whole competition is recorded or nothing is. What the catalog has and {@code provided} lacks
-   * stays as it was.
+   * Returns the page {@code request} asks for of the teams that play in the season with the id
+   * {@code season}, by their current name.
+   *
+   * @throws SeasonNotFoundError if no season has the id {@code season}
+   */
+  public Page<Team> teams(UUID season, PageRequest request) {
+    season(season);
+    return store.teams(season, request);
+  }
+
+  /**
+   * Returns the team with {@code id}.
+   *
+   * @throws TeamNotFoundError if no team has {@code id}
+   */
+  public Team team(UUID id) {
+    return store.team(id).orElseThrow(() -> new TeamNotFoundError(id));
+  }
+
+  /**
+   * Returns every season the team with the id {@code team} plays in, the one that starts last
+   * first.
+   *
+   * @throws TeamNotFoundError if no team has the id {@code team}
+   */
+  public List<Season> seasonsOf(UUID team) {
+    team(team);
+    return store.seasonsOf(team);
+  }
+
+  /**
+   * Records {@code provided} with its seasons, teams and matches, each under the id already linked
+   * to its reference or, when there is none, under the next id, and returns the competition. Either
+   * the whole competition is recorded or nothing is. What the catalog has and {@code provided}
+   * lacks stays as it was. Each team of a match plays in the season of the match; a team whose name
+   * differs from its current one is renamed at the instant the clock tells, which ends the current
+   * name.
    *
    * @throws IllegalArgumentException if the competition has a blank name or area, a season ends
    *     before it starts, a match that is not finished has a result, or a match is of a season that
@@ -96,6 +136,7 @@ public final class CompetitionCatalog {
    * @throws IllegalStateException if a reference is already linked to another entity
    */
   public Competition record(ProvidedCompetition provided) {
+    Instant now = clock.now();
     return store.atomically(() -> {
       UUID competitionId =
           store
@@ -107,8 +148,9 @@ public final class CompetitionCatalog {
       for (ProvidedSeason season : provided.seasons()) {
         recordSeason(competitionId, season);
       }
+      Map<ExternalReference, UUID> teams = new HashMap<>();
       for (ProvidedMatch match : provided.matches()) {
-        recordMatch(match);
+        recordMatch(match, teams, now);
       }
       return competition;
     });
@@ -121,7 +163,8 @@ public final class CompetitionCatalog {
         provided.reference());
   }
 
-  private void recordMatch(ProvidedMatch provided) {
+  private void recordMatch(
+      ProvidedMatch provided, Map<ExternalReference, UUID> teams, Instant now) {
     UUID season =
         store
             .seasonReferencedBy(provided.season())
@@ -132,16 +175,36 @@ public final class CompetitionCatalog {
                         + provided.reference()
                         + " is of the unknown season "
                         + provided.season()));
+    UUID homeTeam = recordTeam(provided.homeTeam(), teams, now);
+    UUID awayTeam = recordTeam(provided.awayTeam(), teams, now);
+    store.saveParticipation(homeTeam, season);
+    store.saveParticipation(awayTeam, season);
     UUID id = store.matchReferencedBy(provided.reference()).map(Match::id).orElseGet(ids::next);
     store.saveMatch(
         new Match(
             id,
             season,
-            provided.homeTeam(),
-            provided.awayTeam(),
+            homeTeam,
+            awayTeam,
             provided.startsAt(),
             provided.status(),
             provided.result()),
         provided.reference());
+  }
+
+  private UUID recordTeam(
+      ProvidedTeam provided, Map<ExternalReference, UUID> recorded, Instant now) {
+    UUID known = recorded.get(provided.reference());
+    if (known != null) {
+      return known;
+    }
+    Team team =
+        store
+            .teamReferencedBy(provided.reference())
+            .map(saved -> saved.renamed(provided.name(), now))
+            .orElseGet(() -> Team.named(ids.next(), provided.name(), now));
+    store.saveTeam(team, provided.reference());
+    recorded.put(provided.reference(), team.id());
+    return team.id();
   }
 }

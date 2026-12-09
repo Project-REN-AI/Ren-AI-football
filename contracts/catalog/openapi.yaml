@@ -4,8 +4,8 @@ info:
   title: Ren Football catalog
   version: 0.1.0
   description: >-
-    Public read API of the football catalog: Competitions, their Seasons and the Matches of each
-    Season, identified by their Ren Football id.
+    Public read API of the football catalog: Competitions, their Seasons, the Teams and the Matches
+    of each Season, identified by their Ren Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
     the Catalog Sync, are served only on the management port of the service, which the Compose
     file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
@@ -110,6 +110,50 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "404":
           $ref: "#/components/responses/SeasonNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /seasons/{id}/teams:
+    get:
+      operationId: listSeasonTeams
+      summary: Lists the Teams that play in one Season by their current name, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Teams, by current name and then by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamSummaryPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/SeasonNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /teams/{id}:
+    get:
+      operationId: getTeam
+      summary: Returns one Team, with its current name, its former names and its Seasons.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Team.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Team has the id: catalog.team-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
   /matches/{id}:
@@ -369,6 +413,113 @@ components:
           type: integer
           minimum: 0
           description: How many Seasons the Competition has.
+    TeamName:
+      type: object
+      description: >-
+        One name of a Team with the period it was in force, from since to until, excluded. A name
+        starts when a Catalog Sync first sees it and ends when a Catalog Sync sees another one.
+      required: [name, since]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        since:
+          $ref: "#/components/schemas/Instant"
+        until:
+          $ref: "#/components/schemas/Instant"
+          description: Absent while the name is the current one.
+    CurrentTeamName:
+      allOf:
+        - $ref: "#/components/schemas/TeamName"
+        - not:
+            required: [until]
+    FormerTeamName:
+      allOf:
+        - $ref: "#/components/schemas/TeamName"
+        - required: [until]
+    TeamSummary:
+      type: object
+      description: A Team with its current name.
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+          description: The current name of the Team.
+    TeamSummaryPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamSummary"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Teams play in the Season.
+    TeamSeason:
+      type: object
+      description: A Season the Team plays in.
+      required: [id, competition, label]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        competition:
+          $ref: "#/components/schemas/Id"
+          description: Id of the Competition the Season is an edition of.
+        label:
+          type: string
+          pattern: "^[0-9]{4}(/[0-9]{2})?$"
+    Team:
+      type: object
+      description: >-
+        A club or national team, the same in every Season and Competition it plays. Neither a crest
+        nor any other image.
+      required: [id, name, formerNames, seasons]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          $ref: "#/components/schemas/CurrentTeamName"
+        formerNames:
+          type: array
+          description: Every name the Team had before the current one, the latest first.
+          items:
+            $ref: "#/components/schemas/FormerTeamName"
+        seasons:
+          type: array
+          description: Every Season the Team plays in, the one that starts last first.
+          items:
+            $ref: "#/components/schemas/TeamSeason"
+    MatchTeam:
+      type: object
+      description: One Team of a Match, with the name it had at the instant the Match starts.
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            The name in force when the Match starts or, for a Match before the first name the
+            catalog saw, that first name.
     MatchStatus:
       type: string
       enum: [SCHEDULED, IN_PLAY, FINISHED, POSTPONED, CANCELLED]
@@ -403,7 +554,7 @@ components:
     Match:
       type: object
       description: A game between two Teams within a Season.
-      required: [id, season, startsAt, status]
+      required: [id, season, homeTeam, awayTeam, startsAt, status]
       additionalProperties: false
       properties:
         id:
@@ -411,6 +562,10 @@ components:
         season:
           $ref: "#/components/schemas/Id"
           description: Id of the Season the Match is played in.
+        homeTeam:
+          $ref: "#/components/schemas/MatchTeam"
+        awayTeam:
+          $ref: "#/components/schemas/MatchTeam"
         startsAt:
           $ref: "#/components/schemas/Instant"
         status:

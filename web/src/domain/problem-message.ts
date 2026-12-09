@@ -15,6 +15,7 @@ const MESSAGES = new Map(
     "example.blank-name": "Preencha o nome.",
     "catalog.competition-not-found": "Não encontramos essa Competição.",
     "catalog.season-not-found": "Não encontramos essa Temporada.",
+    "catalog.team-not-found": "Não encontramos esse Time.",
     "catalog.match-not-found": "Não encontramos essa Partida.",
     "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",

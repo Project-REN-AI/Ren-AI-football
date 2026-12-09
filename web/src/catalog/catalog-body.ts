@@ -5,6 +5,7 @@ import {
   type Goals,
   type Match,
   MATCH_STATUSES,
+  MAX_PAGE_LIMIT,
   type MatchResult,
   type MatchStatus,
   type MatchTeam,
@@ -25,7 +26,6 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const SEASON_LABEL = /^\d{4}(\/\d{2})?$/;
-const MAX_LIMIT = 200;
 
 function object(value: unknown, members: readonly string[], required: readonly string[]): Fields {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContractViolation("not an object");
@@ -162,7 +162,7 @@ function page<Item>(item: Reader<Item>): Reader<Page<Item>> {
     return {
       items: list(fields["items"], item),
       offset: integer(fields["offset"], 0),
-      limit: integer(fields["limit"], 1, MAX_LIMIT),
+      limit: integer(fields["limit"], 1, MAX_PAGE_LIMIT),
       total: integer(fields["total"], 0),
     };
   };

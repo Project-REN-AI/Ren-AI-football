@@ -22,6 +22,10 @@ function answerTeam(name: "renamed" | "neverRenamed"): void {
   });
 }
 
+function section(name: string): ReturnType<typeof within> {
+  return within(screen.getByRole("region", { name }));
+}
+
 describe("TeamPage", () => {
   it("shows the current name of the Team and since when it is in force", async () => {
     answerTeam("renamed");
@@ -50,7 +54,7 @@ describe("TeamPage", () => {
     await show();
 
     expect(screen.getByRole("heading", { level: 1, name: "Chelsea FC" })).toBeDefined();
-    expect(screen.getByText("Nenhum nome anterior.")).toBeDefined();
+    expect(section("Nomes anteriores").getByRole("status").textContent).toBe("Nenhum nome anterior.");
     expect(screen.queryByRole("list", { name: "Nomes anteriores" })).toBeNull();
   });
 
@@ -73,7 +77,7 @@ describe("TeamPage", () => {
     );
   });
 
-  it("still lists the Seasons when their Competition cannot be read", async () => {
+  it("still lists the Seasons when their Competition cannot be read, and says why it is missing", async () => {
     answerTeam("renamed");
     server().answer(`/competitions/${COMPETITION_ID}`, { status: 503, body: "down", contentType: "text/plain" });
 
@@ -85,6 +89,9 @@ describe("TeamPage", () => {
       "2025/26—",
       "2024/25—",
     ]);
+    expect(section("Temporadas").getByRole("alert").textContent).toBe(
+      "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
+    );
   });
 
   it("says the Team plays in no Season yet", async () => {
@@ -92,7 +99,7 @@ describe("TeamPage", () => {
 
     await show();
 
-    expect(screen.getByText("Nenhuma Temporada deste Time.")).toBeDefined();
+    expect(section("Temporadas").getByRole("status").textContent).toBe("Nenhuma Temporada deste Time.");
   });
 
   it("says in Portuguese that the Team was not found, with the trace id for the support", async () => {

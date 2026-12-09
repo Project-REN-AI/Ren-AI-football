@@ -34,6 +34,10 @@ function answerSeason(
   server().answer(TEAMS, { status: 200, body: catalogExample("listSeasonTeams", teams) });
 }
 
+function section(name: string): ReturnType<typeof within> {
+  return within(screen.getByRole("region", { name }));
+}
+
 describe("SeasonPage", () => {
   it("lists the Matches by date in Brasília time, with their Teams, state and result", async () => {
     answerSeason("updated", "threeMatches");
@@ -77,7 +81,7 @@ describe("SeasonPage", () => {
 
     await show();
 
-    expect(screen.getByText("Nenhum Time nesta Temporada.")).toBeDefined();
+    expect(section("Times").getByRole("status").textContent).toBe("Nenhum Time nesta Temporada.");
   });
 
   it("says how many Teams it leaves out when the Season has more than it lists", async () => {
@@ -96,11 +100,9 @@ describe("SeasonPage", () => {
     await show();
 
     expect(within(screen.getByRole("table", { name: "Partidas" })).getAllByRole("row")).toHaveLength(4);
-    expect(
-      within(screen.getByRole("alert")).getByText(
-        "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
-      ),
-    ).toBeDefined();
+    expect(section("Times").getByRole("alert").textContent).toBe(
+      "Um serviço de que dependemos está fora do ar. Tente novamente em instantes.",
+    );
   });
 
   it("says when the Season was last updated, in Brasília time", async () => {
@@ -135,7 +137,7 @@ describe("SeasonPage", () => {
 
     await show();
 
-    expect(screen.getByText("Nenhuma Partida nesta Temporada.")).toBeDefined();
+    expect(section("Partidas").getByRole("status").textContent).toBe("Nenhuma Partida nesta Temporada.");
   });
 
   it("pages through the Matches", async () => {

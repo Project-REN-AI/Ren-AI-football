@@ -4,6 +4,7 @@ import { catalogClient } from "../../../catalog/catalog";
 import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
 import {
   CatalogPage,
+  CatalogSection,
   COMPETITIONS_CRUMB,
   listingPager,
   requestedPage,
@@ -11,9 +12,8 @@ import {
 } from "../../../components/catalog/catalog-page";
 import { MatchTable } from "../../../components/catalog/match-table";
 import { TeamList } from "../../../components/catalog/team-list";
+import { MAX_PAGE_LIMIT } from "../../../domain/catalog";
 import { formatInstant } from "../../../domain/catalog-format";
-
-const TEAMS = { offset: 0, limit: 200 };
 
 export default async function SeasonPage({
   params,
@@ -36,7 +36,7 @@ export default async function SeasonPage({
   const [competition, matches, teams] = await Promise.all([
     catalog.getCompetition(competitionId),
     catalog.listSeasonMatches(id, page.request),
-    catalog.listSeasonTeams(id, TEAMS),
+    catalog.listSeasonTeams(id, { offset: 0, limit: MAX_PAGE_LIMIT }),
   ]);
   const name = competition.ok ? competition.value.name : null;
   return (
@@ -51,8 +51,7 @@ export default async function SeasonPage({
       <p className="text-sm text-muted-foreground">
         {updatedAt === undefined ? "Ainda sem atualização" : `Atualizado em ${formatInstant(updatedAt)}`}
       </p>
-      <section className="grid gap-3">
-        <h2 className="font-display text-xl font-bold">Partidas</h2>
+      <CatalogSection title="Partidas">
         {matches.ok ? (
           <>
             <MatchTable matches={matches.value.items} />
@@ -61,11 +60,10 @@ export default async function SeasonPage({
         ) : (
           <CatalogFailureAlert failure={matches.failure} />
         )}
-      </section>
-      <section className="grid gap-3">
-        <h2 className="font-display text-xl font-bold">Times</h2>
+      </CatalogSection>
+      <CatalogSection title="Times">
         {teams.ok ? <TeamList teams={teams.value} /> : <CatalogFailureAlert failure={teams.failure} />}
-      </section>
+      </CatalogSection>
     </CatalogPage>
   );
 }

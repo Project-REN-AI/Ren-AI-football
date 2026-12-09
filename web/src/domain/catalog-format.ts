@@ -18,10 +18,16 @@ export function formatInstant(instant: string): string {
   return `${parts["day"]}/${parts["month"]}/${parts["year"]} ${parts["hour"]}:${parts["minute"]}`;
 }
 
+const BRASILIA_DAY = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
 /** The day of an ISO 8601 instant in Brasília time, such as `10/01/2026`. */
 export function formatInstantDate(instant: string): string {
-  const [day = ""] = formatInstant(instant).split(" ");
-  return day;
+  return BRASILIA_DAY.format(new Date(instant));
 }
 
 /** An ISO 8601 calendar date, such as `2025-08-15`, as `15/08/2025`; a date has no time zone to convert. */

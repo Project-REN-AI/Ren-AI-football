@@ -2,7 +2,7 @@
 
 import { catalogClient } from "../../../catalog/catalog";
 import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
-import { CatalogPage, COMPETITIONS_CRUMB } from "../../../components/catalog/catalog-page";
+import { CatalogPage, CatalogSection, COMPETITIONS_CRUMB } from "../../../components/catalog/catalog-page";
 import { TeamNames } from "../../../components/catalog/team-names";
 import { TeamSeasonList } from "../../../components/catalog/team-season-list";
 import type { Competition } from "../../../domain/catalog";
@@ -23,13 +23,14 @@ export default async function TeamPage({ params }: { readonly params: Promise<{ 
   const competitions = new Map<string, Competition>(
     read.flatMap((competition) => (competition.ok ? [[competition.value.id, competition.value]] : [])),
   );
+  const unread = read.find((competition) => !competition.ok);
   return (
     <CatalogPage title={team.value.name.name} trail={[COMPETITIONS_CRUMB]}>
       <TeamNames team={team.value} />
-      <section className="grid gap-3">
-        <h2 className="font-display text-xl font-bold">Temporadas</h2>
+      <CatalogSection title="Temporadas">
+        {unread === undefined || unread.ok ? null : <CatalogFailureAlert failure={unread.failure} />}
         <TeamSeasonList seasons={team.value.seasons} competitions={competitions} />
-      </section>
+      </CatalogSection>
     </CatalogPage>
   );
 }

@@ -73,6 +73,9 @@ export interface Team {
   readonly seasons: readonly TeamSeason[];
 }
 
+/** The most items a page of a listing of the catalog can hold. */
+export const MAX_PAGE_LIMIT = 200;
+
 /** One page of a listing of the catalog: the `items` after skipping `offset`, at most `limit`, of `total`. */
 export interface Page<Item> {
   readonly items: readonly Item[];

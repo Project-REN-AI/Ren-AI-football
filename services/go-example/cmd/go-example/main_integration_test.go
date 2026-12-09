@@ -57,11 +57,10 @@ func TestServiceGreetsOverHTTPInsideAContainer(t *testing.T) {
 func startService(t *testing.T) string {
 	t.Helper()
 
-	binary := buildLinuxBinary(t)
+	diffCoverageDir := os.Getenv(diffCoverageDirVariable)
+	binary := buildLinuxBinary(t, diffCoverageDir != "")
 
-	container, err := testcontainers.Run(
-		t.Context(),
-		testsupport.ComposeImage(t, "go-example-runtime"),
+	options := []testcontainers.ContainerCustomizer{
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath:      binary,
 			ContainerFilePath: binaryPath,
@@ -70,11 +69,20 @@ func startService(t *testing.T) string {
 		testcontainers.WithEntrypoint(binaryPath),
 		testcontainers.WithExposedPorts(httpPort),
 		testcontainers.WithWaitStrategy(wait.ForListeningPort(httpPort)),
-	)
+	}
+	if diffCoverageDir != "" {
+		options = append(options, testcontainers.WithEnv(map[string]string{"GOCOVERDIR": containerCoverDir}))
+	}
+
+	container, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"), options...)
 	testcontainers.CleanupContainer(t, container)
 
 	if err != nil {
 		t.Fatalf("start container: %v", err)
+	}
+
+	if diffCoverageDir != "" {
+		t.Cleanup(func() { writeContainerCoverage(t, container, diffCoverageDir) })
 	}
 
 	endpoint, err := container.PortEndpoint(t.Context(), httpPort, "http")
@@ -85,12 +93,17 @@ func startService(t *testing.T) string {
 	return endpoint
 }
 
-func buildLinuxBinary(t *testing.T) string {
+func buildLinuxBinary(t *testing.T, withCoverage bool) string {
 	t.Helper()
 
 	binary := filepath.Join(t.TempDir(), "go-example")
 
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
+	arguments := []string{"build", "-C", filepath.Join("..", ".."), "-o", binary}
+	if withCoverage {
+		arguments = append(arguments, "-cover", "-covermode=set", "-coverpkg=./...")
+	}
+
+	build := exec.CommandContext(t.Context(), "go", append(arguments, "./cmd/go-example")...)
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 
 	output, err := build.CombinedOutput()

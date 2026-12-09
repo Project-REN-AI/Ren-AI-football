@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.ProblemCode;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
+import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -56,6 +57,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
   ProblemHttpTest.FailureRoutes.class,
   ProblemHttpTest.InvalidRequestRoutes.class,
   FakeCatalogStore.class,
+  FakeCatalogSyncStore.class,
   FakeClock.class,
   FakeIdGenerator.class
 })

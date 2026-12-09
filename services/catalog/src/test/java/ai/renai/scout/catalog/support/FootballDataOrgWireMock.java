@@ -88,10 +88,22 @@ public final class FootballDataOrgWireMock {
    */
   public void answerCompetition(
       String code, String apiKey, int status, String body, Duration delay) {
+    answer("/v4/competitions/" + code, apiKey, status, body, delay);
+  }
+
+  /**
+   * Answers {@code GET /v4/competitions/{code}/matches} that carries {@code apiKey} in {@code
+   * X-Auth-Token} with {@code status} and {@code body}.
+   */
+  public void answerMatches(String code, String apiKey, int status, String body) {
+    answer("/v4/competitions/" + code + "/matches", apiKey, status, body, Duration.ZERO);
+  }
+
+  private void answer(String url, String apiKey, int status, String body, Duration delay) {
     ObjectNode mapping = MAPPER.createObjectNode();
     ObjectNode request = mapping.putObject("request");
     request.put("method", "GET");
-    request.put("url", "/v4/competitions/" + code);
+    request.put("url", url);
     request.putObject(HEADERS).putObject(AUTH).put("equalTo", apiKey);
     ObjectNode response = mapping.putObject("response");
     response.put("status", status);

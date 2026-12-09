@@ -86,6 +86,20 @@ class FootballDataOrgSyncHttpTest {
                 .containsEntry("area", "England"));
   }
 
+  @Test
+  void syncBringsTheSeasonAndTheMatchesThatFootballDataOrgDescribesIntoThePublicApi()
+      throws IOException, InterruptedException {
+    syncPremierLeague();
+    String competition = String.valueOf(competitions().getFirst().get("id"));
+
+    List<Map<String, Object>> seasons = items("/competitions/" + competition + "/seasons");
+    List<Map<String, Object>> matches =
+        items("/seasons/" + seasons.getFirst().get("id") + "/matches");
+
+    assertThat(List.of(seasons.getFirst().get("label"), matches.getFirst().get("result")))
+        .containsExactly("2025/26", Map.of("regularTime", Map.of("home", 4, "away", 2)));
+  }
+
   private Map<String, Object> syncPremierLeague() throws IOException, InterruptedException {
     FOOTBALL_DATA.reset();
     FOOTBALL_DATA.rejectKeysOtherThan(API_KEY);
@@ -94,22 +108,33 @@ class FootballDataOrgSyncHttpTest {
         API_KEY,
         200,
         """
-        {"area": {"id": 2072, "name": "England"}, "id": 2021, "name": "Premier League", "code": "PL"}
+        {"area": {"id": 2072, "name": "England"}, "id": 2021, "name": "Premier League", "code": "PL",
+         "seasons": [{"id": 2403, "startDate": "2025-08-15", "endDate": "2026-05-24"}]}
         """,
         Duration.ZERO);
+    FOOTBALL_DATA.answerMatches(
+        "PL",
+        API_KEY,
+        200,
+        """
+        {"matches": [{"id": 537785, "season": {"id": 2403}, "utcDate": "2025-08-15T19:00:00Z",
+          "status": "FINISHED", "homeTeam": {"id": 57}, "awayTeam": {"id": 61},
+          "score": {"duration": "REGULAR", "fullTime": {"home": 4, "away": 2}}}]}
+        """);
     CatalogSyncManagement management = new CatalogSyncManagement(managementPort);
     return management.finished(management.startSync());
   }
 
   private List<Map<String, Object>> competitions() throws IOException, InterruptedException {
+    return items("/competitions?offset=0&limit=50");
+  }
+
+  private List<Map<String, Object>> items(String path) throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
       String page =
           client
               .send(
-                  HttpRequest.newBuilder(
-                          URI.create(
-                              "http://localhost:" + port + "/competitions?offset=0&limit=50"))
-                      .build(),
+                  HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build(),
                   HttpResponse.BodyHandlers.ofString())
               .body();
       return MAPPER.readValue(page, new TypeReference<PageBody>() {}).items();

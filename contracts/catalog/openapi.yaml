@@ -4,7 +4,8 @@ info:
   title: Ren Football catalog
   version: 0.1.0
   description: >-
-    Public read API of the football catalog: Competitions, identified by their Ren Football id.
+    Public read API of the football catalog: Competitions, their Seasons and the Matches of each
+    Season, identified by their Ren Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
     the Catalog Sync, are served only on the management port of the service, which the Compose
     file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
@@ -47,7 +48,87 @@ paths:
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
-          description: "No Competition has the id: catalog.competition-not-found."
+          $ref: "#/components/responses/CompetitionNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /competitions/{id}/seasons:
+    get:
+      operationId: listCompetitionSeasons
+      summary: Lists the Seasons of one Competition, the one that starts last first, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Seasons, by start date, the latest first, and then by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeasonPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/CompetitionNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /seasons/{id}:
+    get:
+      operationId: getSeason
+      summary: Returns one Season, with when it was last updated.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Season.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Season"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/SeasonNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /seasons/{id}/matches:
+    get:
+      operationId: listSeasonMatches
+      summary: Lists the Matches of one Season by the instant they start, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Matches, by the instant they start and then by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/SeasonNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /matches/{id}:
+    get:
+      operationId: getMatch
+      summary: Returns one Match.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Match"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Match has the id: catalog.match-not-found."
           content:
             application/problem+json:
               schema:
@@ -165,6 +246,18 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    CompetitionNotFound:
+      description: "No Competition has the id: catalog.competition-not-found."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    SeasonNotFound:
+      description: "No Season has the id: catalog.season-not-found."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     CatalogSyncNotFound:
       description: "No Catalog Sync has the id, or none has started yet: catalog.sync-not-found."
       content:
@@ -225,6 +318,134 @@ components:
       format: date-time
       pattern: "Z$"
       description: An instant in ISO 8601, in UTC.
+    Date:
+      type: string
+      format: date
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      description: A calendar date in ISO 8601.
+    Season:
+      type: object
+      description: One edition of a Competition, delimited in time.
+      required: [id, competition, label, startDate, endDate]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        competition:
+          $ref: "#/components/schemas/Id"
+          description: Id of the Competition the Season is an edition of.
+        label:
+          type: string
+          pattern: "^[0-9]{4}(/[0-9]{2})?$"
+          description: >-
+            The year the Season is played in, such as 2026, or, when it spans more than one year,
+            the year it starts and the last two digits of the year it ends, such as 2025/26.
+        startDate:
+          $ref: "#/components/schemas/Date"
+        endDate:
+          $ref: "#/components/schemas/Date"
+        updatedAt:
+          $ref: "#/components/schemas/Instant"
+          description: >-
+            When the Season was last updated: the end of the last Catalog Sync that synced its
+            Competition. Absent while no Catalog Sync has.
+    SeasonPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Season"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Seasons the Competition has.
+    MatchStatus:
+      type: string
+      enum: [SCHEDULED, IN_PLAY, FINISHED, POSTPONED, CANCELLED]
+      description: Where the Match stands in the calendar, whatever the Data Provider calls it.
+    Goals:
+      type: object
+      required: [home, away]
+      additionalProperties: false
+      properties:
+        home:
+          type: integer
+          minimum: 0
+        away:
+          type: integer
+          minimum: 0
+    MatchResult:
+      type: object
+      description: >-
+        The final result of the Match as the Data Provider reports it, never derived from Match
+        Events.
+      required: [regularTime]
+      additionalProperties: false
+      properties:
+        regularTime:
+          $ref: "#/components/schemas/Goals"
+        extraTime:
+          $ref: "#/components/schemas/Goals"
+          description: The goals of extra time; only when the Match had it.
+        penalties:
+          $ref: "#/components/schemas/Goals"
+          description: The penalties scored in the shoot-out; only when there was one.
+    Match:
+      type: object
+      description: A game between two Teams within a Season.
+      required: [id, season, startsAt, status]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        season:
+          $ref: "#/components/schemas/Id"
+          description: Id of the Season the Match is played in.
+        startsAt:
+          $ref: "#/components/schemas/Instant"
+        status:
+          $ref: "#/components/schemas/MatchStatus"
+        result:
+          $ref: "#/components/schemas/MatchResult"
+          description: Only when the Match is FINISHED.
+      if:
+        properties:
+          status:
+            not:
+              const: FINISHED
+      then:
+        not:
+          required: [result]
+    MatchPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Match"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Matches the Season has.
     CatalogSyncStarted:
       type: object
       required: [id]

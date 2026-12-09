@@ -4,16 +4,27 @@ package ai.renai.scout.catalog.adapter.persistence;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
+import ai.renai.scout.catalog.domain.Match;
+import ai.renai.scout.catalog.domain.MatchResult;
+import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Season;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -21,13 +32,30 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * {@link CatalogStore} over the Postgres database of the catalog, whose tables the Flyway
- * migrations in {@code db/migration} create; it never creates a table itself.
+ * migrations in {@code db/migration} create; it never creates a table itself. Instants keep the
+ * microseconds of {@code timestamptz}.
  */
 public final class PostgresCatalogStore implements CatalogStore {
 
   private static final String COMPETITION_TYPE = "competition";
+  private static final String SEASON_TYPE = "season";
+  private static final String MATCH_TYPE = "match";
   private static final String COMPETITION_COLUMNS =
       "select c.id, c.name, c.area from competitions c";
+  private static final String SEASON_COLUMNS =
+      "select s.id, s.competition_id, s.start_date, s.end_date from seasons s";
+  private static final String MATCH_COLUMNS =
+      "select m.id, m.season_id, m.home_team_data_provider, m.home_team_external_id,"
+          + " m.away_team_data_provider, m.away_team_external_id, m.starts_at, m.status,"
+          + " m.regular_time_home, m.regular_time_away, m.extra_time_home, m.extra_time_away,"
+          + " m.penalties_home, m.penalties_away from matches m";
+  private static final String REFERENCED_BY =
+      " join external_references r on r.entity_id = %s.id and r.entity_type = :type"
+          + " where r.data_provider = :dataProvider and r.external_id = :externalId";
+  private static final String LIMIT_OFFSET = " limit :limit offset :offset";
+  private static final String ID = "id";
+  private static final String LIMIT = "limit";
+  private static final String OFFSET = "offset";
 
   private final JdbcClient jdbc;
   private final TransactionTemplate writing;
@@ -44,92 +72,251 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
+  public <T> T atomically(Supplier<T> changes) {
+    return Objects.requireNonNull(writing.execute(status -> changes.get()));
+  }
+
+  @Override
   public void saveCompetition(Competition competition, ExternalReference reference) {
     writing.executeWithoutResult(status -> {
       jdbc.sql(
               "insert into competitions (id, name, area) values (:id, :name, :area)"
                   + " on conflict (id) do update set name = excluded.name, area = excluded.area")
-          .param("id", competition.id())
+          .param(ID, competition.id())
           .param("name", competition.name())
           .param("area", competition.area())
           .update();
-      link(competition.id(), reference);
+      link(COMPETITION_TYPE, competition.id(), reference);
     });
-  }
-
-  private void link(UUID competition, ExternalReference reference) {
-    int inserted =
-        jdbc.sql(
-                "insert into external_references"
-                    + " (entity_type, data_provider, external_id, entity_id)"
-                    + " values (:type, :dataProvider, :externalId, :entityId) on conflict do nothing")
-            .params(referenceKey(reference))
-            .param("entityId", competition)
-            .update();
-    if (inserted == 0 && !referencedEntity(reference).equals(Optional.of(competition))) {
-      throw new IllegalStateException(
-          "competition "
-              + competition
-              + " cannot be linked to "
-              + reference
-              + ": the reference or the data provider is already linked");
-    }
-  }
-
-  private Optional<UUID> referencedEntity(ExternalReference reference) {
-    return jdbc.sql(
-            "select entity_id from external_references where entity_type = :type"
-                + " and data_provider = :dataProvider and external_id = :externalId")
-        .params(referenceKey(reference))
-        .query(UUID.class)
-        .optional();
-  }
-
-  private static Map<String, Object> referenceKey(ExternalReference reference) {
-    return Map.of(
-        "type", COMPETITION_TYPE,
-        "dataProvider", reference.dataProvider(),
-        "externalId", reference.id());
   }
 
   @Override
   public Optional<Competition> competition(UUID id) {
     return jdbc.sql(COMPETITION_COLUMNS + " where c.id = :id")
-        .param("id", id)
+        .param(ID, id)
         .query(PostgresCatalogStore::competitionRow)
         .optional();
   }
 
   @Override
   public Optional<Competition> competitionReferencedBy(ExternalReference reference) {
-    return jdbc.sql(
-            COMPETITION_COLUMNS
-                + " join external_references r on r.entity_id = c.id and r.entity_type = :type"
-                + " where r.data_provider = :dataProvider and r.external_id = :externalId")
-        .params(referenceKey(reference))
+    return jdbc.sql(COMPETITION_COLUMNS + REFERENCED_BY.formatted("c"))
+        .params(referenceKey(COMPETITION_TYPE, reference))
         .query(PostgresCatalogStore::competitionRow)
         .optional();
   }
 
   @Override
   public Page<Competition> competitions(PageRequest request) {
+    return page(
+        COMPETITION_COLUMNS + " order by c.name collate \"C\", c.id",
+        "select count(*) from competitions",
+        Map.of(),
+        request,
+        PostgresCatalogStore::competitionRow);
+  }
+
+  @Override
+  public void saveSeason(Season season, ExternalReference reference) {
+    writing.executeWithoutResult(status -> {
+      jdbc.sql(
+              "insert into seasons (id, competition_id, start_date, end_date)"
+                  + " values (:id, :competition, :startDate, :endDate) on conflict (id) do update"
+                  + " set competition_id = excluded.competition_id,"
+                  + " start_date = excluded.start_date, end_date = excluded.end_date")
+          .param(ID, season.id())
+          .param("competition", season.competition())
+          .param("startDate", season.startDate())
+          .param("endDate", season.endDate())
+          .update();
+      link(SEASON_TYPE, season.id(), reference);
+    });
+  }
+
+  @Override
+  public Optional<Season> season(UUID id) {
+    return jdbc.sql(SEASON_COLUMNS + " where s.id = :id")
+        .param(ID, id)
+        .query(PostgresCatalogStore::seasonRow)
+        .optional();
+  }
+
+  @Override
+  public Optional<Season> seasonReferencedBy(ExternalReference reference) {
+    return jdbc.sql(SEASON_COLUMNS + REFERENCED_BY.formatted("s"))
+        .params(referenceKey(SEASON_TYPE, reference))
+        .query(PostgresCatalogStore::seasonRow)
+        .optional();
+  }
+
+  @Override
+  public Page<Season> seasons(UUID competition, PageRequest request) {
+    return page(
+        SEASON_COLUMNS + " where s.competition_id = :parent order by s.start_date desc, s.id",
+        "select count(*) from seasons where competition_id = :parent",
+        Map.of("parent", competition),
+        request,
+        PostgresCatalogStore::seasonRow);
+  }
+
+  @Override
+  public void saveMatch(Match match, ExternalReference reference) {
+    MatchResult result = match.result();
+    writing.executeWithoutResult(status -> {
+      jdbc.sql(
+              "insert into matches (id, season_id, home_team_data_provider,"
+                  + " home_team_external_id, away_team_data_provider, away_team_external_id,"
+                  + " starts_at, status, regular_time_home, regular_time_away, extra_time_home,"
+                  + " extra_time_away, penalties_home, penalties_away)"
+                  + " values (:id, :season, :homeProvider, :homeId, :awayProvider, :awayId,"
+                  + " :startsAt, :status, :regularHome, :regularAway, :extraHome, :extraAway,"
+                  + " :penaltiesHome, :penaltiesAway) on conflict (id) do update"
+                  + " set season_id = excluded.season_id,"
+                  + " home_team_data_provider = excluded.home_team_data_provider,"
+                  + " home_team_external_id = excluded.home_team_external_id,"
+                  + " away_team_data_provider = excluded.away_team_data_provider,"
+                  + " away_team_external_id = excluded.away_team_external_id,"
+                  + " starts_at = excluded.starts_at, status = excluded.status,"
+                  + " regular_time_home = excluded.regular_time_home,"
+                  + " regular_time_away = excluded.regular_time_away,"
+                  + " extra_time_home = excluded.extra_time_home,"
+                  + " extra_time_away = excluded.extra_time_away,"
+                  + " penalties_home = excluded.penalties_home,"
+                  + " penalties_away = excluded.penalties_away")
+          .param(ID, match.id())
+          .param("season", match.season())
+          .param("homeProvider", match.homeTeam().dataProvider())
+          .param("homeId", match.homeTeam().id())
+          .param("awayProvider", match.awayTeam().dataProvider())
+          .param("awayId", match.awayTeam().id())
+          .param("startsAt", match.startsAt().atOffset(ZoneOffset.UTC))
+          .param("status", match.status().name())
+          .params(goalsParams("regular", result == null ? null : result.regularTime()))
+          .params(goalsParams("extra", result == null ? null : result.extraTime()))
+          .params(goalsParams("penalties", result == null ? null : result.penalties()))
+          .update();
+      link(MATCH_TYPE, match.id(), reference);
+    });
+  }
+
+  private static Map<String, @Nullable Integer> goalsParams(
+      String part, MatchResult.@Nullable Goals goals) {
+    Map<String, @Nullable Integer> params = new HashMap<>();
+    params.put(part + "Home", goals == null ? null : goals.home());
+    params.put(part + "Away", goals == null ? null : goals.away());
+    return params;
+  }
+
+  @Override
+  public Optional<Match> match(UUID id) {
+    return jdbc.sql(MATCH_COLUMNS + " where m.id = :id")
+        .param(ID, id)
+        .query(PostgresCatalogStore::matchRow)
+        .optional();
+  }
+
+  @Override
+  public Optional<Match> matchReferencedBy(ExternalReference reference) {
+    return jdbc.sql(MATCH_COLUMNS + REFERENCED_BY.formatted("m"))
+        .params(referenceKey(MATCH_TYPE, reference))
+        .query(PostgresCatalogStore::matchRow)
+        .optional();
+  }
+
+  @Override
+  public Page<Match> matches(UUID season, PageRequest request) {
+    return page(
+        MATCH_COLUMNS + " where m.season_id = :parent order by m.starts_at, m.id",
+        "select count(*) from matches where season_id = :parent",
+        Map.of("parent", season),
+        request,
+        PostgresCatalogStore::matchRow);
+  }
+
+  private <E> Page<E> page(
+      String listing, String count, Map<String, ?> params, PageRequest request, RowMapper<E> row) {
     return Objects.requireNonNull(
         reading.execute(status -> {
-          List<Competition> items =
-              jdbc.sql(
-                      COMPETITION_COLUMNS
-                          + " order by c.name collate \"C\", c.id limit :limit offset :offset")
-                  .param("limit", request.limit())
-                  .param("offset", request.offset())
-                  .query(PostgresCatalogStore::competitionRow)
+          List<E> items =
+              jdbc.sql(listing + LIMIT_OFFSET)
+                  .params(params)
+                  .param(LIMIT, request.limit())
+                  .param(OFFSET, request.offset())
+                  .query(row)
                   .list();
-          long total = jdbc.sql("select count(*) from competitions").query(Long.class).single();
+          long total = jdbc.sql(count).params(params).query(Long.class).single();
           return new Page<>(items, request, total);
         }));
   }
 
+  private void link(String type, UUID entity, ExternalReference reference) {
+    int inserted =
+        jdbc.sql(
+                "insert into external_references"
+                    + " (entity_type, data_provider, external_id, entity_id)"
+                    + " values (:type, :dataProvider, :externalId, :entityId) on conflict do nothing")
+            .params(referenceKey(type, reference))
+            .param("entityId", entity)
+            .update();
+    if (inserted == 0 && !referencedEntity(type, reference).equals(Optional.of(entity))) {
+      throw new IllegalStateException(
+          type
+              + " "
+              + entity
+              + " cannot be linked to "
+              + reference
+              + ": the reference or the data provider is already linked");
+    }
+  }
+
+  private Optional<UUID> referencedEntity(String type, ExternalReference reference) {
+    return jdbc.sql(
+            "select entity_id from external_references where entity_type = :type"
+                + " and data_provider = :dataProvider and external_id = :externalId")
+        .params(referenceKey(type, reference))
+        .query(UUID.class)
+        .optional();
+  }
+
+  private static Map<String, Object> referenceKey(String type, ExternalReference reference) {
+    return Map.of(
+        "type", type,
+        "dataProvider", reference.dataProvider(),
+        "externalId", reference.id());
+  }
+
   private static Competition competitionRow(ResultSet row, int number) throws SQLException {
     return new Competition(
-        row.getObject("id", UUID.class), row.getString("name"), row.getString("area"));
+        row.getObject(ID, UUID.class), row.getString("name"), row.getString("area"));
+  }
+
+  private static Season seasonRow(ResultSet row, int number) throws SQLException {
+    return new Season(
+        row.getObject(ID, UUID.class),
+        row.getObject("competition_id", UUID.class),
+        row.getObject("start_date", LocalDate.class),
+        row.getObject("end_date", LocalDate.class));
+  }
+
+  private static Match matchRow(ResultSet row, int number) throws SQLException {
+    MatchResult.Goals regularTime = goals(row, "regular_time");
+    return new Match(
+        row.getObject(ID, UUID.class),
+        row.getObject("season_id", UUID.class),
+        new ExternalReference(
+            row.getString("home_team_data_provider"), row.getString("home_team_external_id")),
+        new ExternalReference(
+            row.getString("away_team_data_provider"), row.getString("away_team_external_id")),
+        row.getObject("starts_at", OffsetDateTime.class).toInstant(),
+        MatchStatus.valueOf(row.getString("status")),
+        regularTime == null
+            ? null
+            : new MatchResult(regularTime, goals(row, "extra_time"), goals(row, "penalties")));
+  }
+
+  private static MatchResult.@Nullable Goals goals(ResultSet row, String part) throws SQLException {
+    Integer home = row.getObject(part + "_home", Integer.class);
+    Integer away = row.getObject(part + "_away", Integer.class);
+    return home == null || away == null ? null : new MatchResult.Goals(home, away);
   }
 }

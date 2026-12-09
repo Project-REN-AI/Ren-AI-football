@@ -6,6 +6,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.support.FakeCatalogStore;
+import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import java.io.IOException;
@@ -32,7 +33,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-@Import({FakeCatalogStore.class, FakeClock.class, FakeIdGenerator.class})
+@Import({
+  FakeCatalogStore.class,
+  FakeCatalogSyncStore.class,
+  FakeClock.class,
+  FakeIdGenerator.class
+})
 @Isolated
 @Execution(ExecutionMode.SAME_THREAD)
 class TraceLogHttpTest {

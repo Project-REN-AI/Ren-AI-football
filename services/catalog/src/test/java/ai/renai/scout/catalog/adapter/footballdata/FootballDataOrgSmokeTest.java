@@ -30,12 +30,17 @@ class FootballDataOrgSmokeTest {
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(30)));
 
-    assertThat(competition(dataProvider, "PL"))
-        .isEqualTo(
-            new ProvidedCompetition(
-                new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, "2021"),
-                "Premier League",
-                "England"));
+    ProvidedCompetition premierLeague = competition(dataProvider, "PL");
+
+    assertThat(premierLeague)
+        .returns(
+            new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, "2021"),
+            ProvidedCompetition::reference)
+        .returns("Premier League", ProvidedCompetition::name)
+        .returns("England", ProvidedCompetition::area)
+        .satisfies(
+            competition -> assertThat(competition.seasons()).isNotEmpty(),
+            competition -> assertThat(competition.matches()).isNotEmpty());
   }
 
   private static ProvidedCompetition competition(

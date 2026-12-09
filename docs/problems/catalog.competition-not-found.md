@@ -4,7 +4,7 @@
 
 ## Quando ocorre
 
-`GET /competitions/{id}` do serviço `catalog` recebeu um `id` que é um UUID válido, mas nenhuma Competição do catálogo tem esse id. O `instance` traz o caminho pedido, sem query string. Um `id` que não é UUID é outro erro: [`common.invalid-request`](common.invalid-request.md), com `parameter` igual a `id`.
+`GET /competitions/{id}` ou `GET /competitions/{id}/seasons` do serviço `catalog` recebeu um `id` que é um UUID válido, mas nenhuma Competição do catálogo tem esse id. O `instance` traz o caminho pedido, sem query string. Um `id` que não é UUID é outro erro: [`common.invalid-request`](common.invalid-request.md), com `parameter` igual a `id`.
 
 ## O que o cliente deve fazer
 

@@ -19,8 +19,7 @@ export default async function SeasonPage({
   readonly params: Promise<{ readonly id: string }>;
   readonly searchParams: SearchParams;
 }) {
-  const { id } = await params;
-  const page = await requestedPage(searchParams);
+  const [{ id }, page] = await Promise.all([params, requestedPage(searchParams)]);
   const catalog = catalogClient();
   const season = await catalog.getSeason(id);
   if (!season.ok) {

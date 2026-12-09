@@ -18,8 +18,7 @@ export default async function CompetitionPage({
   readonly params: Promise<{ readonly id: string }>;
   readonly searchParams: SearchParams;
 }) {
-  const { id } = await params;
-  const page = await requestedPage(searchParams);
+  const [{ id }, page] = await Promise.all([params, requestedPage(searchParams)]);
   const catalog = catalogClient();
   const [competition, seasons] = await Promise.all([
     catalog.getCompetition(id),

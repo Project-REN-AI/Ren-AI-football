@@ -67,7 +67,7 @@ O profile `catalog` sobe o catálogo de futebol (§4): o Postgres, o serviço `c
 
 Com o `otel-lgtm`, o profile soma 2,50 GB dos 10 GB do orçamento.
 
-- O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. Sem volume, o banco nasce vazio a cada container novo.
+- O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. O data dir do Postgres fica num `tmpfs`, então o banco nasce vazio e roda o script a cada container novo, inclusive no recriado pelo `docker compose up`, que de outro modo herdaria o volume anônimo da imagem e pularia o script.
 - O `catalog` só fica `healthy` quando o `/readyz` responde, e o `/readyz` só fica pronto com o Postgres alcançável. As tabelas vêm das migrações Flyway de `services/catalog/src/main/resources/db/migration`, aplicadas na subida; o serviço não cria tabela fora delas.
 - A porta de gestão do Spring (`8081`) não é publicada.
 

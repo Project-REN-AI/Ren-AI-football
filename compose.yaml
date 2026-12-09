@@ -30,6 +30,8 @@ services:
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - ./services/catalog/compose/postgres-init.sql:/docker-entrypoint-initdb.d/catalog.sql:ro
+    tmpfs:
+      - /var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 5s

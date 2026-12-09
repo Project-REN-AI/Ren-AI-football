@@ -2,11 +2,12 @@
 
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { PRODUCT_NAME } from "../brand/logo";
 import { FONT_VARIABLES } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Ren Football",
+  title: PRODUCT_NAME,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

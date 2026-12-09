@@ -63,6 +63,7 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static final String ID = "id";
   private static final String NAME = "name";
   private static final String SEASON_PARAMETER = "season";
+  private static final String TEAM_PARAMETER = "team";
   private static final String LIMIT = "limit";
   private static final String OFFSET = "offset";
 
@@ -204,12 +205,12 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
-  public void saveParticipation(UUID team, UUID season) {
+  public void addTeamToSeason(UUID season, UUID team) {
     jdbc.sql(
             "insert into season_teams (season_id, team_id) values (:season, :team)"
                 + " on conflict do nothing")
         .param(SEASON_PARAMETER, season)
-        .param("team", team)
+        .param(TEAM_PARAMETER, team)
         .update();
   }
 
@@ -262,7 +263,7 @@ public final class PostgresCatalogStore implements CatalogStore {
             SEASON_COLUMNS
                 + " join season_teams st on st.season_id = s.id where st.team_id = :team"
                 + " order by s.start_date desc, s.id")
-        .param("team", team)
+        .param(TEAM_PARAMETER, team)
         .query(PostgresCatalogStore::seasonRow)
         .list();
   }
@@ -274,7 +275,8 @@ public final class PostgresCatalogStore implements CatalogStore {
               "insert into matches (id, season_id, home_team_id, away_team_id,"
                   + " starts_at, status, regular_time_home, regular_time_away, extra_time_home,"
                   + " extra_time_away, penalties_home, penalties_away)"
-                  + " values (:id, :season, :homeTeam, :awayTeam, :startsAt, :status, :regularHome, :regularAway, :extraHome, :extraAway,"
+                  + " values (:id, :season, :homeTeam, :awayTeam, :startsAt, :status,"
+                  + " :regularHome, :regularAway, :extraHome, :extraAway,"
                   + " :penaltiesHome, :penaltiesAway) on conflict (id) do update"
                   + " set season_id = excluded.season_id,"
                   + " home_team_id = excluded.home_team_id,"

@@ -52,6 +52,19 @@ class TeamTest {
   }
 
   @Test
+  void renamingBeforeTheCurrentNameStartedIsRejected() {
+    Team team = Team.named(ID, OLD_NAME, RENAMING_SYNC);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> team.renamed(NEW_NAME, FIRST_SYNC))
+        .withMessage(
+            "team "
+                + ID
+                + " cannot be renamed at 2025-07-01T03:00:00Z, before its current name started at"
+                + " 2025-10-01T03:00:00Z");
+  }
+
+  @Test
   void listsTheFormerNamesTheLatestFirst() {
     Instant third = Instant.parse("2026-01-01T03:00:00Z");
     Team team =

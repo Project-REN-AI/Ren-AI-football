@@ -36,7 +36,7 @@ public final class FakeCatalogStore implements CatalogStore {
   private Entities<Competition> competitionTable = new Entities<>();
   private Entities<Season> seasonTable = new Entities<>();
   private Entities<Team> teamTable = new Entities<>();
-  private Set<Participation> participations = new HashSet<>();
+  private Set<SeasonTeam> seasonTeams = new HashSet<>();
   private Entities<Match> matchTable = new Entities<>();
 
   @Override
@@ -44,7 +44,7 @@ public final class FakeCatalogStore implements CatalogStore {
     Entities<Competition> competitionsBefore = competitionTable.copy();
     Entities<Season> seasonsBefore = seasonTable.copy();
     Entities<Team> teamsBefore = teamTable.copy();
-    Set<Participation> participationsBefore = new HashSet<>(participations);
+    Set<SeasonTeam> seasonTeamsBefore = new HashSet<>(seasonTeams);
     Entities<Match> matchesBefore = matchTable.copy();
     boolean kept = false;
     try {
@@ -56,7 +56,7 @@ public final class FakeCatalogStore implements CatalogStore {
         competitionTable = competitionsBefore;
         seasonTable = seasonsBefore;
         teamTable = teamsBefore;
-        participations = participationsBefore;
+        seasonTeams = seasonTeamsBefore;
         matchTable = matchesBefore;
       }
     }
@@ -119,14 +119,14 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
-  public synchronized void saveParticipation(UUID team, UUID season) {
-    participations.add(new Participation(team, season));
+  public synchronized void addTeamToSeason(UUID season, UUID team) {
+    seasonTeams.add(new SeasonTeam(season, team));
   }
 
   @Override
   public synchronized Page<Team> teams(UUID season, PageRequest request) {
     return teamTable.page(
-        t -> participations.contains(new Participation(t.id(), season)),
+        t -> seasonTeams.contains(new SeasonTeam(season, t.id())),
         BY_CURRENT_NAME_THEN_ID,
         request);
   }
@@ -135,7 +135,7 @@ public final class FakeCatalogStore implements CatalogStore {
   public synchronized List<Season> seasonsOf(UUID team) {
     return seasonTable
         .page(
-            s -> participations.contains(new Participation(team, s.id())),
+            s -> seasonTeams.contains(new SeasonTeam(s.id(), team)),
             LATEST_START_FIRST_THEN_ID,
             new PageRequest(0, Integer.MAX_VALUE))
         .items();
@@ -166,11 +166,11 @@ public final class FakeCatalogStore implements CatalogStore {
     competitionTable = new Entities<>();
     seasonTable = new Entities<>();
     teamTable = new Entities<>();
-    participations = new HashSet<>();
+    seasonTeams = new HashSet<>();
     matchTable = new Entities<>();
   }
 
-  private record Participation(UUID team, UUID season) {}
+  private record SeasonTeam(UUID season, UUID team) {}
 
   private static final class Entities<E> {
 

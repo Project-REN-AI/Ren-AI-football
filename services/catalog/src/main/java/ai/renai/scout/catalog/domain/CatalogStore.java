@@ -74,9 +74,9 @@ public interface CatalogStore {
 
   /**
    * Keeps that the team with the id {@code team} plays in the season with the id {@code season},
-   * both already saved; keeping it again changes nothing.
+   * both already saved; adding it again changes nothing.
    */
-  void saveParticipation(UUID team, UUID season);
+  void addTeamToSeason(UUID season, UUID team);
 
   /**
    * Returns the page {@code request} asks for of the teams that play in the season with the id

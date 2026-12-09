@@ -513,9 +513,9 @@ public abstract class CatalogStoreContract {
             () -> store.saveMatch(FINISHED_MATCH, new ExternalReference(FOOTBALL_DATA, "9999")));
   }
 
-  private static String renameAndParticipateThenFail(CatalogStore store) {
+  private static String renameAndAddToSeasonThenFail(CatalogStore store) {
     store.saveTeam(ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC), ARSENAL_REFERENCE);
-    store.saveParticipation(ARSENAL, SEASON_2025.id());
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
     throw new IllegalArgumentException("the changes failed");
   }
 
@@ -587,11 +587,11 @@ public abstract class CatalogStoreContract {
         Team.named(UUID.fromString("01900000-0000-7000-8000-000000000033"), "Villa", FIRST_SYNC)
             .renamed("Aston Villa", RENAMING_SYNC);
     store.saveTeam(aston, new ExternalReference(FOOTBALL_DATA, "58"));
-    store.saveParticipation(CHELSEA, SEASON_2025.id());
-    store.saveParticipation(aston.id(), SEASON_2025.id());
-    store.saveParticipation(ARSENAL, SEASON_2025.id());
-    store.saveParticipation(ARSENAL, SEASON_2025.id());
-    store.saveParticipation(CHELSEA, SEASON_2024.id());
+    store.addTeamToSeason(SEASON_2025.id(), CHELSEA);
+    store.addTeamToSeason(SEASON_2025.id(), aston.id());
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2024.id(), CHELSEA);
 
     assertThat(
             List.of(
@@ -611,20 +611,20 @@ public abstract class CatalogStoreContract {
     store.saveSeason(SEASON_2023, new ExternalReference(FOOTBALL_DATA, "1564"));
     store.saveSeason(BUNDESLIGA_2025, new ExternalReference(FOOTBALL_DATA, "2406"));
     store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
-    store.saveParticipation(ARSENAL, SEASON_2023.id());
-    store.saveParticipation(ARSENAL, BUNDESLIGA_2025.id());
-    store.saveParticipation(ARSENAL, SEASON_2025.id());
-    store.saveParticipation(CHELSEA, SEASON_2024.id());
+    store.addTeamToSeason(SEASON_2023.id(), ARSENAL);
+    store.addTeamToSeason(BUNDESLIGA_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.addTeamToSeason(SEASON_2024.id(), CHELSEA);
 
     assertThat(List.of(store.seasonsOf(ARSENAL), store.seasonsOf(CHELSEA)))
         .containsExactly(List.of(BUNDESLIGA_2025, SEASON_2025, SEASON_2023), List.of(SEASON_2024));
   }
 
   @Test
-  void atomicallyKeepsNoTeamNorParticipationWhenTheChangesThrow() {
+  void atomicallyKeepsNoTeamNorTeamOfSeasonWhenTheChangesThrow() {
     CatalogStore store = withPremierLeagueSeason();
 
-    var _ = catchThrowable(() -> store.atomically(() -> renameAndParticipateThenFail(store)));
+    var _ = catchThrowable(() -> store.atomically(() -> renameAndAddToSeasonThenFail(store)));
 
     assertThat(List.of(store.team(ARSENAL), store.seasonsOf(ARSENAL)))
         .containsExactly(Optional.of(ARSENAL_TEAM), List.of());

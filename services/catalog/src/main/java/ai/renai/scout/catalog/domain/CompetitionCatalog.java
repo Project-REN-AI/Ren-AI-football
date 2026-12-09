@@ -177,8 +177,8 @@ public final class CompetitionCatalog {
                         + provided.season()));
     UUID homeTeam = recordTeam(provided.homeTeam(), teams, now);
     UUID awayTeam = recordTeam(provided.awayTeam(), teams, now);
-    store.saveParticipation(homeTeam, season);
-    store.saveParticipation(awayTeam, season);
+    store.addTeamToSeason(season, homeTeam);
+    store.addTeamToSeason(season, awayTeam);
     UUID id = store.matchReferencedBy(provided.reference()).map(Match::id).orElseGet(ids::next);
     store.saveMatch(
         new Match(

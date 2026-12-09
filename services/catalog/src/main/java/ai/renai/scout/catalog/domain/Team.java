@@ -80,6 +80,15 @@ public record Team(UUID id, List<TeamName> names) {
     if (current.name().equals(name)) {
       return this;
     }
+    if (at.isBefore(current.since())) {
+      throw new IllegalArgumentException(
+          "team "
+              + id
+              + " cannot be renamed at "
+              + at
+              + ", before its current name started at "
+              + current.since());
+    }
     List<TeamName> renamed = new ArrayList<>(names.subList(0, names.size() - 1));
     if (at.isAfter(current.since())) {
       renamed.add(new TeamName(current.name(), current.since(), at));

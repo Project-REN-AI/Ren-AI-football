@@ -21,11 +21,27 @@ class FootballDataOrgOfflineTest {
     assertThat(failure(apiKey)).isEqualTo("missing-credentials");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"test-key\n", "test-key\r\n"})
+  void failsWithInvalidConfigurationForKeyThatCannotBeSentAsHeader(String apiKey) {
+    assertThat(failure(apiKey)).isEqualTo("invalid-configuration");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"P L", "PL?x=|"})
+  void failsWithInvalidConfigurationForCodeThatCannotBeInTheUrl(String code) {
+    assertThat(failure("test-key", code)).isEqualTo("invalid-configuration");
+  }
+
   private static String failure(String apiKey) {
+    return failure(apiKey, "PL");
+  }
+
+  private static String failure(String apiKey, String code) {
     FootballDataOrgDataProvider dataProvider =
         new FootballDataOrgDataProvider(
             new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT));
-    return catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition("PL"))
+    return catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition(code))
         .failure();
   }
 }

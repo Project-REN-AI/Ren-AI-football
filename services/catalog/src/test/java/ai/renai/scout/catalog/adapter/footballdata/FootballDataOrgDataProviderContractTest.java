@@ -64,10 +64,10 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
   }
 
   @Test
-  void failsWithAccessDeniedWhenTheKeyIsNotTheOneTheDataProviderKnows() {
+  void failsWithInvalidCredentialsWhenTheKeyIsNotTheOneTheDataProviderKnows() {
     givenCompetition(PL, PREMIER_LEAGUE);
 
-    assertThat(failure(dataProvider("another-key"))).isEqualTo("access-denied");
+    assertThat(failure(dataProvider("another-key"))).isEqualTo("invalid-credentials");
   }
 
   @ParameterizedTest
@@ -98,7 +98,8 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
     "429, rate-limited",
     "500, server-error",
     "503, server-error",
-    "400, unexpected-status"
+    "400, invalid-credentials",
+    "409, unexpected-status"
   })
   void failsWithTheFailureOfTheStatusTheDataProviderAnswers(int status, String failure) {
     answer(PL, status, "{\"message\": \"written by the test\"}");

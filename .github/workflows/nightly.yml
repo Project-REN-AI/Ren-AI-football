@@ -263,7 +263,7 @@ jobs:
         timeout-minutes: 10
         run: |
           c4 --check smoke --kind test -- \
-            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test -Psmoke"
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- $TARGET_PATH/mvnw -f $TARGET_PATH/pom.xml --batch-mode --no-transfer-progress test -Psmoke && { grep -q 'skipped=\"0\"' $TARGET_PATH/target/surefire-reports/TEST-ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgSmokeTest.xml || exit 75; }"
         env:
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
 

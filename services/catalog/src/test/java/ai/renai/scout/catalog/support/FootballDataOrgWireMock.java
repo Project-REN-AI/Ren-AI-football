@@ -56,25 +56,29 @@ public final class FootballDataOrgWireMock {
   }
 
   /**
-   * Answers {@code 403}, as football-data.org does, every request that does not carry {@code
-   * apiKey} in {@code X-Auth-Token}.
+   * Rejects, as football-data.org does, every request that does not carry {@code apiKey} in {@code
+   * X-Auth-Token}: {@code 403} without the header, {@code 400} with another key.
    */
   public void rejectKeysOtherThan(String apiKey) {
-    ObjectNode absent = forbidden();
+    ObjectNode absent =
+        rejection(
+            HttpURLConnection.HTTP_FORBIDDEN, "The resource you are looking for is restricted.");
     absent.withObject("/request").putObject(HEADERS).putObject(AUTH).put("absent", true);
     admin(MAPPINGS, MAPPER.writeValueAsString(absent));
-    ObjectNode another = forbidden();
+    ObjectNode another =
+        rejection(HttpURLConnection.HTTP_BAD_REQUEST, "Your API token is invalid.");
     another.withObject("/request").putObject(HEADERS).putObject(AUTH).put("doesNotMatch", apiKey);
     admin(MAPPINGS, MAPPER.writeValueAsString(another));
   }
 
-  private static ObjectNode forbidden() {
+  private static ObjectNode rejection(int status, String message) {
     ObjectNode mapping = MAPPER.createObjectNode();
     mapping.putObject("request").put("method", "GET").put("urlPattern", "/v4/.*");
+    ObjectNode body = MAPPER.createObjectNode().put("message", message).put("errorCode", status);
     mapping
         .putObject("response")
-        .put("status", 403)
-        .put("body", "{\"message\": \"The resource you are looking for is restricted.\"}");
+        .put("status", status)
+        .put("body", MAPPER.writeValueAsString(body));
     return mapping;
   }
 

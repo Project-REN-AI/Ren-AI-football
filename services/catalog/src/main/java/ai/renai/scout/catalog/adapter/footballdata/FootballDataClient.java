@@ -40,14 +40,8 @@ final class FootballDataClient {
           "missing-credentials",
           "FOOTBALL_DATA_API_KEY is not set, so football-data.org is not read");
     }
-    URI uri = URI.create(properties.baseUrl() + "/" + path);
-    HttpRequest request =
-        HttpRequest.newBuilder(uri)
-            .timeout(properties.readTimeout())
-            .header(AUTH_HEADER, properties.apiKey())
-            .header("Accept", "application/json")
-            .GET()
-            .build();
+    HttpRequest request = request(path);
+    URI uri = request.uri();
     HttpResponse<String> response = send(request);
     int status = response.statusCode();
     if (status != HttpURLConnection.HTTP_OK) {
@@ -59,6 +53,22 @@ final class FootballDataClient {
     } catch (JacksonException e) {
       throw new DataProviderFailure(
           INVALID_RESPONSE, "football-data.org answered no JSON to " + uri, e);
+    }
+  }
+
+  private HttpRequest request(String path) {
+    try {
+      return HttpRequest.newBuilder(URI.create(properties.baseUrl() + "/" + path))
+          .timeout(properties.readTimeout())
+          .header(AUTH_HEADER, properties.apiKey())
+          .header("Accept", "application/json")
+          .GET()
+          .build();
+    } catch (IllegalArgumentException e) {
+      throw new DataProviderFailure(
+          "invalid-configuration",
+          "the base URL, the read timeout, the key or the path " + path + " cannot make a request",
+          e);
     }
   }
 
@@ -81,6 +91,7 @@ final class FootballDataClient {
   private static String failureOf(int status, String notFound) {
     return switch (status) {
       case HttpURLConnection.HTTP_NOT_FOUND -> notFound;
+      case HttpURLConnection.HTTP_BAD_REQUEST -> "invalid-credentials";
       case HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> "access-denied";
       case TOO_MANY_REQUESTS -> "rate-limited";
       default ->

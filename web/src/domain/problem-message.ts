@@ -27,6 +27,6 @@ const MESSAGES = new Map(
  * Portuguese text for the screen, chosen only by the ProblemCode of `problem`; never its title or detail.
  * Falls back to GENERIC_PROBLEM_MESSAGE for a code without a message.
  */
-export function problemMessage(problem: Problem): string {
+export function problemMessage(problem: Pick<Problem, "code">): string {
   return MESSAGES.get(problem.code) ?? GENERIC_PROBLEM_MESSAGE;
 }

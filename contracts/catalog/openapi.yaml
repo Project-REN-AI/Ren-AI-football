@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+openapi: 3.1.1
+info:
+  title: Ren Football catalog
+  version: 0.1.0
+  description: >-
+    Public read API of the football catalog: Competitions, identified by their Ren Football id.
+    No External Reference of a Data Provider leaves this API. Every error is a Problem
+    (contracts/problem/schema.json), identified by its ProblemCode.
+  license:
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
+paths:
+  /competitions:
+    get:
+      operationId: listCompetitions
+      summary: Lists the Competitions by name, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Competitions, by name and then by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompetitionPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /competitions/{id}:
+    get:
+      operationId: getCompetition
+      summary: Returns one Competition.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Competition.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Competition"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Competition has the id: catalog.competition-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      description: Ren Football id of the entity, a UUID.
+      schema:
+        $ref: "#/components/schemas/Id"
+    offset:
+      name: offset
+      in: query
+      required: false
+      description: How many items of the listing to skip.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    limit:
+      name: limit
+      in: query
+      required: false
+      description: The most items the page carries.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+  responses:
+    InvalidRequest:
+      description: >-
+        A parameter is of the wrong type or outside its range: common.invalid-request, with one
+        errors item naming each invalid parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: "The server failed to complete the request: common.internal-error."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      description: Ren Football id of an entity, a lowercase UUID.
+    Problem:
+      $ref: "../problem/schema.json"
+    Competition:
+      type: object
+      description: A tournament with its own rules (a league, a cup or a national-team tournament).
+      required: [id, name, area]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+        area:
+          type: string
+          minLength: 1
+          description: Country or region the Competition belongs to, such as England or Europe.
+    CompetitionPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Competition"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Competitions the whole listing has.

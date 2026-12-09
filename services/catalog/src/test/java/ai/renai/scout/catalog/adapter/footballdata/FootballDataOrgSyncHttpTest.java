@@ -3,12 +3,12 @@ package ai.renai.scout.catalog.adapter.footballdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.renai.scout.catalog.support.CatalogSyncManagement;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import ai.renai.scout.catalog.support.FootballDataOrgWireMock;
-import ai.renai.scout.catalog.support.ManagementPort;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -31,6 +31,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 @Tag("integration")
 @Testcontainers
@@ -50,6 +52,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class FootballDataOrgSyncHttpTest {
 
   static final String API_KEY = "test-key";
+  private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   private static final FootballDataOrgWireMock FOOTBALL_DATA = new FootballDataOrgWireMock();
 
@@ -75,7 +78,12 @@ class FootballDataOrgSyncHttpTest {
       throws IOException, InterruptedException {
     syncPremierLeague();
 
-    assertThat(competitions()).contains("\"name\":\"Premier League\"", "\"area\":\"England\"");
+    assertThat(competitions())
+        .singleElement()
+        .satisfies(competition ->
+            assertThat(competition)
+                .containsEntry("name", "Premier League")
+                .containsEntry("area", "England"));
   }
 
   private Map<String, Object> syncPremierLeague() throws IOException, InterruptedException {
@@ -89,19 +97,24 @@ class FootballDataOrgSyncHttpTest {
         {"area": {"id": 2072, "name": "England"}, "id": 2021, "name": "Premier League", "code": "PL"}
         """,
         Duration.ZERO);
-    ManagementPort management = new ManagementPort(managementPort);
+    CatalogSyncManagement management = new CatalogSyncManagement(managementPort);
     return management.finished(management.startSync());
   }
 
-  private String competitions() throws IOException, InterruptedException {
+  private List<Map<String, Object>> competitions() throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
-      return client
-          .send(
-              HttpRequest.newBuilder(
-                      URI.create("http://localhost:" + port + "/competitions?offset=0&limit=50"))
-                  .build(),
-              HttpResponse.BodyHandlers.ofString())
-          .body();
+      String page =
+          client
+              .send(
+                  HttpRequest.newBuilder(
+                          URI.create(
+                              "http://localhost:" + port + "/competitions?offset=0&limit=50"))
+                      .build(),
+                  HttpResponse.BodyHandlers.ofString())
+              .body();
+      return MAPPER.readValue(page, new TypeReference<PageBody>() {}).items();
     }
   }
+
+  private record PageBody(List<Map<String, Object>> items) {}
 }

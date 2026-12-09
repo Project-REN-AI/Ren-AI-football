@@ -97,6 +97,20 @@ public final class FootballDataOrgWireMock {
     admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
   }
 
+  /**
+   * Resets the connection of each {@code GET /v4/competitions/{code}} that carries {@code apiKey},
+   * as a Data Provider that cannot be reached.
+   */
+  public void resetConnection(String code, String apiKey) {
+    ObjectNode mapping = MAPPER.createObjectNode();
+    ObjectNode request = mapping.putObject("request");
+    request.put("method", "GET");
+    request.put("url", "/v4/competitions/" + code);
+    request.putObject(HEADERS).putObject(AUTH).put("equalTo", apiKey);
+    mapping.putObject("response").put("fault", "CONNECTION_RESET_BY_PEER");
+    admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
+  }
+
   private void admin(String path, String body) {
     HttpRequest request =
         HttpRequest.newBuilder(

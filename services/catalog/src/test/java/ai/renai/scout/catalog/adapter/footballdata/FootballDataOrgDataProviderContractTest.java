@@ -25,7 +25,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Tag("integration")
 @Testcontainers
 @Execution(ExecutionMode.SAME_THREAD)
-class FootballDataOrgDataProviderTest extends DataProviderContract {
+class FootballDataOrgDataProviderContractTest extends DataProviderContract {
 
   private static final String API_KEY = "test-key";
   private static final String PL = "PL";
@@ -92,6 +92,7 @@ class FootballDataOrgDataProviderTest extends DataProviderContract {
 
   @ParameterizedTest
   @CsvSource({
+    "404, unknown-competition",
     "403, access-denied",
     "401, access-denied",
     "429, rate-limited",
@@ -110,6 +111,13 @@ class FootballDataOrgDataProviderTest extends DataProviderContract {
     FOOTBALL_DATA.answerCompetition(PL, API_KEY, 200, "{}", TIMEOUT.multipliedBy(3));
 
     assertThat(failure(newDataProvider())).isEqualTo("timeout");
+  }
+
+  @Test
+  void failsWithUnreachableWhenTheConnectionBreaks() {
+    FOOTBALL_DATA.resetConnection(PL, API_KEY);
+
+    assertThat(failure(newDataProvider())).isEqualTo("unreachable");
   }
 
   private static void answer(String code, int status, String body) {

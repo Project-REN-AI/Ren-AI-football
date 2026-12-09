@@ -28,6 +28,8 @@ class FootballDataOrgSmokeTest {
     assertThat(dataProvider.competition("PL"))
         .isEqualTo(
             new ProvidedCompetition(
-                new ExternalReference("football-data", "2021"), "Premier League", "England"));
+                new ExternalReference(FootballDataOrgDataProvider.DATA_PROVIDER, "2021"),
+                "Premier League",
+                "England"));
   }
 }

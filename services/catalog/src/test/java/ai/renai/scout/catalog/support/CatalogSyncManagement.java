@@ -13,8 +13,8 @@ import java.util.Map;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The Catalog Sync of a running service, through its management {@code port}. */
-public record ManagementPort(int port) {
+/** The Catalog Sync of a running service, driven through its management {@code port}. */
+public record CatalogSyncManagement(int port) {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final Duration SYNC_DEADLINE = Duration.ofSeconds(10);

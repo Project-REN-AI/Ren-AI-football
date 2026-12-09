@@ -3,11 +3,11 @@ package ai.renai.scout.catalog.adapter.footballdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.renai.scout.catalog.support.CatalogSyncManagement;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
-import ai.renai.scout.catalog.support.ManagementPort;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +37,7 @@ class FootballDataOrgSyncWithoutKeyHttpTest {
   @Test
   void serviceStartsAndSyncFailsTheCompetitionWithMissingCredentials()
       throws IOException, InterruptedException {
-    ManagementPort management = new ManagementPort(managementPort);
+    CatalogSyncManagement management = new CatalogSyncManagement(managementPort);
 
     Map<String, Object> sync = management.finished(management.startSync());
 

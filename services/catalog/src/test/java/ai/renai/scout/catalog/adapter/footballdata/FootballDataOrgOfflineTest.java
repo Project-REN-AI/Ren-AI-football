@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import ai.renai.scout.catalog.domain.DataProviderFailure;
 import java.net.URI;
 import java.time.Duration;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -20,11 +19,6 @@ class FootballDataOrgOfflineTest {
   @ValueSource(strings = {"", " "})
   void failsWithMissingCredentialsInsteadOfCallingTheDataProvider(String apiKey) {
     assertThat(failure(apiKey)).isEqualTo("missing-credentials");
-  }
-
-  @Test
-  void failsWithUnreachableWhenNothingAnswersAtTheBaseUrl() {
-    assertThat(failure("test-key")).isEqualTo("unreachable");
   }
 
   private static String failure(String apiKey) {

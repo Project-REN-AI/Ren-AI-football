@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog.adapter.footballdata;
 
 import ai.renai.scout.catalog.domain.DataProvider;
+import ai.renai.scout.catalog.domain.DataProviderFailure;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import tools.jackson.databind.JsonNode;
@@ -26,7 +27,7 @@ public final class FootballDataOrgDataProvider implements DataProvider {
 
   @Override
   public ProvidedCompetition competition(String code) {
-    JsonNode competition = client.get("competitions/" + code);
+    JsonNode competition = client.get("competitions/" + code, "unknown-competition");
     return new ProvidedCompetition(
         new ExternalReference(DATA_PROVIDER, id(competition)),
         text(competition, "name"),
@@ -36,7 +37,7 @@ public final class FootballDataOrgDataProvider implements DataProvider {
   private static String id(JsonNode entity) {
     JsonNode id = entity.path("id");
     if (!id.isIntegralNumber()) {
-      throw FootballDataClient.invalidResponse("an integer id", id);
+      throw invalidResponse("an integer id", id);
     }
     return id.asString();
   }
@@ -44,8 +45,14 @@ public final class FootballDataOrgDataProvider implements DataProvider {
   private static String text(JsonNode entity, String field) {
     JsonNode value = entity.path(field);
     if (!value.isString() || value.stringValue().isBlank()) {
-      throw FootballDataClient.invalidResponse("a text " + field, value);
+      throw invalidResponse("a text " + field, value);
     }
     return value.stringValue();
+  }
+
+  private static DataProviderFailure invalidResponse(String expected, JsonNode found) {
+    return new DataProviderFailure(
+        "invalid-response",
+        "football-data.org answered without " + expected + ", found " + found.getNodeType());
   }
 }

@@ -10,14 +10,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.util.concurrent.CancellationException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Reads one resource of the v4 API of football-data.org, with the key in {@code X-Auth-Token}, and
- * turns each way the call can go wrong into a {@link DataProviderFailure}.
- */
 final class FootballDataClient {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -37,7 +34,7 @@ final class FootballDataClient {
             .build();
   }
 
-  JsonNode get(String path) {
+  JsonNode get(String path, String notFound) {
     if (properties.apiKey().isBlank()) {
       throw new DataProviderFailure(
           "missing-credentials",
@@ -55,7 +52,7 @@ final class FootballDataClient {
     int status = response.statusCode();
     if (status != HttpURLConnection.HTTP_OK) {
       throw new DataProviderFailure(
-          failureOf(status), "football-data.org answered " + status + " to " + uri);
+          failureOf(status, notFound), "football-data.org answered " + status + " to " + uri);
     }
     try {
       return MAPPER.readTree(response.body());
@@ -63,12 +60,6 @@ final class FootballDataClient {
       throw new DataProviderFailure(
           INVALID_RESPONSE, "football-data.org answered no JSON to " + uri, e);
     }
-  }
-
-  static DataProviderFailure invalidResponse(String expected, JsonNode found) {
-    return new DataProviderFailure(
-        INVALID_RESPONSE,
-        "football-data.org answered without " + expected + ", found " + found.getNodeType());
   }
 
   private HttpResponse<String> send(HttpRequest request) {
@@ -80,13 +71,16 @@ final class FootballDataClient {
       throw new DataProviderFailure("unreachable", "could not reach " + request.uri(), e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new DataProviderFailure("interrupted", "interrupted while reading " + request.uri(), e);
+      CancellationException cancelled =
+          new CancellationException("interrupted while reading " + request.uri());
+      cancelled.initCause(e);
+      throw cancelled;
     }
   }
 
-  private static String failureOf(int status) {
+  private static String failureOf(int status, String notFound) {
     return switch (status) {
-      case HttpURLConnection.HTTP_NOT_FOUND -> "unknown-competition";
+      case HttpURLConnection.HTTP_NOT_FOUND -> notFound;
       case HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> "access-denied";
       case TOO_MANY_REQUESTS -> "rate-limited";
       default ->

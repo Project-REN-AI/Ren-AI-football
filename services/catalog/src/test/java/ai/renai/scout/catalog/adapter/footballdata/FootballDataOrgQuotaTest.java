@@ -161,6 +161,7 @@ class FootballDataOrgQuotaTest {
         new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
         bucket,
         new FootballDataQuotaProperties(QUOTA, MAX_WAIT),
+        QuickResilience.properties(),
         pause);
   }
 

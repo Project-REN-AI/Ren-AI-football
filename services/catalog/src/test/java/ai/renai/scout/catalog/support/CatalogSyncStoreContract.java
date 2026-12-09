@@ -19,24 +19,25 @@ import org.junit.jupiter.api.Test;
  */
 public abstract class CatalogSyncStoreContract {
 
+  private static final String PL = "PL";
+  private static final String BL1 = "BL1";
   private static final UUID FIRST_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
   private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a3");
   private static final Instant START = Instant.parse("2026-01-01T04:17:00.123456Z");
   private static final CatalogSync STARTED =
-      new CatalogSync(
-          FIRST_ID, SyncTrigger.SCHEDULED, START, null, List.of("PL", "BL1"), List.of());
+      new CatalogSync(FIRST_ID, SyncTrigger.SCHEDULED, START, null, List.of(PL, BL1), List.of());
   private static final CatalogSync FINISHED =
       new CatalogSync(
           FIRST_ID,
           SyncTrigger.SCHEDULED,
           START,
           START.plusSeconds(90),
-          List.of("PL", "BL1"),
+          List.of(PL, BL1),
           List.of(
-              new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null),
+              new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null),
               new CompetitionOutcome(
-                  "BL1", CompetitionOutcome.Status.FAILED, "missing-credentials")));
+                  BL1, CompetitionOutcome.Status.FAILED, "missing-credentials")));
 
   /** Returns a store that no test has saved into yet. */
   protected abstract CatalogSyncStore newCatalogSyncStore();
@@ -78,7 +79,7 @@ public abstract class CatalogSyncStoreContract {
     CatalogSyncStore store = newCatalogSyncStore();
     CatalogSync later =
         new CatalogSync(
-            SECOND_ID, SyncTrigger.MANUAL, START.plusSeconds(60), null, List.of("PL"), List.of());
+            SECOND_ID, SyncTrigger.MANUAL, START.plusSeconds(60), null, List.of(PL), List.of());
     store.save(later);
     store.save(STARTED);
 
@@ -89,12 +90,31 @@ public abstract class CatalogSyncStoreContract {
   void latestAmongSyncsThatStartedAtTheSameInstantIsTheOneWithTheGreatestId() {
     CatalogSyncStore store = newCatalogSyncStore();
     CatalogSync greatestId =
-        new CatalogSync(THIRD_ID, SyncTrigger.MANUAL, START, null, List.of("PL"), List.of());
+        new CatalogSync(THIRD_ID, SyncTrigger.MANUAL, START, null, List.of(PL), List.of());
     CatalogSync smallerId =
-        new CatalogSync(SECOND_ID, SyncTrigger.MANUAL, START, null, List.of("PL"), List.of());
+        new CatalogSync(SECOND_ID, SyncTrigger.MANUAL, START, null, List.of(PL), List.of());
     store.save(greatestId);
     store.save(smallerId);
 
     assertThat(store.latest()).contains(greatestId);
+  }
+
+  @Test
+  void keepsTheCompetitionsTheOpenCircuitKeptOutOfTheSync() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    CatalogSync circuitOpen =
+        new CatalogSync(
+            FIRST_ID,
+            SyncTrigger.SCHEDULED,
+            START,
+            START.plusSeconds(5),
+            List.of(PL, BL1),
+            List.of(
+                new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null),
+                new CompetitionOutcome(BL1, CompetitionOutcome.Status.CIRCUIT_OPEN, null)));
+
+    store.save(circuitOpen);
+
+    assertThat(store.sync(FIRST_ID)).contains(circuitOpen);
   }
 }

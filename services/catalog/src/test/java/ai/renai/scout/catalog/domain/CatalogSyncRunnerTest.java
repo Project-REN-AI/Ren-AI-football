@@ -23,6 +23,7 @@ class CatalogSyncRunnerTest {
 
   private static final String PL = "PL";
   private static final String BL1 = "BL1";
+  private static final String SA = "SA";
   private static final String PREMIER_LEAGUE_NAME = "Premier League";
   private static final String ENGLAND = "England";
   private static final String MISSING_CREDENTIALS = "missing-credentials";
@@ -198,6 +199,73 @@ class CatalogSyncRunnerTest {
 
     assertThat(List.of(error.code(), syncs.latest()))
         .containsExactly(new ProblemCode("catalog.unknown-competition"), Optional.empty());
+  }
+
+  @Test
+  void circuitThatOpensStopsTheSyncAndMarksTheRemainingCompetitionsCircuitOpen() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(SA, BUNDESLIGA);
+    dataProvider.openCircuitOn(BL1);
+    CatalogSyncRunner runner = runner(PL, BL1, SA);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.SCHEDULED, Optional.empty()));
+
+    assertThat(finished.outcomes())
+        .containsExactly(
+            new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null),
+            new CompetitionOutcome(BL1, CompetitionOutcome.Status.CIRCUIT_OPEN, null),
+            new CompetitionOutcome(SA, CompetitionOutcome.Status.CIRCUIT_OPEN, null));
+  }
+
+  @Test
+  void circuitThatOpensKeepsTheRemainingCompetitionsOutOfTheCatalog() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(BL1, BUNDESLIGA);
+    dataProvider.openCircuitOn(PL);
+    CatalogSyncRunner runner = runner(PL, BL1);
+
+    runner.run(runner.start(SyncTrigger.SCHEDULED, Optional.empty()));
+
+    assertThat(catalog.competitions(FIRST_PAGE).items()).isEmpty();
+  }
+
+  @Test
+  void scheduledSyncWithTheCircuitOpenRecordsEveryCompetitionCircuitOpen() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.openCircuit();
+    CatalogSyncRunner runner = runner(PL);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.SCHEDULED, Optional.empty()));
+
+    assertThat(finished.outcomes())
+        .containsExactly(new CompetitionOutcome(PL, CompetitionOutcome.Status.CIRCUIT_OPEN, null));
+  }
+
+  @Test
+  void manualSyncWithTheCircuitOpenIsDependencyUnavailableAndStartsNoSync() {
+    dataProvider.openCircuit();
+    CatalogSyncRunner runner = runner(PL);
+
+    DataProviderUnavailableError error =
+        catchThrowableOfType(
+            DataProviderUnavailableError.class,
+            () -> runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(List.of(error.code(), syncs.latest()))
+        .containsExactly(new ProblemCode("common.dependency-unavailable"), Optional.empty());
+  }
+
+  @Test
+  void manualSyncStartsAgainOnceTheCircuitCloses() {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.openCircuit();
+    CatalogSyncRunner runner = runner(PL);
+    var _ = catchThrowable(() -> runner.start(SyncTrigger.MANUAL, Optional.empty()));
+    dataProvider.closeCircuit();
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(finished.outcomes()).isEqualTo(SYNCED_PL);
   }
 
   @Test

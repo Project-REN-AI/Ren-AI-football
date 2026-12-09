@@ -3,17 +3,21 @@ package ai.renai.scout.catalog.support;
 
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.DataProviderFailure;
+import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
  * In-memory {@link DataProvider} that the test feeds: it describes each competition the test
  * provides, fails with the failure the test sets for a code, and does not know any other code.
+ * While the test keeps its circuit open, it refuses every call with {@link
+ * DataProviderUnavailableError}.
  */
 public final class FakeDataProvider implements DataProvider {
 
@@ -23,9 +27,17 @@ public final class FakeDataProvider implements DataProvider {
   private final Map<String, ProvidedCompetition> competitions = new HashMap<>();
   private final Map<String, String> failures = new HashMap<>();
   private final Set<String> broken = new HashSet<>();
+  private boolean circuitOpen;
+  private Optional<String> opensCircuit = Optional.empty();
 
   @Override
   public synchronized ProvidedCompetition competition(String code) {
+    if (opensCircuit.filter(code::equals).isPresent()) {
+      circuitOpen = true;
+    }
+    if (circuitOpen) {
+      throw new DataProviderUnavailableError("the test opened the circuit before " + code);
+    }
     if (broken.contains(code)) {
       throw new UncheckedIOException(new IOException("the test broke " + code));
     }
@@ -38,6 +50,30 @@ public final class FakeDataProvider implements DataProvider {
       throw new DataProviderFailure(UNKNOWN, "the test provided no competition " + code);
     }
     return competition;
+  }
+
+  @Override
+  public synchronized boolean acceptsCalls() {
+    return !circuitOpen;
+  }
+
+  /** Opens the circuit of the Data Provider, so that it refuses every call from now on. */
+  public synchronized void openCircuit() {
+    circuitOpen = true;
+  }
+
+  /**
+   * Opens the circuit of the Data Provider when it is asked for {@code code}, so that it refuses
+   * that call and every later one.
+   */
+  public synchronized void openCircuitOn(String code) {
+    opensCircuit = Optional.of(code);
+  }
+
+  /** Closes the circuit of the Data Provider, so that it answers again. */
+  public synchronized void closeCircuit() {
+    circuitOpen = false;
+    opensCircuit = Optional.empty();
   }
 
   /** Makes the Data Provider describe {@code code} as {@code competition}. */
@@ -71,10 +107,11 @@ public final class FakeDataProvider implements DataProvider {
     broken.remove(code);
   }
 
-  /** Forgets every competition and failure, as a new Data Provider. */
+  /** Forgets every competition and failure and closes the circuit, as a new Data Provider. */
   public synchronized void clear() {
     competitions.clear();
     failures.clear();
     broken.clear();
+    closeCircuit();
   }
 }

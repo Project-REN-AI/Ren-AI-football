@@ -17,4 +17,9 @@ class FakeDataProviderTest extends DataProviderContract {
   protected DataProvider newDataProvider() {
     return dataProvider;
   }
+
+  @Override
+  protected void openCircuit(DataProvider dataProvider) {
+    this.dataProvider.openCircuit();
+  }
 }

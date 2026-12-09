@@ -4,8 +4,8 @@ package ai.renai.scout.catalog.domain;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How one Competition of a {@link CatalogSync} ended: {@code SYNCED}, or {@code FAILED} with the
- * kebab-case code of the {@code failure}.
+ * How one Competition of a {@link CatalogSync} ended: {@code SYNCED}, {@code FAILED} with the
+ * kebab-case code of the {@code failure}, or {@code CIRCUIT_OPEN}.
  */
 public record CompetitionOutcome(String competition, Status status, @Nullable String failure) {
 
@@ -24,10 +24,12 @@ public record CompetitionOutcome(String competition, Status status, @Nullable St
 
   /**
    * The outcome of one Competition: {@code SYNCED} when the catalog has what the Data Provider
-   * sent, {@code FAILED} when the catalog kept what it had.
+   * sent, {@code FAILED} when the catalog kept what it had, {@code CIRCUIT_OPEN} when the catalog
+   * kept what it had because the circuit of the Data Provider was open.
    */
   public enum Status {
     SYNCED,
-    FAILED
+    FAILED,
+    CIRCUIT_OPEN
   }
 }

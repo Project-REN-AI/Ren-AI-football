@@ -47,7 +47,8 @@ class FootballDataOrgOfflineTest {
         new FootballDataOrgDataProvider(
             new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
             new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
-            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)),
+            QuickResilience.properties());
 
     DataProviderFailure failure =
         catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition("PL"));
@@ -72,7 +73,8 @@ class FootballDataOrgOfflineTest {
         new FootballDataOrgDataProvider(
             new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
             new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
-            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)),
+            QuickResilience.properties());
     return catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition(code))
         .failure();
   }

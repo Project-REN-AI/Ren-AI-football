@@ -5,6 +5,7 @@ import ai.renai.scout.catalog.adapter.clock.SystemClock;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgDataProvider;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataProperties;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataQuotaProperties;
+import ai.renai.scout.catalog.adapter.footballdata.FootballDataResilienceProperties;
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
@@ -32,10 +33,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
  * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
  * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
- * which the service reads only when it has the key, through the token bucket of that key in Redis.
+ * which the service reads only when it has the key, through the token bucket of that key in Redis,
+ * with retry and a circuit breaker.
  */
 @AutoConfiguration(after = {DataSourceAutoConfiguration.class, DataRedisAutoConfiguration.class})
-@EnableConfigurationProperties({FootballDataProperties.class, FootballDataQuotaProperties.class})
+@EnableConfigurationProperties({
+  FootballDataProperties.class,
+  FootballDataQuotaProperties.class,
+  FootballDataResilienceProperties.class
+})
 public class CatalogPortsAutoConfiguration {
 
   @Bean
@@ -82,7 +88,10 @@ public class CatalogPortsAutoConfiguration {
   @Bean
   @ConditionalOnMissingBean
   DataProvider dataProvider(
-      FootballDataProperties properties, TokenBucket bucket, FootballDataQuotaProperties quota) {
-    return new FootballDataOrgDataProvider(properties, bucket, quota);
+      FootballDataProperties properties,
+      TokenBucket bucket,
+      FootballDataQuotaProperties quota,
+      FootballDataResilienceProperties resilience) {
+    return new FootballDataOrgDataProvider(properties, bucket, quota, resilience);
   }
 }

@@ -168,6 +168,33 @@ class CatalogSyncHttpTest {
   }
 
   @Test
+  void postingSyncWithTheCircuitOpenIsTheDependencyUnavailableProblem()
+      throws IOException, InterruptedException {
+    dataProvider.openCircuit();
+
+    assertThat(body(post(SYNC)))
+        .containsEntry(STATUS, 503)
+        .containsEntry(CODE, "common.dependency-unavailable");
+  }
+
+  @Test
+  void circuitThatOpensDuringTheSyncRecordsTheRemainingCompetitionsCircuitOpen()
+      throws IOException, InterruptedException {
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+    dataProvider.provide(BL1, BUNDESLIGA);
+    dataProvider.openCircuitOn(BL1);
+
+    String id = syncId(post(SYNC));
+
+    assertThat(finished(id))
+        .containsEntry(
+            OUTCOMES,
+            List.of(
+                Map.of(COMPETITION, PL, STATUS, "SYNCED"),
+                Map.of(COMPETITION, BL1, STATUS, "CIRCUIT_OPEN")));
+  }
+
+  @Test
   void latestIsTheSyncPostedLast() throws IOException, InterruptedException {
     finished(syncId(post(SYNC)));
     String last = syncId(post(SYNC + "?competition=PL"));

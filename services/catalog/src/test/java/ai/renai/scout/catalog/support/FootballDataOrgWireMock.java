@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.testcontainers.containers.GenericContainer;
@@ -26,6 +27,8 @@ public final class FootballDataOrgWireMock {
   private static final int PORT = 8080;
   private static final String AUTH = "X-Auth-Token";
   private static final String HEADERS = "headers";
+  private static final String REQUEST = "request";
+  private static final String RESPONSE = "response";
   private static final String MAPPINGS = "/__admin/mappings";
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final Duration ADMIN_TIMEOUT = Duration.ofSeconds(10);
@@ -74,12 +77,9 @@ public final class FootballDataOrgWireMock {
 
   private static ObjectNode rejection(int status, String message) {
     ObjectNode mapping = MAPPER.createObjectNode();
-    mapping.putObject("request").put("method", "GET").put("urlPattern", "/v4/.*");
+    mapping.putObject(REQUEST).put("method", "GET").put("urlPattern", "/v4/.*");
     ObjectNode body = MAPPER.createObjectNode().put("message", message).put("errorCode", status);
-    mapping
-        .putObject("response")
-        .put("status", status)
-        .put("body", MAPPER.writeValueAsString(body));
+    mapping.putObject(RESPONSE).put("status", status).put("body", MAPPER.writeValueAsString(body));
     return mapping;
   }
 
@@ -103,19 +103,58 @@ public final class FootballDataOrgWireMock {
       String body,
       Duration delay,
       Map<String, String> headers) {
+    answerCompetitionInTurn(code, apiKey, List.of(new Answer(status, body, delay, headers)));
+  }
+
+  /**
+   * Answers each {@code GET /v4/competitions/{code}} that carries {@code apiKey} in {@code
+   * X-Auth-Token} with the next of {@code answers}, in turn, and every one after the last with the
+   * last.
+   *
+   * @throws IllegalArgumentException if {@code answers} is empty
+   */
+  public void answerCompetitionInTurn(String code, String apiKey, List<Answer> answers) {
+    if (answers.isEmpty()) {
+      throw new IllegalArgumentException("at least one answer for " + code);
+    }
+    for (int turn = 0; turn < answers.size(); turn++) {
+      ObjectNode mapping = competitionMapping(code, apiKey);
+      mapping.put("scenarioName", "competition-" + code);
+      mapping.put("requiredScenarioState", turn == 0 ? "Started" : "turn-" + turn);
+      if (turn + 1 < answers.size()) {
+        mapping.put("newScenarioState", "turn-" + (turn + 1));
+      }
+      Answer answer = answers.get(turn);
+      ObjectNode response = mapping.putObject(RESPONSE);
+      response.put("status", answer.status());
+      response.put("body", answer.body());
+      response.put("fixedDelayMilliseconds", answer.delay().toMillis());
+      ObjectNode responseHeaders =
+          response.putObject(HEADERS).put("Content-Type", "application/json");
+      answer.headers().forEach(responseHeaders::put);
+      admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
+    }
+  }
+
+  private static ObjectNode competitionMapping(String code, String apiKey) {
     ObjectNode mapping = MAPPER.createObjectNode();
-    ObjectNode request = mapping.putObject("request");
+    ObjectNode request = mapping.putObject(REQUEST);
     request.put("method", "GET");
     request.put("url", "/v4/competitions/" + code);
     request.putObject(HEADERS).putObject(AUTH).put("equalTo", apiKey);
-    ObjectNode response = mapping.putObject("response");
-    response.put("status", status);
-    response.put("body", body);
-    response.put("fixedDelayMilliseconds", delay.toMillis());
-    ObjectNode responseHeaders =
-        response.putObject(HEADERS).put("Content-Type", "application/json");
-    headers.forEach(responseHeaders::put);
-    admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
+    return mapping;
+  }
+
+  /**
+   * One answer of the v4 API: its {@code status}, {@code body} and {@code headers}, after {@code
+   * delay}.
+   */
+  public record Answer(int status, String body, Duration delay, Map<String, String> headers) {
+
+    /** Returns the answer with {@code status} and {@code body}, at once and without headers. */
+    public static Answer of(int status, String body) {
+      return new Answer(status, body, Duration.ZERO, Map.of());
+    }
   }
 
   /**
@@ -123,12 +162,8 @@ public final class FootballDataOrgWireMock {
    * as a Data Provider that cannot be reached.
    */
   public void resetConnection(String code, String apiKey) {
-    ObjectNode mapping = MAPPER.createObjectNode();
-    ObjectNode request = mapping.putObject("request");
-    request.put("method", "GET");
-    request.put("url", "/v4/competitions/" + code);
-    request.putObject(HEADERS).putObject(AUTH).put("equalTo", apiKey);
-    mapping.putObject("response").put("fault", "CONNECTION_RESET_BY_PEER");
+    ObjectNode mapping = competitionMapping(code, apiKey);
+    mapping.putObject(RESPONSE).put("fault", "CONNECTION_RESET_BY_PEER");
     admin(MAPPINGS, MAPPER.writeValueAsString(mapping));
   }
 

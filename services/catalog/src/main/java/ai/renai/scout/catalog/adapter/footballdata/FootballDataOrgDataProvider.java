@@ -10,6 +10,7 @@ import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
+import ai.renai.scout.catalog.domain.TokenBucket;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -31,9 +32,23 @@ public final class FootballDataOrgDataProvider implements DataProvider {
 
   private final FootballDataClient client;
 
-  /** Reads football-data.org as {@code properties} configure it. */
-  public FootballDataOrgDataProvider(FootballDataProperties properties) {
-    this.client = new FootballDataClient(properties);
+  /**
+   * Reads football-data.org as {@code properties} configure it, each call only with a token of
+   * {@code bucket}, waiting for one up to the maximum wait of {@code quota}. A {@code 429} drains
+   * {@code bucket} until the {@code Retry-After} of the answer, or for a minute when it has no
+   * delay in seconds. See ADR-0022.
+   */
+  public FootballDataOrgDataProvider(
+      FootballDataProperties properties, TokenBucket bucket, FootballDataQuotaProperties quota) {
+    this(properties, bucket, quota, Thread::sleep);
+  }
+
+  FootballDataOrgDataProvider(
+      FootballDataProperties properties,
+      TokenBucket bucket,
+      FootballDataQuotaProperties quota,
+      Pause pause) {
+    this.client = new FootballDataClient(properties, bucket, quota.maxWait(), pause);
   }
 
   @Override

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import ai.renai.scout.catalog.domain.DataProviderFailure;
+import ai.renai.scout.catalog.support.FakeClock;
+import ai.renai.scout.catalog.support.FakeTokenBucket;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.URI;
@@ -43,7 +45,9 @@ class FootballDataOrgOfflineTest {
   void neverCarriesTheKeyInTheFailureNorItsCauses(String apiKey) {
     FootballDataOrgDataProvider dataProvider =
         new FootballDataOrgDataProvider(
-            new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT));
+            new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
+            new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
 
     DataProviderFailure failure =
         catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition("PL"));
@@ -66,7 +70,9 @@ class FootballDataOrgOfflineTest {
   private static String failure(String apiKey, String code) {
     FootballDataOrgDataProvider dataProvider =
         new FootballDataOrgDataProvider(
-            new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT));
+            new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT),
+            new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
     return catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition(code))
         .failure();
   }

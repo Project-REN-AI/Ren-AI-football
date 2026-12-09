@@ -12,10 +12,14 @@ import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.support.DataProviderContract;
+import ai.renai.scout.catalog.support.FakeClock;
+import ai.renai.scout.catalog.support.FakeTokenBucket;
 import ai.renai.scout.catalog.support.FootballDataOrgWireMock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -47,6 +51,9 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
       {"winner": "HOME_TEAM", "duration": "REGULAR",
        "fullTime": {"home": 1, "away": 0}, "halfTime": {"home": 0, "away": 0}}
       """;
+  private static final int QUOTA = 10;
+  private static final String RETRY_AFTER = "Retry-After";
+  private static final String RATE_LIMITED = "{\"message\": \"You reached your request limit.\"}";
   private static final FootballDataOrgWireMock FOOTBALL_DATA = new FootballDataOrgWireMock();
 
   @Container static final GenericContainer<?> CONTAINER = FOOTBALL_DATA.container();
@@ -351,13 +358,59 @@ class FootballDataOrgDataProviderContractTest extends DataProviderContract {
     return MAPPER.createObjectNode().put("home", goals.home()).put("away", goals.away());
   }
 
+  @Test
+  void rateLimitedAnswerDrainsTheBucketUntilItsRetryAfter() {
+    assertThat(waitAfterRateLimited(Map.of(RETRY_AFTER, "30"))).isEqualTo(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void rateLimitedAnswerWithoutRetryAfterDrainsTheBucketForOneMinute() {
+    assertThat(waitAfterRateLimited(Map.of())).isEqualTo(Duration.ofMinutes(1));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"soon", "Wed, 09 Dec 2026 12:00:00 GMT", "-5", "1234567890"})
+  void rateLimitedAnswerWithRetryAfterNotInSecondsDrainsTheBucketForOneMinute(String retryAfter) {
+    assertThat(waitAfterRateLimited(Map.of(RETRY_AFTER, retryAfter)))
+        .isEqualTo(Duration.ofMinutes(1));
+  }
+
+  @Test
+  void eachCallTakesOneTokenOfTheBucketTheCompetitionAndItsMatchesOneEach() {
+    givenCompetition(PL, PREMIER_LEAGUE);
+    FakeTokenBucket bucket = newBucket();
+
+    dataProvider(API_KEY, bucket).competition(PL);
+
+    assertThat(IntStream.range(0, QUOTA).mapToObj(_ -> bucket.take()))
+        .filteredOn(Duration::isPositive)
+        .hasSize(2);
+  }
+
+  private static Duration waitAfterRateLimited(Map<String, String> headers) {
+    FOOTBALL_DATA.answerCompetition(PL, API_KEY, 429, RATE_LIMITED, Duration.ZERO, headers);
+    FakeTokenBucket bucket = newBucket();
+    failure(dataProvider(API_KEY, bucket));
+    return bucket.take();
+  }
+
   private static void answer(String code, int status, String body) {
     FOOTBALL_DATA.answerCompetition(code, API_KEY, status, body, Duration.ZERO);
   }
 
   private static DataProvider dataProvider(String apiKey) {
+    return dataProvider(apiKey, newBucket());
+  }
+
+  private static DataProvider dataProvider(String apiKey, FakeTokenBucket bucket) {
     return new FootballDataOrgDataProvider(
-        new FootballDataProperties(FOOTBALL_DATA.baseUrl(), apiKey, TIMEOUT, TIMEOUT));
+        new FootballDataProperties(FOOTBALL_DATA.baseUrl(), apiKey, TIMEOUT, TIMEOUT),
+        bucket,
+        new FootballDataQuotaProperties(QUOTA, Duration.ofMinutes(2)));
+  }
+
+  private static FakeTokenBucket newBucket() {
+    return new FakeTokenBucket(new FakeClock(), QUOTA, Duration.ofMinutes(1));
   }
 
   private static String failure(DataProvider dataProvider) {

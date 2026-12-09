@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ai.renai.scout.catalog.domain.DataProviderFailure;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
+import ai.renai.scout.catalog.support.FakeClock;
+import ai.renai.scout.catalog.support.FakeTokenBucket;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Set;
@@ -28,7 +30,9 @@ class FootballDataOrgSmokeTest {
                 FOOTBALL_DATA_ORG,
                 System.getenv().getOrDefault("FOOTBALL_DATA_API_KEY", ""),
                 Duration.ofSeconds(10),
-                Duration.ofSeconds(30)));
+                Duration.ofSeconds(30)),
+            new FakeTokenBucket(new FakeClock(), 10, Duration.ofMinutes(1)),
+            new FootballDataQuotaProperties(10, Duration.ofMinutes(2)));
 
     ProvidedCompetition premierLeague = competition(dataProvider, "PL");
 

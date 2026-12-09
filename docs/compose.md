@@ -55,6 +55,27 @@ Com o `otel-lgtm`, o profile soma 2,38 GB dos 10 GB do orçamento. O healthcheck
 
 5. Para parar: `docker compose --profile examples down`.
 
+## Profile `catalog`
+
+O profile `catalog` sobe o catálogo de futebol (§4): o Postgres, o serviço `catalog` e o `web`, junto com o `otel-lgtm`.
+
+| Serviço    | Porta no host | Porta no container | `mem_limit` |
+| ---------- | ------------- | ------------------ | ----------- |
+| `postgres` | —             | `5432`             | `256m`      |
+| `catalog`  | `8084`        | `8080`             | `512m`      |
+| `web`      | `3000`        | `3000`             | `256m`      |
+
+Com o `otel-lgtm`, o profile soma 2,50 GB dos 10 GB do orçamento.
+
+- O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. O data dir do Postgres fica num `tmpfs`, então o banco nasce vazio e roda o script a cada container novo, inclusive no recriado pelo `docker compose up`, que de outro modo herdaria o volume anônimo da imagem e pularia o script.
+- O `catalog` só fica `healthy` quando o `/readyz` responde, e o `/readyz` só fica pronto com o Postgres alcançável. As tabelas vêm das migrações Flyway de `services/catalog/src/main/resources/db/migration`, aplicadas na subida; o serviço não cria tabela fora delas.
+- A porta de gestão do Spring (`8081`) não é publicada.
+
+1. Suba o profile: `docker compose --profile catalog up -d --build`.
+2. Espere os containers ficarem `healthy`: `docker compose --profile catalog ps`.
+3. Liste as Competições: `curl -s "http://localhost:8084/competitions?offset=0&limit=50"`. O contrato está em [`contracts/catalog/openapi.yaml`](../contracts/catalog/openapi.yaml).
+4. Para parar: `docker compose --profile catalog down`.
+
 ## Imagens dos testes de integração
 
-Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o do profile `examples`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`), fica no profile `test-images`, que não se sobe.
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`), fica no profile `test-images`, que não se sobe.

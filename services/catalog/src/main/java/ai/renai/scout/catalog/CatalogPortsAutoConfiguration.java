@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.catalog;
+
+import ai.renai.scout.catalog.adapter.clock.SystemClock;
+import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
+import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
+import ai.renai.scout.catalog.domain.CatalogStore;
+import ai.renai.scout.catalog.domain.Clock;
+import ai.renai.scout.catalog.domain.CompetitionCatalog;
+import ai.renai.scout.catalog.domain.IdGenerator;
+import java.security.SecureRandom;
+import javax.sql.DataSource;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+
+/**
+ * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
+ * has a bean of its port, such as a Fake that a test imports; the catalog store needs the {@link
+ * DataSource} of the Postgres database.
+ */
+@AutoConfiguration(after = DataSourceAutoConfiguration.class)
+public class CatalogPortsAutoConfiguration {
+
+  @Bean
+  @ConditionalOnMissingBean
+  Clock clock() {
+    return new SystemClock();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  IdGenerator idGenerator(Clock clock) {
+    return new UuidV7Generator(clock, new SecureRandom());
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  @ConditionalOnBean(DataSource.class)
+  CatalogStore catalogStore(DataSource dataSource) {
+    return new PostgresCatalogStore(dataSource);
+  }
+
+  @Bean
+  CompetitionCatalog competitionCatalog(CatalogStore store, IdGenerator ids) {
+    return new CompetitionCatalog(store, ids);
+  }
+}

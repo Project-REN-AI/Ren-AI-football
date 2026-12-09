@@ -22,7 +22,7 @@ Requisitos, glossário, decisões (ADRs) e specs ficam num repositório privado 
 
 ## Ambiente local
 
-O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Ren Football numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele tem o `otel-lgtm`, o backend local de traces, métricas e logs, e o profile `examples` com os três serviços-exemplo; como abrir o Grafana e a demonstração com os exemplos estão em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
+O [`compose.yaml`](./compose.yaml) da raiz sobe o ambiente local do Ren Football numa máquina de 16 GB (restrição C02 dos requisitos). Por enquanto ele tem o `otel-lgtm`, o backend local de traces, métricas e logs, o profile `examples` com os três serviços-exemplo e o profile `catalog` com o catálogo de futebol; como abrir o Grafana e a demonstração com os exemplos estão em [`docs/compose.md`](./docs/compose.md). A convenção abaixo vale para todo serviço, e o CI a verifica.
 
 ### Um profile por fluxo de trabalho
 
@@ -61,7 +61,7 @@ Ficam só no CI as checagens que dependem de ferramenta externa ou do PR: gitlea
 
 ## Estado
 
-Em fundação (marco M0). Por enquanto só os serviços-exemplo rodam, no profile `examples` do Compose.
+Em fundação (marco M0). Rodam os serviços-exemplo, no profile `examples` do Compose, e o primeiro serviço de domínio, o `catalog`, no profile `catalog`; por enquanto ele serve só a lista de Competições.
 
 ## Dados
 

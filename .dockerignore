@@ -18,3 +18,5 @@ services/python-example/**/__pycache__/
 services/python-example/.*_cache/
 !services/java-example/
 services/java-example/target/
+!services/catalog/
+services/catalog/target/

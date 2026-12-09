@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
+import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -89,10 +90,16 @@ class ScheduledCatalogSyncHttpTest {
 
   private HttpResponse<String> latest() throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
-      return client.send(
-          HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/sync/latest"))
-              .build(),
-          HttpResponse.BodyHandlers.ofString());
+      HttpResponse<String> response =
+          client.send(
+              HttpRequest.newBuilder(
+                      URI.create("http://localhost:" + managementPort + "/sync/latest"))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(CatalogApiContract.violations("GET", "/sync/latest", response))
+          .as("GET /sync/latest keeps contracts/catalog/openapi.yaml")
+          .isEmpty();
+      return response;
     }
   }
 

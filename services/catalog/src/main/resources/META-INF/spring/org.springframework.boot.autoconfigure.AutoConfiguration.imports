@@ -1,1 +1,2 @@
 ai.renai.scout.catalog.CatalogPortsAutoConfiguration
+ai.renai.scout.catalog.CatalogSyncAutoConfiguration

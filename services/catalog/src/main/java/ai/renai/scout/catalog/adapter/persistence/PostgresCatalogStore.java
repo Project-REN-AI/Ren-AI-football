@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.PageRequest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,9 +63,7 @@ public final class PostgresCatalogStore implements CatalogStore {
                 "insert into external_references"
                     + " (entity_type, data_provider, external_id, entity_id)"
                     + " values (:type, :dataProvider, :externalId, :entityId) on conflict do nothing")
-            .param("type", COMPETITION_TYPE)
-            .param("dataProvider", reference.dataProvider())
-            .param("externalId", reference.id())
+            .params(referenceKey(reference))
             .param("entityId", competition)
             .update();
     if (inserted == 0 && !referencedEntity(reference).equals(Optional.of(competition))) {
@@ -81,11 +80,16 @@ public final class PostgresCatalogStore implements CatalogStore {
     return jdbc.sql(
             "select entity_id from external_references where entity_type = :type"
                 + " and data_provider = :dataProvider and external_id = :externalId")
-        .param("type", COMPETITION_TYPE)
-        .param("dataProvider", reference.dataProvider())
-        .param("externalId", reference.id())
+        .params(referenceKey(reference))
         .query(UUID.class)
         .optional();
+  }
+
+  private static Map<String, Object> referenceKey(ExternalReference reference) {
+    return Map.of(
+        "type", COMPETITION_TYPE,
+        "dataProvider", reference.dataProvider(),
+        "externalId", reference.id());
   }
 
   @Override
@@ -102,9 +106,7 @@ public final class PostgresCatalogStore implements CatalogStore {
             COMPETITION_COLUMNS
                 + " join external_references r on r.entity_id = c.id and r.entity_type = :type"
                 + " where r.data_provider = :dataProvider and r.external_id = :externalId")
-        .param("type", COMPETITION_TYPE)
-        .param("dataProvider", reference.dataProvider())
-        .param("externalId", reference.id())
+        .params(referenceKey(reference))
         .query(PostgresCatalogStore::competitionRow)
         .optional();
   }
@@ -122,7 +124,7 @@ public final class PostgresCatalogStore implements CatalogStore {
                   .query(PostgresCatalogStore::competitionRow)
                   .list();
           long total = jdbc.sql("select count(*) from competitions").query(Long.class).single();
-          return new Page<>(items, request.offset(), request.limit(), total);
+          return new Page<>(items, request, total);
         }));
   }
 

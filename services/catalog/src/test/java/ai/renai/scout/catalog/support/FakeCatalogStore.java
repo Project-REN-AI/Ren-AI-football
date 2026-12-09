@@ -57,7 +57,7 @@ public final class FakeCatalogStore implements CatalogStore {
     List<Competition> sorted = byId.values().stream().sorted(BY_NAME_THEN_ID).toList();
     List<Competition> items =
         sorted.stream().skip(request.offset()).limit(request.limit()).toList();
-    return new Page<>(items, request.offset(), request.limit(), sorted.size());
+    return new Page<>(items, request, sorted.size());
   }
 
   /** Forgets every competition and reference, as a new store. */

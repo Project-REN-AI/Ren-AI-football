@@ -11,6 +11,9 @@ public record PageResponse<T>(List<T> items, int offset, int limit, long total) 
   /** Returns the body of {@code page}, with each item turned into its body by {@code item}. */
   public static <S, T> PageResponse<T> of(Page<S> page, Function<S, T> item) {
     return new PageResponse<>(
-        page.items().stream().map(item).toList(), page.offset(), page.limit(), page.total());
+        page.items().stream().map(item).toList(),
+        page.request().offset(),
+        page.request().limit(),
+        page.total());
   }
 }

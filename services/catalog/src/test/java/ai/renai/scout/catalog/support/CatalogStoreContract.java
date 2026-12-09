@@ -44,7 +44,7 @@ public abstract class CatalogStoreContract {
   @Test
   void newStoreListsNoCompetitions() {
     assertThat(newCatalogStore().competitions(FIRST_PAGE))
-        .isEqualTo(new Page<>(List.of(), 0, 50, 0));
+        .isEqualTo(new Page<>(List.of(), new PageRequest(0, 50), 0));
   }
 
   @Test
@@ -89,7 +89,8 @@ public abstract class CatalogStoreContract {
 
     store.saveCompetition(renamed, PREMIER_LEAGUE_REFERENCE);
 
-    assertThat(store.competitions(FIRST_PAGE)).isEqualTo(new Page<>(List.of(renamed), 0, 50, 1));
+    assertThat(store.competitions(FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(renamed), new PageRequest(0, 50), 1));
   }
 
   @Test
@@ -120,9 +121,9 @@ public abstract class CatalogStoreContract {
                 store.competitions(new PageRequest(2, 2)),
                 store.competitions(new PageRequest(5, 2))))
         .containsExactly(
-            new Page<>(List.of(BUNDESLIGA, PREMIER_LEAGUE), 0, 2, 3),
-            new Page<>(List.of(SERIE_A), 2, 2, 3),
-            new Page<>(List.of(), 5, 2, 3));
+            new Page<>(List.of(BUNDESLIGA, PREMIER_LEAGUE), new PageRequest(0, 2), 3),
+            new Page<>(List.of(SERIE_A), new PageRequest(2, 2), 3),
+            new Page<>(List.of(), new PageRequest(5, 2), 3));
   }
 
   @Test

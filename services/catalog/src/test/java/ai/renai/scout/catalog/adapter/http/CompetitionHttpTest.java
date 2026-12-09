@@ -24,6 +24,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -160,9 +161,17 @@ class CompetitionHttpTest {
         .containsEntry("code", "catalog.competition-not-found");
   }
 
-  @Test
-  void idThatIsNotUuidIsAnInvalidRequestNamingTheId() throws IOException, InterruptedException {
-    HttpResponse<String> response = get(ONE, LIST + "/2021");
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "2021",
+        "1-2-3-4-5",
+        "01900000-0000-7000-8000-00000000000A",
+        "01900000000070008000000000000001"
+      })
+  void idThatIsNotCanonicalUuidIsAnInvalidRequestNamingTheId(String id)
+      throws IOException, InterruptedException {
+    HttpResponse<String> response = get(ONE, LIST + "/" + id);
 
     assertThat(body(response))
         .containsEntry("status", 400)

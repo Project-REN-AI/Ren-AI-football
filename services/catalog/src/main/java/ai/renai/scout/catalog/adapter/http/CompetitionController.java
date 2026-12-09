@@ -7,7 +7,9 @@ import ai.renai.scout.catalog.domain.PageRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -28,6 +30,11 @@ public class CompetitionController {
   /** Creates the controller that reads the competitions from {@code catalog}. */
   public CompetitionController(CompetitionCatalog catalog) {
     this.catalog = catalog;
+  }
+
+  @InitBinder
+  void bindCanonicalUuids(WebDataBinder binder) {
+    CanonicalUuidEditor.registerOn(binder);
   }
 
   /** Returns the page of competitions, by name, that {@code offset} and {@code limit} ask for. */

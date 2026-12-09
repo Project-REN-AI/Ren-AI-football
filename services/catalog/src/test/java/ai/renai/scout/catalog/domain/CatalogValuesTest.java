@@ -45,7 +45,7 @@ class CatalogValuesTest {
   @Test
   void pageKeepsItsItemsWhenTheListItCameFromChanges() {
     List<String> items = new ArrayList<>(List.of("Premier League"));
-    Page<String> page = new Page<>(items, 0, 50, 1);
+    Page<String> page = new Page<>(items, new PageRequest(0, 50), 1);
 
     items.add("Bundesliga");
 

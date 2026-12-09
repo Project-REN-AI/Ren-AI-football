@@ -40,8 +40,7 @@ class CompetitionCatalogTest {
         .isEqualTo(
             new Page<>(
                 List.of(new Competition(FIRST_ID, "English Premier League", "United Kingdom")),
-                0,
-                50,
+                new PageRequest(0, 50),
                 1));
   }
 
@@ -62,7 +61,10 @@ class CompetitionCatalogTest {
 
     assertThat(catalog.competitions(new PageRequest(1, 1)))
         .isEqualTo(
-            new Page<>(List.of(new Competition(FIRST_ID, PREMIER_LEAGUE_NAME, ENGLAND)), 1, 1, 2));
+            new Page<>(
+                List.of(new Competition(FIRST_ID, PREMIER_LEAGUE_NAME, ENGLAND)),
+                new PageRequest(1, 1),
+                2));
   }
 
   @Test

@@ -257,7 +257,7 @@ describe("skip cross-check CLI", () => {
     const tracker = new InMemoryIssueTracker();
     await tracker.createIssue({
       title: "ci: catalog unit falhou",
-      body: "<!-- ren-football-ci-bot:failure-signature 0123456789abcdef -->",
+      body: "<!-- scout-ci-bot:failure-signature 0123456789abcdef -->",
       labels: [],
     });
 

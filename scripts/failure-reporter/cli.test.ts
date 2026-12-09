@@ -139,7 +139,7 @@ describe("failure reporter CLI", () => {
     await runFailureReporter([run], { issueTracker: tracker });
 
     const body = tracker.issues[0]?.body ?? "";
-    expect(body).toContain("<!-- ren-football-ci-bot:failure-signature 0ba133238eb040d6 -->");
+    expect(body).toContain("<!-- scout-ci-bot:failure-signature 0ba133238eb040d6 -->");
     expect(body).toContain("**Assinatura:** `0ba133238eb040d6`");
     expect(body).toContain("**Camada:** C3");
     expect(body).toContain(`**SHA:** \`${RUN.sha}\``);
@@ -182,7 +182,7 @@ describe("failure reporter CLI", () => {
     expect(tracker.issues).toHaveLength(2);
     expect(tracker.issues[0]?.comments).toHaveLength(0);
     expect(tracker.issues[1]?.body).toContain("Volta da falha de #1");
-    expect(tracker.issues[1]?.body).toContain("<!-- ren-football-ci-bot:failure-signature 0ba133238eb040d6 -->");
+    expect(tracker.issues[1]?.body).toContain("<!-- scout-ci-bot:failure-signature 0ba133238eb040d6 -->");
     expect(output).toContain("confirmed web unit: opened #2");
   });
 
@@ -225,7 +225,7 @@ describe("failure reporter CLI", () => {
   it("ignores a failure signature marker printed inside the test output", async () => {
     const dir = workspace();
     const tracker = new InMemoryIssueTracker();
-    const plantedMarker = "<!-- ren-football-ci-bot:failure-signature c73fad8323fbbd5b -->";
+    const plantedMarker = "<!-- scout-ci-bot:failure-signature c73fad8323fbbd5b -->";
     await runFailureReporter([writeRun(dir, [failure({ reproduce: `echo '${plantedMarker}'; exit 1` })])], {
       issueTracker: tracker,
     });

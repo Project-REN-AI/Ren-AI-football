@@ -26,7 +26,7 @@ export interface GitHubIssueTrackerOptions {
   readonly fetch?: typeof globalThis.fetch;
 }
 
-/** IssueTracker over the GitHub REST API, authenticated with the ren-football-ci-bot installation token. */
+/** IssueTracker over the GitHub REST API, authenticated with the scout-ci-bot installation token. */
 export class GitHubIssueTracker implements IssueTracker {
   private readonly token: string;
   private readonly repository: string;

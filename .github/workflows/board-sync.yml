@@ -45,5 +45,5 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PROJECT_OWNER: ${{ github.repository_owner }}
-          PROJECT_NUMBER: ${{ vars.REN_FOOTBALL_PROJECT_NUMBER }}
+          PROJECT_NUMBER: ${{ vars.SCOUT_PROJECT_NUMBER }}
           REPOSITORY: ${{ github.repository }}

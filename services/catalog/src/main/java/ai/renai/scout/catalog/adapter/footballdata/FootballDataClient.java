@@ -40,6 +40,11 @@ final class FootballDataClient {
           "missing-credentials",
           "FOOTBALL_DATA_API_KEY is not set, so football-data.org is not read");
     }
+    if (properties.apiKey().chars().anyMatch(Character::isISOControl)) {
+      throw new DataProviderFailure(
+          "invalid-configuration",
+          "FOOTBALL_DATA_API_KEY has a control character, such as a newline");
+    }
     HttpRequest request = request(path);
     URI uri = request.uri();
     HttpResponse<String> response = send(request);
@@ -67,7 +72,7 @@ final class FootballDataClient {
     } catch (IllegalArgumentException e) {
       throw new DataProviderFailure(
           "invalid-configuration",
-          "the base URL, the read timeout, the key or the path " + path + " cannot make a request",
+          "the base URL, the read timeout or the path " + path + " cannot make a request",
           e);
     }
   }

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import ai.renai.scout.catalog.domain.DataProviderFailure;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URI;
 import java.time.Duration;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +27,21 @@ class FootballDataOrgOfflineTest {
   @ValueSource(strings = {"test-key\n", "test-key\r\n"})
   void failsWithInvalidConfigurationForKeyThatCannotBeSentAsHeader(String apiKey) {
     assertThat(failure(apiKey)).isEqualTo("invalid-configuration");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"secret-key\n", "secret-key\r\n", "secret\tkey"})
+  void neverCarriesTheKeyInTheFailureNorItsCauses(String apiKey) {
+    FootballDataOrgDataProvider dataProvider =
+        new FootballDataOrgDataProvider(
+            new FootballDataProperties(NOTHING_LISTENS, apiKey, TIMEOUT, TIMEOUT));
+
+    DataProviderFailure failure =
+        catchThrowableOfType(DataProviderFailure.class, () -> dataProvider.competition("PL"));
+
+    StringWriter trace = new StringWriter();
+    failure.printStackTrace(new PrintWriter(trace));
+    assertThat(trace.toString()).doesNotContain("secret");
   }
 
   @ParameterizedTest

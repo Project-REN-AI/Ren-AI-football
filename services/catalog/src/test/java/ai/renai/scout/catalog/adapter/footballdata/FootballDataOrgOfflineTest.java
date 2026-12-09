@@ -37,7 +37,7 @@ class FootballDataOrgOfflineTest {
         "secret\tkey",
         "secret-key\u200b",
         "\ufeffsecret-key",
-        "secret-key\u2026",
+        "secret-key\u2028",
         "secret key"
       })
   void neverCarriesTheKeyInTheFailureNorItsCauses(String apiKey) {

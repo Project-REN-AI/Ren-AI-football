@@ -39,6 +39,7 @@ export default defineConfig({
           include: ["**/*.test.tsx"],
           exclude: notUnit,
           environment: "happy-dom",
+          environmentOptions: { happyDOM: { settings: { fetch: { disableSameOriginPolicy: true } } } },
         },
       },
       { extends: true, test: { name: "integration", include: [integration], setupFiles: steps } },

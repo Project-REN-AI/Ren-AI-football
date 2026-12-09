@@ -454,6 +454,39 @@ jobs:
           docker logs smoke
           exit 1
 
+      - if: ${{ matrix.service.path == 'web' && matrix.category == 'test' && github.event_name == 'merge_group' }}
+        name: e2e (Playwright on the production image, catalog stubbed by WireMock)
+        env:
+          IMAGE: ren-football-${{ matrix.service.name }}:ci
+        run: |
+          wiremock=$(docker compose --profile test-images config --images | grep '^wiremock/')
+          docker network create e2e
+          docker run --detach --rm --name catalog-stub --network e2e \
+            --volume "$PWD/web/e2e/catalog-stub/mappings:/home/wiremock/mappings:ro" "$wiremock"
+          docker run --detach --rm --name e2e-web --network e2e --publish 3000:3000 \
+            --env CATALOG_API_URL=http://catalog-stub:8080 "$IMAGE"
+          bun run --cwd web playwright install --with-deps chromium
+          ready=false
+          for _ in $(seq 1 60); do
+            if docker exec catalog-stub wget -q -O /dev/null http://127.0.0.1:8080/__admin/health \
+              && curl --fail --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          status=0
+          if [ "$ready" = true ]; then
+            bun run --cwd web test:e2e || status=$?
+          else
+            echo "::error::the web or the catalog stub did not come up in 60 seconds"
+            status=1
+          fi
+          if [ "$status" -ne 0 ]; then docker logs e2e-web; docker logs catalog-stub; fi
+          docker stop e2e-web catalog-stub
+          docker network rm e2e
+          exit "$status"
+
       - if: ${{ matrix.category == 'test' && github.event_name == 'merge_group' && contains(fromJSON(env.DIFF_COVERAGE_LANGUAGES), matrix.service.language) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -18,6 +18,19 @@ describe("AppShell", () => {
     expect(screen.getByRole("navigation", { name: "Principal" })).not.toBeNull();
   });
 
+  it("credits the sources of the data in the footer, in words and without logos", () => {
+    render(
+      <AppShell>
+        <h1>Partidas</h1>
+      </AppShell>,
+    );
+
+    const footer = screen.getByRole("contentinfo");
+    expect(footer.textContent).toContain("Dados de eventos: StatsBomb Open Data");
+    expect(footer.textContent).toContain("Football data provided by the Football-Data.org API");
+    expect(footer.querySelector("img")).toBeNull();
+  });
+
   it("opens the menu from its button and closes it when a link is followed", () => {
     render(
       <AppShell>

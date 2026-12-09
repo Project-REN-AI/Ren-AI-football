@@ -71,14 +71,16 @@ Com o `otel-lgtm`, o profile soma 2,63 GB dos 10 GB do orçamento.
 - O Postgres roda o [`postgres-init.sql`](../services/catalog/compose/postgres-init.sql) do `catalog` na primeira inicialização: ele cria o papel `catalog` e o database `catalog`, dono dele. O data dir do Postgres fica num `tmpfs`, então o banco nasce vazio e roda o script a cada container novo, inclusive no recriado pelo `docker compose up`, que de outro modo herdaria o volume anônimo da imagem e pularia o script.
 - O `catalog` só fica `healthy` quando o `/readyz` responde, e o `/readyz` só fica pronto com o Postgres alcançável. As tabelas vêm das migrações Flyway de `services/catalog/src/main/resources/db/migration`, aplicadas na subida; o serviço não cria tabela fora delas.
 - A porta de gestão do Spring (`8081`) não é publicada.
+- O `web` lê o catálogo em `CATALOG_API_URL` (no Compose, `http://catalog:8080`) e só sobe depois de o `catalog` ficar `healthy`. Fora do Compose, sem a variável, ele lê `http://127.0.0.1:8084`.
 - As chamadas ao football-data.org passam pelo token bucket da chave no Redis, compartilhado entre réplicas: 10 por minuto (`football-data.quota.per-minute`). Sem ficha, a Sincronização espera até `football-data.quota.max-wait` (padrão `PT2M`, sempre maior que um minuto); estourado o prazo, a Competição fica `FAILED` com `quota-wait-exceeded`. Um `429` da Fonte esvazia o bucket até o `Retry-After` dela, ou por um minuto sem ele. Com o Redis fora do ar, a Competição fica `FAILED` com `token-bucket-unreachable`, sem chamada à Fonte. O Redis não persiste nada: o bucket recomeça cheio a cada container novo (ADR-0022).
 - A Sincronização lê as Competições do football-data.org com a chave da variável `FOOTBALL_DATA_API_KEY` do shell que roda o `docker compose`. Sem ela o `catalog` sobe do mesmo jeito, e cada Competição da Sincronização fica `FAILED` com `missing-credentials`, sem chamada à Fonte. A chave nunca entra no repositório (ADR-0021).
 
 1. Suba o profile: `docker compose --profile catalog up -d --build`.
 2. Espere os containers ficarem `healthy`: `docker compose --profile catalog ps`.
 3. Liste as Competições: `curl -s "http://localhost:8084/competitions?offset=0&limit=50"`. O contrato está em [`contracts/catalog/openapi.yaml`](../contracts/catalog/openapi.yaml).
-4. Para parar: `docker compose --profile catalog down`.
+4. Abra as telas do catálogo em `http://localhost:3000/competitions`.
+5. Para parar: `docker compose --profile catalog down`.
 
 ## Imagens dos testes de integração
 
-Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` (`wiremock`), fica no profile `test-images`, que não se sobe.
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.

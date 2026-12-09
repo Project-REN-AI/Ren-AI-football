@@ -43,6 +43,11 @@ services:
     profiles: [test-images]
     mem_limit: 128m
 
+  wiremock:
+    image: wiremock/wiremock:3.13.2-alpine@sha256:f8c42a38dca3f4a1d7219af11c80438740f39eebb1505b0f029aed743c20e147
+    profiles: [test-images]
+    mem_limit: 256m
+
   go-example:
     <<: *example
     build:
@@ -100,6 +105,7 @@ services:
       OTEL_SERVICE_NAME: catalog
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
       SPRING_DATASOURCE_USERNAME: catalog
+      FOOTBALL_DATA_API_KEY: ${FOOTBALL_DATA_API_KEY:-}
     ports:
       - "127.0.0.1:8084:8080"
     depends_on:

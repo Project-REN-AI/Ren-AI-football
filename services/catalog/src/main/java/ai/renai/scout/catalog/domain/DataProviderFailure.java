@@ -21,10 +21,25 @@ public final class DataProviderFailure extends RuntimeException {
    */
   public DataProviderFailure(String failure, String detail) {
     super(detail);
+    this.failureCode = kebabCase(failure);
+  }
+
+  /**
+   * Creates the failure identified by {@code failure} and explained by {@code detail}, caused by
+   * {@code cause}.
+   *
+   * @throws IllegalArgumentException if {@code failure} is not kebab-case
+   */
+  public DataProviderFailure(String failure, String detail, Throwable cause) {
+    super(detail, cause);
+    this.failureCode = kebabCase(failure);
+  }
+
+  private static String kebabCase(String failure) {
     if (!KEBAB_CASE.matcher(failure).matches()) {
       throw new IllegalArgumentException("not a kebab-case failure code: " + failure);
     }
-    this.failureCode = failure;
+    return failure;
   }
 
   /** Returns the kebab-case code of this failure. */

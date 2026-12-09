@@ -323,8 +323,8 @@ jobs:
         env:
           REN_FOOTBALL_DIFF_COVERAGE_DIR: ${{ runner.temp }}/diff-coverage
         run: |
-          mkdir -p "$RUNNER_TEMP/diff-coverage"
-          go test -p 4 -covermode=set -coverpkg=./... -coverprofile="$RUNNER_TEMP/diff-coverage/integration.out" -tags integration ./...
+          mkdir -p "$REN_FOOTBALL_DIFF_COVERAGE_DIR"
+          go test -p 4 -covermode=set -coverpkg=./... -coverprofile="$REN_FOOTBALL_DIFF_COVERAGE_DIR/integration.out" -tags integration ./...
 
       - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name == 'merge_group' }}
         name: go-arch-lint and go test (architecture)

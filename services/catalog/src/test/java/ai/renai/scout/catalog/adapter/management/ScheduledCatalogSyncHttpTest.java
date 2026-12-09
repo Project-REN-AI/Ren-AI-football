@@ -63,7 +63,11 @@ class ScheduledCatalogSyncHttpTest {
     dataProvider.provide(
         "PL",
         new ProvidedCompetition(
-            new ExternalReference("football-data", "2021"), "Premier League", "England"));
+            new ExternalReference("football-data", "2021"),
+            "Premier League",
+            "England",
+            List.of(),
+            List.of()));
     clock.advance(Duration.ofHours(6).plusMinutes(44));
     int beforeTheTime = latest().statusCode();
 

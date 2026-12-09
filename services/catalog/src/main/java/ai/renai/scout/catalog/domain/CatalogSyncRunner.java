@@ -100,20 +100,19 @@ public final class CatalogSyncRunner {
    */
   public Optional<CatalogSync> runScheduledIfDue() {
     Instant now = clock.now();
-    CatalogSync started;
+    Optional<CatalogSync> started;
     synchronized (this) {
       if (now.isBefore(nextScheduled)) {
         return Optional.empty();
       }
       try {
-        started = start(SyncTrigger.SCHEDULED, Optional.empty());
+        started = Optional.of(start(SyncTrigger.SCHEDULED, Optional.empty()));
       } catch (CatalogSyncInProgressError _) {
-        nextScheduled = schedule.nextAfter(now);
-        return Optional.empty();
+        started = Optional.empty();
       }
       nextScheduled = schedule.nextAfter(now);
     }
-    return Optional.of(run(started));
+    return started.map(this::run);
   }
 
   /**
@@ -144,12 +143,13 @@ public final class CatalogSyncRunner {
   }
 
   /**
-   * Syncs each competition of {@code started}, one after another, and records the outcome of each
-   * and the end of the sync. A competition the Data Provider fails to describe is {@code FAILED}
-   * with the failure of the Data Provider, and one the catalog rejects, such as one with a blank
-   * name, is {@code FAILED} with {@code rejected-by-catalog}; neither stops the others. What the
-   * Data Provider no longer sends stays in the catalog. Once the sync has lost the lock, it calls
-   * the Data Provider no more, and each competition not yet done is {@code FAILED} with {@code
+   * Syncs each competition of {@code started}, with its seasons and matches, one after another, and
+   * records the outcome of each and the end of the sync. A competition the Data Provider fails to
+   * describe is {@code FAILED} with the failure of the Data Provider, and one the catalog rejects,
+   * such as one with a blank name, is {@code FAILED} with {@code rejected-by-catalog}; neither
+   * stops the others, and the catalog keeps nothing of a competition that failed. What the Data
+   * Provider no longer sends stays in the catalog. Once the sync has lost the lock, it calls the
+   * Data Provider no more, and each competition not yet done is {@code FAILED} with {@code
    * lock-lost}. The outcome of each competition is recorded as soon as it is done, and the end is
    * recorded even when the sync stops early on an unexpected failure, which is then thrown. The
    * lock is released after the end is recorded.
@@ -171,16 +171,19 @@ public final class CatalogSyncRunner {
         syncs.save(current);
       }
     } finally {
-      current = withOutcomes(started, clock.now(), outcomes);
-      syncs.save(current);
-      held.remove(started.id());
-      owned.release();
+      try {
+        current = withOutcomes(started, clock.now(), outcomes);
+        syncs.save(current);
+      } finally {
+        held.remove(started.id());
+        owned.release();
+      }
     }
     return current;
   }
 
   private static CompetitionOutcome lockLost(String code) {
-    return new CompetitionOutcome(code, CompetitionOutcome.Status.FAILED, LOCK_LOST);
+    return CompetitionOutcome.failed(code, LOCK_LOST);
   }
 
   private static CatalogSync withOutcomes(
@@ -196,13 +199,12 @@ public final class CatalogSyncRunner {
 
   private CompetitionOutcome syncCompetition(String code) {
     try {
-      ProvidedCompetition provided = dataProvider.competition(code);
-      catalog.record(provided.reference(), provided.name(), provided.area());
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.SYNCED, null);
+      Competition recorded = catalog.record(dataProvider.competition(code));
+      return CompetitionOutcome.synced(code, recorded.id());
     } catch (DataProviderFailure failure) {
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.FAILED, failure.failure());
+      return CompetitionOutcome.failed(code, failure.failure());
     } catch (IllegalArgumentException | IllegalStateException _) {
-      return new CompetitionOutcome(code, CompetitionOutcome.Status.FAILED, REJECTED_BY_CATALOG);
+      return CompetitionOutcome.failed(code, REJECTED_BY_CATALOG);
     }
   }
 }

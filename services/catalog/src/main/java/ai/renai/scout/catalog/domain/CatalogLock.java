@@ -6,8 +6,9 @@ import java.util.UUID;
 
 /**
  * Port to the one lock of the whole catalog, shared by every replica, that lets a single owner at a
- * time change the catalog, such as a {@link CatalogSync}. An owner is the random token it took the
- * lock with. The lock expires once {@link #ttl()} passes without a renewal by its owner.
+ * time change the catalog, such as a {@link CatalogSync}. An owner is the token it took the lock
+ * with, a UUID that no other owner has. The lock expires once {@link #ttl()} passes without a
+ * renewal by its owner.
  */
 public interface CatalogLock {
 

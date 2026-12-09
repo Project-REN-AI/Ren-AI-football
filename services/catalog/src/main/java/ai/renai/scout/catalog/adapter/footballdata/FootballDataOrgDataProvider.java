@@ -1,23 +1,34 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.adapter.footballdata;
 
+import static ai.renai.scout.catalog.adapter.footballdata.FootballDataJson.array;
+import static ai.renai.scout.catalog.adapter.footballdata.FootballDataJson.date;
+import static ai.renai.scout.catalog.adapter.footballdata.FootballDataJson.id;
+import static ai.renai.scout.catalog.adapter.footballdata.FootballDataJson.text;
+
 import ai.renai.scout.catalog.domain.DataProvider;
-import ai.renai.scout.catalog.domain.DataProviderFailure;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
+import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.domain.TokenBucket;
 import tools.jackson.databind.JsonNode;
 
 /**
  * {@link DataProvider} over the v4 API of football-data.org, the anti-corruption layer that
- * translates what it answers into the vocabulary of the catalog. A field the catalog needs that the
- * answer lacks, or carries with another type, is an {@code invalid-response} failure of that
- * competition, never a value made up in its place.
+ * translates what it answers into the vocabulary of the catalog: the competition, with the seasons
+ * it lists, from {@code GET /competitions/{code}}, and the matches of its current season from
+ * {@code GET /competitions/{code}/matches}. The status of each match becomes a {@code MatchStatus},
+ * and the score of a finished match its {@code MatchResult}. A field the catalog needs that the
+ * answer lacks, or carries with another type, and a match status or a score duration the catalog
+ * does not know, is an {@code invalid-response} failure of that competition, never a value made up
+ * in its place.
  */
 public final class FootballDataOrgDataProvider implements DataProvider {
 
   /** The Data Provider of each {@link ExternalReference} this adapter translates. */
   public static final String DATA_PROVIDER = "football-data";
+
+  private static final String UNKNOWN_COMPETITION = "unknown-competition";
 
   private final FootballDataClient client;
 
@@ -42,32 +53,24 @@ public final class FootballDataOrgDataProvider implements DataProvider {
 
   @Override
   public ProvidedCompetition competition(String code) {
-    JsonNode competition = client.get("competitions/" + code, "unknown-competition");
-    return new ProvidedCompetition(
-        new ExternalReference(DATA_PROVIDER, id(competition)),
-        text(competition, "name"),
-        text(competition.path("area"), "name"));
+    String path = "competitions/" + code;
+    JsonNode competition = client.get(path, UNKNOWN_COMPETITION);
+    ExternalReference reference = new ExternalReference(DATA_PROVIDER, id(competition));
+    String name = text(competition, "name");
+    String area = text(competition.path("area"), "name");
+    var seasons =
+        array(competition, "seasons").stream().map(FootballDataOrgDataProvider::season).toList();
+    var matches =
+        array(client.get(path + "/matches", UNKNOWN_COMPETITION), "matches").stream()
+            .map(FootballDataMatches::translate)
+            .toList();
+    return new ProvidedCompetition(reference, name, area, seasons, matches);
   }
 
-  private static String id(JsonNode entity) {
-    JsonNode id = entity.path("id");
-    if (!id.isIntegralNumber()) {
-      throw invalidResponse("an integer id", id);
-    }
-    return id.asString();
-  }
-
-  private static String text(JsonNode entity, String field) {
-    JsonNode value = entity.path(field);
-    if (!value.isString() || value.stringValue().isBlank()) {
-      throw invalidResponse("a text " + field, value);
-    }
-    return value.stringValue();
-  }
-
-  private static DataProviderFailure invalidResponse(String expected, JsonNode found) {
-    return new DataProviderFailure(
-        "invalid-response",
-        "football-data.org answered without " + expected + ", found " + found.getNodeType());
+  private static ProvidedSeason season(JsonNode season) {
+    return new ProvidedSeason(
+        new ExternalReference(DATA_PROVIDER, id(season)),
+        date(season, "startDate"),
+        date(season, "endDate"));
   }
 }

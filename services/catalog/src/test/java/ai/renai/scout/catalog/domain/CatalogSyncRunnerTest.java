@@ -13,6 +13,7 @@ import ai.renai.scout.catalog.support.FakeDataProvider;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -23,21 +24,31 @@ import org.junit.jupiter.api.Test;
 class CatalogSyncRunnerTest {
 
   private static final String PL = "PL";
+  private static final String FOOTBALL_DATA = "football-data";
   private static final String BL1 = "BL1";
   private static final String PREMIER_LEAGUE_NAME = "Premier League";
   private static final String ENGLAND = "England";
   private static final String MISSING_CREDENTIALS = "missing-credentials";
   private static final UUID SYNC_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
+  private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-000000000003");
   private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
   private static final ProvidedCompetition PREMIER_LEAGUE =
       new ProvidedCompetition(
-          new ExternalReference("football-data", "2021"), PREMIER_LEAGUE_NAME, ENGLAND);
+          new ExternalReference(FOOTBALL_DATA, "2021"),
+          PREMIER_LEAGUE_NAME,
+          ENGLAND,
+          List.of(),
+          List.of());
   private static final ProvidedCompetition BUNDESLIGA =
       new ProvidedCompetition(
-          new ExternalReference("football-data", "2002"), "Bundesliga", "Germany");
+          new ExternalReference(FOOTBALL_DATA, "2002"),
+          "Bundesliga",
+          "Germany",
+          List.of(),
+          List.of());
   private static final List<CompetitionOutcome> SYNCED_PL =
-      List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null));
+      List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null, SECOND_ID));
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
   private static final UUID OTHER_REPLICA = UUID.fromString("01900000-0000-7000-8000-0000000000ff");
   private static final UUID THIRD_REPLICA = UUID.fromString("01900000-0000-7000-8000-0000000000fe");
@@ -45,9 +56,9 @@ class CatalogSyncRunnerTest {
 
   private final FakeCatalogStore catalogStore = new FakeCatalogStore();
   private final FakeIdGenerator ids = new FakeIdGenerator();
-  private final CompetitionCatalog catalog = new CompetitionCatalog(catalogStore, ids);
-  private final FakeDataProvider dataProvider = new FakeDataProvider();
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
+  private final CompetitionCatalog catalog = new CompetitionCatalog(catalogStore, syncs, ids);
+  private final FakeDataProvider dataProvider = new FakeDataProvider();
   private final FakeClock clock = new FakeClock(START);
   private final FakeCatalogLock lock = new FakeCatalogLock(clock);
 
@@ -86,12 +97,7 @@ class CatalogSyncRunnerTest {
     assertThat(syncs.sync(SYNC_ID))
         .contains(
             new CatalogSync(
-                SYNC_ID,
-                SyncTrigger.MANUAL,
-                START,
-                START.plusSeconds(3),
-                List.of(PL),
-                List.of(new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null))));
+                SYNC_ID, SyncTrigger.MANUAL, START, START.plusSeconds(3), List.of(PL), SYNCED_PL));
   }
 
   @Test
@@ -114,15 +120,18 @@ class CatalogSyncRunnerTest {
     assertThat(List.of(finished.outcomes(), catalog.competitions(FIRST_PAGE).items()))
         .containsExactly(
             List.of(
-                new CompetitionOutcome(BL1, CompetitionOutcome.Status.FAILED, MISSING_CREDENTIALS),
-                new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null)),
+                new CompetitionOutcome(
+                    BL1, CompetitionOutcome.Status.FAILED, MISSING_CREDENTIALS, null),
+                new CompetitionOutcome(PL, CompetitionOutcome.Status.SYNCED, null, SECOND_ID)),
             List.of(new Competition(SECOND_ID, PREMIER_LEAGUE_NAME, ENGLAND)));
   }
 
   @Test
   void competitionTheCatalogRejectsFailsWithoutStoppingTheOthers() {
     dataProvider.provide(
-        PL, new ProvidedCompetition(new ExternalReference("football-data", "2021"), " ", ENGLAND));
+        PL,
+        new ProvidedCompetition(
+            new ExternalReference(FOOTBALL_DATA, "2021"), " ", ENGLAND, List.of(), List.of()));
     dataProvider.provide(BL1, BUNDESLIGA);
     CatalogSyncRunner runner = runner(PL, BL1);
 
@@ -130,8 +139,43 @@ class CatalogSyncRunnerTest {
 
     assertThat(finished.outcomes())
         .containsExactly(
-            new CompetitionOutcome(PL, CompetitionOutcome.Status.FAILED, "rejected-by-catalog"),
-            new CompetitionOutcome(BL1, CompetitionOutcome.Status.SYNCED, null));
+            new CompetitionOutcome(
+                PL, CompetitionOutcome.Status.FAILED, "rejected-by-catalog", null),
+            new CompetitionOutcome(BL1, CompetitionOutcome.Status.SYNCED, null, THIRD_ID));
+  }
+
+  @Test
+  void competitionWithMatchTheCatalogRejectsFailsAndKeepsNothingOfIt() {
+    ExternalReference season = new ExternalReference(FOOTBALL_DATA, "2403");
+    ProvidedMatch ofUnknownSeason =
+        new ProvidedMatch(
+            new ExternalReference(FOOTBALL_DATA, "537785"),
+            new ExternalReference(FOOTBALL_DATA, "9999"),
+            new ExternalReference(FOOTBALL_DATA, "57"),
+            new ExternalReference(FOOTBALL_DATA, "61"),
+            START,
+            MatchStatus.SCHEDULED,
+            null);
+    dataProvider.provide(
+        PL,
+        new ProvidedCompetition(
+            PREMIER_LEAGUE.reference(),
+            PREMIER_LEAGUE_NAME,
+            ENGLAND,
+            List.of(
+                new ProvidedSeason(
+                    season, LocalDate.parse("2025-08-15"), LocalDate.parse("2026-05-24"))),
+            List.of(ofUnknownSeason)));
+    CatalogSyncRunner runner = runner(PL);
+
+    CatalogSync finished = runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(List.of(finished.outcomes(), catalog.competitions(FIRST_PAGE).items()))
+        .containsExactly(
+            List.of(
+                new CompetitionOutcome(
+                    PL, CompetitionOutcome.Status.FAILED, "rejected-by-catalog", null)),
+            List.of());
   }
 
   @Test
@@ -155,7 +199,11 @@ class CatalogSyncRunnerTest {
     dataProvider.provide(
         PL,
         new ProvidedCompetition(
-            PREMIER_LEAGUE.reference(), "English Premier League", "United Kingdom"));
+            PREMIER_LEAGUE.reference(),
+            "English Premier League",
+            "United Kingdom",
+            List.of(),
+            List.of()));
 
     runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
 
@@ -176,7 +224,7 @@ class CatalogSyncRunnerTest {
         .containsExactly(
             List.of(
                 new CompetitionOutcome(
-                    PL, CompetitionOutcome.Status.FAILED, FakeDataProvider.UNKNOWN)),
+                    PL, CompetitionOutcome.Status.FAILED, FakeDataProvider.UNKNOWN, null)),
             List.of(new Competition(SECOND_ID, PREMIER_LEAGUE_NAME, ENGLAND)));
   }
 
@@ -376,8 +424,8 @@ class CatalogSyncRunnerTest {
     assertThat(List.of(finished.outcomes(), catalog.competitions(FIRST_PAGE).items()))
         .containsExactly(
             List.of(
-                new CompetitionOutcome(PL, CompetitionOutcome.Status.FAILED, LOCK_LOST),
-                new CompetitionOutcome(BL1, CompetitionOutcome.Status.FAILED, LOCK_LOST)),
+                CompetitionOutcome.failed(PL, LOCK_LOST),
+                CompetitionOutcome.failed(BL1, LOCK_LOST)),
             List.of());
   }
 
@@ -401,12 +449,13 @@ class CatalogSyncRunnerTest {
     final CatalogSync started = runner.start(SyncTrigger.MANUAL, Optional.empty());
     clock.advance(Duration.ofSeconds(20));
     lock.breakDown();
-    var _ = catchThrowable(runner::renewLocksIfDue);
+    Throwable renewal = catchThrowable(runner::renewLocksIfDue);
     lock.clear();
 
     CatalogSync finished = runner.run(started);
 
-    assertThat(finished.outcomes())
-        .containsExactly(new CompetitionOutcome(PL, CompetitionOutcome.Status.FAILED, LOCK_LOST));
+    assertThat(List.of(renewal.getClass(), finished.outcomes()))
+        .containsExactly(
+            IllegalStateException.class, List.of(CompetitionOutcome.failed(PL, LOCK_LOST)));
   }
 }

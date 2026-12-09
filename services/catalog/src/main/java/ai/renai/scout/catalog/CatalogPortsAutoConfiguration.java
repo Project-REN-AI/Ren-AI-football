@@ -41,6 +41,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 @EnableConfigurationProperties({FootballDataProperties.class, FootballDataQuotaProperties.class})
 public class CatalogPortsAutoConfiguration {
 
+  // See ADR-0023
   private static final Duration CATALOG_LOCK_TTL = Duration.ofSeconds(60);
 
   @Bean
@@ -63,8 +64,9 @@ public class CatalogPortsAutoConfiguration {
   }
 
   @Bean
-  CompetitionCatalog competitionCatalog(CatalogStore store, IdGenerator ids) {
-    return new CompetitionCatalog(store, ids);
+  CompetitionCatalog competitionCatalog(
+      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids) {
+    return new CompetitionCatalog(store, syncs, ids);
   }
 
   @Bean

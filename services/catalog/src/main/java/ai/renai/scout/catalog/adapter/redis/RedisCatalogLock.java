@@ -5,6 +5,7 @@ import ai.renai.scout.catalog.domain.CatalogLock;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
@@ -76,10 +77,11 @@ public final class RedisCatalogLock implements CatalogLock {
 
   @Override
   public boolean renew(UUID owner) {
-    return Long.valueOf(1)
-        .equals(
+    return Objects.requireNonNull(
             redis.execute(
-                RENEW_SCRIPT, keys, owner.toString(), String.valueOf(timeToLive.toMillis())));
+                RENEW_SCRIPT, keys, owner.toString(), String.valueOf(timeToLive.toMillis())),
+            "Redis answers a script outside a pipeline or transaction")
+        == 1;
   }
 
   @Override

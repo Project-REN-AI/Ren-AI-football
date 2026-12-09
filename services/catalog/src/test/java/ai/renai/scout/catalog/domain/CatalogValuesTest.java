@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +79,7 @@ class CatalogValuesTest {
       String competitions, String outcomes) {
     List<CompetitionOutcome> done =
         List.of(outcomes.split(";")).stream()
-            .map(code -> new CompetitionOutcome(code, CompetitionOutcome.Status.SYNCED, null))
+            .map(code -> new CompetitionOutcome(code, CompetitionOutcome.Status.SYNCED, null, null))
             .toList();
 
     assertThatIllegalArgumentException()
@@ -100,7 +101,52 @@ class CatalogValuesTest {
   void competitionOutcomeHasFailureOnlyWhenItFailed(
       CompetitionOutcome.Status status, @Nullable String failure) {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new CompetitionOutcome("PL", status, failure))
+        .isThrownBy(() -> new CompetitionOutcome("PL", status, failure, null))
         .withMessageContaining("failure");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2025-08-15, 2026-05-24, 2025/26",
+    "2026-01-17, 2026-12-06, 2026",
+    "1999-08-01, 2000-05-31, 1999/00",
+    "2024-06-14, 2026-07-14, 2024/26"
+  })
+  void seasonIsLabelledByTheYearsItSpans(LocalDate startDate, LocalDate endDate, String label) {
+    assertThat(new Season(ID, ID, startDate, endDate).label()).isEqualTo(label);
+  }
+
+  @Test
+  void seasonRejectsEndBeforeStart() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new Season(ID, ID, LocalDate.parse("2026-05-24"), LocalDate.parse("2026-05-23")))
+        .withMessageContaining("ends before it starts");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"-1, 0", "0, -1"})
+  void matchResultRejectsNegativeGoals(int home, int away) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new MatchResult.Goals(home, away))
+        .withMessageContaining("negative");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"SCHEDULED", "IN_PLAY", "POSTPONED", "CANCELLED"})
+  void matchThatIsNotFinishedHasNoResult(MatchStatus status) {
+    MatchResult result = new MatchResult(new MatchResult.Goals(1, 0), null, null);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new Match(
+                ID,
+                ID,
+                new ExternalReference("football-data", "57"),
+                new ExternalReference("football-data", "61"),
+                Instant.parse("2026-01-01T15:00:00Z"),
+                status,
+                result))
+        .withMessageContaining("has a result");
   }
 }

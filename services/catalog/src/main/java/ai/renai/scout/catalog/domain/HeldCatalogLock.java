@@ -13,6 +13,7 @@ import java.util.UUID;
  */
 public final class HeldCatalogLock {
 
+  // See ADR-0023
   private static final int RENEWALS_PER_TTL = 3;
 
   private final CatalogLock lock;

@@ -62,7 +62,11 @@ class CatalogSyncPostgresHttpTest {
     dataProvider.provide(
         "PL",
         new ProvidedCompetition(
-            new ExternalReference("football-data", "2021"), "Premier League", "England"));
+            new ExternalReference("football-data", "2021"),
+            "Premier League",
+            "England",
+            List.of(),
+            List.of()));
 
     HttpResponse<String> started =
         send(managementPort, "/sync", HttpRequest.BodyPublishers.noBody(), "POST");

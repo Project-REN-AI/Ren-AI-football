@@ -52,6 +52,13 @@ describe("contrast of the design tokens", () => {
     expect(COLORS.light.highlight).toBe(COLORS.dark.highlight);
     expect(contrastRatio(COLORS.light["highlight-foreground"], COLORS.light.highlight)).toBeGreaterThan(15);
   });
+
+  it("keeps the brand crimson and its line the same in both themes", () => {
+    expect([COLORS.dark.brand, COLORS.dark["brand-foreground"]]).toEqual([
+      COLORS.light.brand,
+      COLORS.light["brand-foreground"],
+    ]);
+  });
 });
 
 describe("generated tokens.css", () => {

@@ -20,6 +20,8 @@
   --color-ring: var(--ring);
   --color-highlight: var(--highlight);
   --color-highlight-foreground: var(--highlight-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-soft: var(--destructive-soft);
@@ -92,6 +94,8 @@
   --ring: #c8102e;
   --highlight: #c6f432;
   --highlight-foreground: #0b0c0b;
+  --brand: #c8102e;
+  --brand-foreground: #ffffff;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --destructive-soft: #fbe5e5;
@@ -145,6 +149,8 @@
     --ring: #ff6b7d;
     --highlight: #c6f432;
     --highlight-foreground: #0b0c0b;
+    --brand: #c8102e;
+    --brand-foreground: #ffffff;
     --destructive: #f87171;
     --destructive-foreground: #0b0c0b;
     --destructive-soft: #391e1f;
@@ -193,6 +199,8 @@
   --ring: #ff6b7d;
   --highlight: #c6f432;
   --highlight-foreground: #0b0c0b;
+  --brand: #c8102e;
+  --brand-foreground: #ffffff;
   --destructive: #f87171;
   --destructive-foreground: #0b0c0b;
   --destructive-soft: #391e1f;

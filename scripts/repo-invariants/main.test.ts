@@ -64,6 +64,23 @@ describe("repo invariants CLI", () => {
     expect(output).toContain('needs one group with pattern "*"');
   });
 
+  it("refuses a Java port without its Fake or its contract suite", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/catalog/src/main/java/x/domain/Clock.java": "package x.domain;\npublic interface Clock {}\n",
+      "services/catalog/src/main/java/x/domain/Store.java": "package x.domain;\npublic interface Store {}\n",
+      "services/catalog/src/main/java/x/domain/DomainError.java": "public sealed interface DomainError {}\n",
+      "services/catalog/src/test/java/x/support/FakeClock.java": "",
+      "services/catalog/src/test/java/x/domain/ClockContract.java": "",
+      "services/catalog/src/test/java/x/support/FakeStore.java": "",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("port Store has no StoreContract.java");
+    expect(output).not.toContain("Clock has no");
+    expect(output).not.toContain("DomainError");
+  });
+
   it("refuses a font loaded from next/font/google", () => {
     const { exitCode, output } = check({
       ...BASE,

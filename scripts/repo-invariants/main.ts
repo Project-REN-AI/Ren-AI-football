@@ -25,7 +25,7 @@ function services(root: string): { name: string; language: string }[] {
     });
 }
 
-/** See ADR-0007. */
+// See ADR-0007
 function dependabotProblems(root: string): string[] {
   const path = join(root, ".github/dependabot.yml");
   const updates = existsSync(path)
@@ -65,15 +65,46 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** See ADR-0018. */
+// See ADR-0018
 function fontProblems(root: string): string[] {
   return sourceFiles(join(root, "web/src"))
     .filter((path) => readFileSync(path, "utf8").includes("next/font/google"))
     .map((path) => `${path.slice(root.length + 1)}: fonts are self-hosted with next/font/local, not next/font/google`);
 }
 
+function filesNamed(dir: string, pattern: RegExp): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return filesNamed(path, pattern);
+    return pattern.test(entry.name) ? [path] : [];
+  });
+}
+
+// See ADR-0012
+function javaPortsWithoutFakeOrContract(root: string): string[] {
+  return services(root)
+    .filter((service) => service.language === "java")
+    .flatMap((service) => {
+      const dir = join(root, "services", service.name);
+      const testNames = new Set(filesNamed(join(dir, "src/test"), /\.java$/).map((path) => path.split("/").at(-1)));
+      return filesNamed(join(dir, "src/main"), /\.java$/)
+        .filter((path) => path.includes("/domain/") && /^public interface /m.test(readFileSync(path, "utf8")))
+        .flatMap((path) => {
+          const port =
+            path
+              .split("/")
+              .at(-1)
+              ?.replace(/\.java$/, "") ?? "";
+          return [`Fake${port}.java`, `${port}Contract.java`]
+            .filter((name) => !testNames.has(name))
+            .map((name) => `services/${service.name}: port ${port} has no ${name} in src/test`);
+        });
+    });
+}
+
 const root = process.argv[2] ?? ".";
-const problems = [...dependabotProblems(root), ...fontProblems(root)];
+const problems = [...dependabotProblems(root), ...fontProblems(root), ...javaPortsWithoutFakeOrContract(root)];
 if (problems.length > 0) {
   console.log("repo invariants: violated");
   for (const problem of problems) console.log(`  ${problem}`);

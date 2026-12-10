@@ -65,6 +65,9 @@ jobs:
       - name: check-comments (added lines)
         run: bun scripts/check-comments/main.ts --base "$BASE_SHA"
 
+      - name: repo-invariants
+        run: bun scripts/repo-invariants/main.ts .
+
       - name: acceptance-guard
         if: ${{ github.event_name == 'pull_request' }}
         run: bun scripts/acceptance-guard/main.ts --base "$BASE_SHA" --target HEAD --title "$PR_TITLE"

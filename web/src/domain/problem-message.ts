@@ -21,6 +21,7 @@ const MESSAGES = new Map(
     "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
     "catalog.sync-in-progress": "Já há uma Sincronização do Catálogo rodando. Acompanhe o desfecho dela.",
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",
+    "catalog.unknown-data-provider": "Essa Fonte de Dados não é conhecida; nada foi expurgado.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;
 

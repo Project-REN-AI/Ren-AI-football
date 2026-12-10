@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.adapter.persistence;
 
+import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
@@ -10,6 +11,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
@@ -24,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,6 +78,7 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static final String TEAM_PARAMETER = "team";
   private static final String LIMIT = "limit";
   private static final String OFFSET = "offset";
+  private static final String DATA_PROVIDER = "dataProvider";
 
   private final JdbcClient jdbc;
   private final TransactionTemplate writing;
@@ -408,6 +412,106 @@ public final class PostgresCatalogStore implements CatalogStore {
         Map.of("parent", season),
         request,
         PostgresCatalogStore::matchRow);
+  }
+
+  @Override
+  public List<ReferencedEntity> referencedIn(String dataProvider) {
+    return jdbc.sql(
+            "select r.entity_type, r.entity_id, exists (select 1 from external_references o"
+                + " where o.entity_type = r.entity_type and o.entity_id = r.entity_id"
+                + " and o.data_provider <> r.data_provider) as shared"
+                + " from external_references r where r.data_provider = :dataProvider"
+                + " order by r.entity_type, r.entity_id")
+        .param(DATA_PROVIDER, dataProvider)
+        .query((row, number) ->
+            new ReferencedEntity(
+                Entity.valueOf(row.getString("entity_type").toUpperCase(Locale.ROOT)),
+                row.getObject("entity_id", UUID.class),
+                row.getBoolean("shared")))
+        .list();
+  }
+
+  @Override
+  public boolean delete(Entity entity, UUID id) {
+    return Boolean.TRUE.equals(
+        writing.execute(status -> {
+          if (inUse(entity, id)) {
+            return false;
+          }
+          for (String dependent : dependentsOf(entity)) {
+            jdbc.sql("delete from " + dependent).param(ID, id).update();
+          }
+          jdbc.sql("delete from external_references where entity_type = :type and entity_id = :id")
+              .param("type", type(entity))
+              .param(ID, id)
+              .update();
+          return jdbc.sql("delete from " + table(entity) + " where id = :id").param(ID, id).update()
+              > 0;
+        }));
+  }
+
+  private boolean inUse(Entity entity, UUID id) {
+    return switch (entity) {
+      case COMPETITION -> exists("seasons where competition_id = :id", id);
+      case SEASON -> exists("matches where season_id = :id", id);
+      case TEAM -> exists("matches where home_team_id = :id or away_team_id = :id", id);
+      case MATCH, PLAYER -> false;
+    };
+  }
+
+  private boolean exists(String rows, UUID id) {
+    return jdbc.sql("select exists (select 1 from " + rows + ")")
+        .param(ID, id)
+        .query(Boolean.class)
+        .single();
+  }
+
+  private static List<String> dependentsOf(Entity entity) {
+    return switch (entity) {
+      case SEASON ->
+          List.of("squad_memberships where season_id = :id", "season_teams where season_id = :id");
+      case TEAM ->
+          List.of(
+              "squad_memberships where team_id = :id",
+              "season_teams where team_id = :id",
+              "team_names where team_id = :id");
+      case PLAYER -> List.of("squad_memberships where player_id = :id");
+      case COMPETITION, MATCH -> List.of();
+    };
+  }
+
+  private static String table(Entity entity) {
+    return switch (entity) {
+      case COMPETITION -> "competitions";
+      case SEASON -> "seasons";
+      case MATCH -> "matches";
+      case TEAM -> "teams";
+      case PLAYER -> "players";
+    };
+  }
+
+  private static String type(Entity entity) {
+    return entity.name().toLowerCase(Locale.ROOT);
+  }
+
+  @Override
+  public void unlink(Entity entity, UUID id, String dataProvider) {
+    jdbc.sql(
+            "delete from external_references where entity_type = :type and entity_id = :id"
+                + " and data_provider = :dataProvider")
+        .param("type", type(entity))
+        .param(ID, id)
+        .param(DATA_PROVIDER, dataProvider)
+        .update();
+  }
+
+  @Override
+  public List<SquadMembership> squadMembershipsOf(UUID player) {
+    return jdbc.sql(
+            SQUAD_COLUMNS + " where sm.player_id = :player order by sm.team_id, sm.season_id")
+        .param("player", player)
+        .query(PostgresCatalogStore::squadMembershipRow)
+        .list();
   }
 
   private <E> Page<E> page(

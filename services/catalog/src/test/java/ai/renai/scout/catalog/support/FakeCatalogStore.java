@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.support;
 
+import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
@@ -8,9 +9,11 @@ import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +41,7 @@ public final class FakeCatalogStore implements CatalogStore {
           .thenComparing(m -> m.player().id().toString());
   private static final Comparator<Match> BY_START_THEN_ID =
       Comparator.comparing(Match::startsAt).thenComparing(m -> m.id().toString());
+  private static final PageRequest ALL = new PageRequest(0, Integer.MAX_VALUE);
 
   private Entities<Competition> competitionTable = new Entities<>();
   private Entities<Season> seasonTable = new Entities<>();
@@ -149,7 +153,7 @@ public final class FakeCatalogStore implements CatalogStore {
         .page(
             s -> seasonTeams.contains(new SeasonTeam(s.id(), team)),
             LATEST_START_FIRST_THEN_ID,
-            new PageRequest(0, Integer.MAX_VALUE))
+            ALL)
         .items();
   }
 
@@ -222,6 +226,72 @@ public final class FakeCatalogStore implements CatalogStore {
     return matchTable.page(m -> m.season().equals(season), BY_START_THEN_ID, request);
   }
 
+  @Override
+  public synchronized List<ReferencedEntity> referencedIn(String dataProvider) {
+    List<ReferencedEntity> referenced = new ArrayList<>();
+    for (Entity entity : Entity.values()) {
+      table(entity)
+          .referencedIn(dataProvider)
+          .forEach((id, shared) -> referenced.add(new ReferencedEntity(entity, id, shared)));
+    }
+    return referenced;
+  }
+
+  @Override
+  public synchronized boolean delete(Entity entity, UUID id) {
+    if (table(entity).byId(id).isEmpty() || inUse(entity, id)) {
+      return false;
+    }
+    table(entity).remove(id);
+    seasonTeams.removeIf(st -> st.season().equals(id) || st.team().equals(id));
+    squadMemberships
+        .keySet()
+        .removeIf(
+            key -> key.season().equals(id) || key.team().equals(id) || key.player().equals(id));
+    return true;
+  }
+
+  private boolean inUse(Entity entity, UUID id) {
+    return switch (entity) {
+      case COMPETITION ->
+          seasonTable.page(s -> s.competition().equals(id), LATEST_START_FIRST_THEN_ID, ALL).total()
+              > 0;
+      case SEASON -> matchTable.page(m -> m.season().equals(id), BY_START_THEN_ID, ALL).total() > 0;
+      case TEAM ->
+          matchTable
+                  .page(
+                      m -> m.homeTeam().equals(id) || m.awayTeam().equals(id),
+                      BY_START_THEN_ID,
+                      ALL)
+                  .total()
+              > 0;
+      case MATCH, PLAYER -> false;
+    };
+  }
+
+  @Override
+  public synchronized void unlink(Entity entity, UUID id, String dataProvider) {
+    table(entity).unlink(id, dataProvider);
+  }
+
+  @Override
+  public synchronized List<SquadMembership> squadMembershipsOf(UUID player) {
+    return squadMemberships.values().stream()
+        .filter(m -> m.player().id().equals(player))
+        .map(this::withPlayerAsSaved)
+        .toList();
+  }
+
+  private Entities<?> table(Entity entity) {
+    return switch (entity) {
+      case COMPETITION -> competitionTable;
+      case SEASON -> seasonTable;
+      case MATCH -> matchTable;
+      case TEAM -> teamTable;
+      case PLAYER -> playerTable;
+    };
+  }
+
   /**
    * Forgets every competition, season, team, player, squad membership, match and reference, as a
    * new store.
@@ -268,6 +338,34 @@ public final class FakeCatalogStore implements CatalogStore {
       }
       rows.put(id, entity);
       references.put(reference, id);
+    }
+
+    void remove(UUID id) {
+      rows.remove(id);
+      references.values().removeIf(id::equals);
+    }
+
+    void unlink(UUID id, String dataProvider) {
+      references
+          .entrySet()
+          .removeIf(entry ->
+              entry.getValue().equals(id) && entry.getKey().dataProvider().equals(dataProvider));
+    }
+
+    Map<UUID, Boolean> referencedIn(String dataProvider) {
+      Map<UUID, Boolean> referenced = new LinkedHashMap<>();
+      references.forEach((reference, id) -> {
+        if (reference.dataProvider().equals(dataProvider)) {
+          referenced.put(id, knownByAnotherDataProvider(id, dataProvider));
+        }
+      });
+      return referenced;
+    }
+
+    private boolean knownByAnotherDataProvider(UUID id, String dataProvider) {
+      return references.entrySet().stream()
+          .anyMatch(entry ->
+              entry.getValue().equals(id) && !entry.getKey().dataProvider().equals(dataProvider));
     }
 
     Optional<E> byId(UUID id) {

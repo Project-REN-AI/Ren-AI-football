@@ -140,4 +140,28 @@ public interface CatalogStore {
    * season}, by the instant they start and then by id.
    */
   Page<Match> matches(UUID season, PageRequest request);
+
+  /**
+   * Returns each entity that has a reference in {@code dataProvider}, with whether another Data
+   * Provider has a reference of it too.
+   */
+  List<ReferencedEntity> referencedIn(String dataProvider);
+
+  /**
+   * Removes the {@code entity} with {@code id} with every reference of it, and with the squad
+   * memberships and the teams of a season of a removed team or season and the squad memberships of
+   * a removed player, and returns {@code true}. Removes nothing and returns {@code false} when
+   * nothing is saved under {@code id}, while a match is of the season or between the team, or while
+   * a season is of the competition.
+   */
+  boolean delete(CatalogChanged.Entity entity, UUID id);
+
+  /**
+   * Removes the reference in {@code dataProvider} of the {@code entity} with {@code id}, and keeps
+   * the entity with its other references.
+   */
+  void unlink(CatalogChanged.Entity entity, UUID id, String dataProvider);
+
+  /** Returns every squad membership of the player with the id {@code player}, as saved. */
+  List<SquadMembership> squadMembershipsOf(UUID player);
 }

@@ -12,6 +12,7 @@ import ai.renai.scout.catalog.domain.ProblemCode;
 import ai.renai.scout.catalog.domain.SeasonNotFoundError;
 import ai.renai.scout.catalog.domain.TeamNotFoundError;
 import ai.renai.scout.catalog.domain.UnknownCompetitionError;
+import ai.renai.scout.catalog.domain.UnknownDataProviderError;
 import com.fasterxml.jackson.annotation.JsonValue;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -115,6 +116,9 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           Map.entry(
               UnknownCompetitionError.CODE,
               new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Competition")),
+          Map.entry(
+              UnknownDataProviderError.CODE,
+              new RegisteredProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Unknown Data Provider")),
           Map.entry(
               DataProviderUnavailableError.CODE,
               new RegisteredProblem(HttpStatus.SERVICE_UNAVAILABLE, "Dependency Unavailable")));

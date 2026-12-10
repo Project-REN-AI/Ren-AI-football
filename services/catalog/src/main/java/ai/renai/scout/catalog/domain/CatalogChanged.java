@@ -40,11 +40,21 @@ public record CatalogChanged(
     return new CatalogChanged(Entity.MATCH, id, season, competition);
   }
 
+  /** Returns the change of the player with {@code id}. */
+  public static CatalogChanged player(UUID id) {
+    return new CatalogChanged(Entity.PLAYER, id, null, null);
+  }
+
   /**
    * Returns the change of the team with {@code id} that plays in the season {@code season} of the
    * competition {@code competition}.
    */
   public static CatalogChanged team(UUID id, UUID season, UUID competition) {
     return new CatalogChanged(Entity.TEAM, id, season, competition);
+  }
+
+  /** Returns the change of the team with {@code id}, apart from any season it plays in. */
+  public static CatalogChanged team(UUID id) {
+    return new CatalogChanged(Entity.TEAM, id, null, null);
   }
 }

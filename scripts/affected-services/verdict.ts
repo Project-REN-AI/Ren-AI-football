@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("./main.ts", import.meta.url));
 
+/** The languages a service.json may declare; each one needs its own steps in the service job of ci.yml and in pre-push. */
+export const LANGUAGES = ["typescript", "java", "python", "go"] as const;
+
 export interface AffectedService {
   readonly name: string;
   readonly path: string;

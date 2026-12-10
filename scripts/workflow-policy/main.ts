@@ -64,6 +64,38 @@ function permissionViolations(workflow: Mapping): string[] {
     .map(([scope, grant]) => `top-level permissions not read-only (${scope}: ${String(grant)})`);
 }
 
+function stepsOf(workflow: Mapping): Mapping[] {
+  const jobs = isMapping(workflow.jobs) ? Object.values(workflow.jobs) : [];
+  return jobs.flatMap((job) => (isMapping(job) && Array.isArray(job.steps) ? job.steps.filter(isMapping) : []));
+}
+
+function withInput(step: Mapping, name: string): string {
+  const input = isMapping(step.with) ? step.with[name] : undefined;
+  return typeof input === "string" ? input : "";
+}
+
+// See ADR-0003
+function bunCacheViolations(workflow: Mapping): string[] {
+  return stepsOf(workflow)
+    .filter((step) => typeof step.uses === "string" && step.uses.startsWith("actions/cache"))
+    .filter((step) => withInput(step, "path").includes("~/.bun/install/cache"))
+    .filter((step) => !withInput(step, "key").includes("hashFiles('bun.lock')"))
+    .map((step) => `bun cache keyed by ${withInput(step, "key")}; key ~/.bun/install/cache by hashFiles('bun.lock')`);
+}
+
+const AUTO_MERGE_RUN = /gh pr merge\b[^\n]*--auto\b|auto_merge|enablePullRequestAutoMerge/;
+
+// See ADR-0007
+function autoMergeViolations(workflow: Mapping): string[] {
+  return stepsOf(workflow)
+    .filter(
+      (step) =>
+        (typeof step.run === "string" && AUTO_MERGE_RUN.test(step.run)) ||
+        (typeof step.uses === "string" && /auto-?merge/i.test(step.uses)),
+    )
+    .map(() => "turns on auto-merge; every pull request, Dependabot's too, merges after the C2 and a review");
+}
+
 function audit(file: string, source: string): Violation[] {
   let workflow: unknown;
   try {
@@ -72,9 +104,13 @@ function audit(file: string, source: string): Violation[] {
     return [{ file, reason: `invalid YAML: ${error instanceof Error ? error.message : String(error)}` }];
   }
   if (!isMapping(workflow)) return [{ file, reason: "not a workflow mapping" }];
-  return [...triggerViolations(workflow), ...scheduleViolations(workflow), ...permissionViolations(workflow)].map(
-    (reason) => ({ file, reason }),
-  );
+  return [
+    ...triggerViolations(workflow),
+    ...scheduleViolations(workflow),
+    ...permissionViolations(workflow),
+    ...bunCacheViolations(workflow),
+    ...autoMergeViolations(workflow),
+  ].map((reason) => ({ file, reason }));
 }
 
 function fail(lines: readonly string[]): never {

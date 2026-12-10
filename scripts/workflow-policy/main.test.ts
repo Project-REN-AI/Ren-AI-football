@@ -173,4 +173,51 @@ describe("workflow policy CLI", () => {
     expect(exitCode).toBe(1);
     expect(output).toContain("no workflows found");
   });
+
+  function withSteps(...steps: string[]): string {
+    return `${workflow()}${steps.join("\n")}\n`;
+  }
+
+  const BUN_CACHE = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+
+  it("accepts a bun cache keyed by the hash of bun.lock", () => {
+    const directory = workflowsDirectory({
+      "ci.yml": withSteps(
+        `      - uses: ${BUN_CACHE}\n        with:\n          path: ~/.bun/install/cache\n          key: bun-\${{ runner.os }}-\${{ hashFiles('bun.lock') }}`,
+      ),
+    });
+
+    const { exitCode, output } = runWorkflowPolicy(directory);
+
+    expect(output).toContain("workflow policy: ok");
+    expect(exitCode).toBe(0);
+  });
+
+  it("rejects a bun cache that is not keyed by the hash of bun.lock", () => {
+    const directory = workflowsDirectory({
+      "ci.yml": withSteps(
+        `      - uses: ${BUN_CACHE}\n        with:\n          path: ~/.bun/install/cache\n          key: bun-\${{ hashFiles('package.json') }}`,
+      ),
+    });
+
+    const { exitCode, output } = runWorkflowPolicy(directory);
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(
+      "ci.yml: bun cache keyed by bun-${{ hashFiles('package.json') }}; key ~/.bun/install/cache by",
+    );
+  });
+
+  it.each([
+    '      - run: gh pr merge --auto --squash "$PR"',
+    "      - run: gh api -X PUT repos/o/r/pulls/1/auto_merge",
+    "      - uses: pascalgn/automerge-action@7ab42e888a333bf77ce865bc84fedc6a365a3548",
+  ])("rejects a workflow that turns on auto-merge (%s)", (step) => {
+    const directory = workflowsDirectory({ "dependabot.yml": withSteps(step) });
+
+    const { exitCode, output } = runWorkflowPolicy(directory);
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("dependabot.yml: turns on auto-merge");
+  });
 });

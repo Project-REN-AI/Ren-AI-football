@@ -36,10 +36,28 @@ function check(files: Record<string, string>) {
   return { exitCode: result.status, output: result.stdout + result.stderr };
 }
 
+const LANGUAGES = ["typescript", "java", "python", "go"];
+
+function ciWorkflow(guarded = LANGUAGES, steps = LANGUAGES): string {
+  const guard = `      - if: \${{ !contains(fromJSON('${JSON.stringify(guarded)}'), matrix.service.language) }}\n        run: exit 1\n`;
+  const languageSteps = steps.flatMap((language) =>
+    ["static", "test"].map(
+      (category) =>
+        `      - if: \${{ matrix.service.language == '${language}' && matrix.category == '${category}' }}\n        run: "true"\n`,
+    ),
+  );
+  return `name: ci\non: pull_request\npermissions: {}\njobs:\n  service:\n    runs-on: ubuntu-latest\n    steps:\n${guard}${languageSteps.join("")}`;
+}
+
+const DEPENDABOT = `version: 2\nupdates:\n${update("bun", "/")}${update("github-actions", "/")}${update("maven", "/services/catalog")}`;
+
 const BASE = {
-  "services/catalog/service.json": '{ "language": "java" }',
-  ".github/dependabot.yml": `version: 2\nupdates:\n${update("maven", "/services/catalog")}`,
+  "services/catalog/service.json": '{ "language": "java", "dependsOn": ["contracts/problem"] }',
+  "services/catalog/pom.xml": "<artifactId>micrometer-tracing-bridge-otel</artifactId>\n",
+  ".github/dependabot.yml": DEPENDABOT,
+  ".github/workflows/ci.yml": ciWorkflow(),
   "web/src/app/fonts.ts": 'import localFont from "next/font/local";\n',
+  "README.md": "# fixture\n",
 };
 
 describe("repo invariants CLI", () => {
@@ -55,7 +73,7 @@ describe("repo invariants CLI", () => {
   });
 
   it("refuses a dependabot entry that is not weekly, capped and grouped", () => {
-    const yml = `version: 2\nupdates:\n  - package-ecosystem: maven\n    directory: /services/catalog\n    schedule:\n      interval: daily\n    open-pull-requests-limit: 10\n`;
+    const yml = `${DEPENDABOT}  - package-ecosystem: maven\n    directory: /services/catalog\n    schedule:\n      interval: daily\n    open-pull-requests-limit: 10\n`;
     const { exitCode, output } = check({ ...BASE, ".github/dependabot.yml": yml });
 
     expect(exitCode).toBe(1);
@@ -89,5 +107,261 @@ describe("repo invariants CLI", () => {
 
     expect(exitCode).toBe(1);
     expect(output).toContain("web/src/app/fonts.ts: fonts are self-hosted");
+  });
+
+  it.each([
+    ["bun", "/"],
+    ["github-actions", "/"],
+  ])("refuses a dependabot.yml without the %s entry for %s", (ecosystem, directory) => {
+    const yml = `version: 2\nupdates:\n${[
+      update("bun", "/"),
+      update("github-actions", "/"),
+      update("maven", "/services/catalog"),
+    ]
+      .filter((entry) => !entry.includes(`ecosystem: ${ecosystem}\n`))
+      .join("")}`;
+    const { exitCode, output } = check({ ...BASE, ".github/dependabot.yml": yml });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(`dependabot.yml has no ${ecosystem} entry for ${directory}`);
+  });
+
+  it("refuses a Dockerfile that no docker entry of dependabot.yml lists", () => {
+    const docker = `  - package-ecosystem: docker\n    directories: ["/services/catalog"]\n    schedule:\n      interval: weekly\n    open-pull-requests-limit: 5\n    groups:\n      all:\n        patterns: ["*"]\n`;
+    const { exitCode, output } = check({
+      ...BASE,
+      ".github/dependabot.yml": `${DEPENDABOT}${docker}`,
+      "services/catalog/Dockerfile": "FROM scratch\n",
+      "web/service.json": '{ "language": "typescript", "dependsOn": ["contracts/problem"] }',
+      "web/package.json": '{ "dependencies": { "@vercel/otel": "2.3.0" } }',
+      "web/Dockerfile": 'FROM node:26-slim\nCMD ["node", "web/server.js"]\n',
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("dependabot.yml has no docker entry for /web");
+    expect(output).not.toContain("docker entry for /services/catalog");
+  });
+
+  it("refuses a service that does not depend on contracts/problem", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/catalog/service.json": '{ "language": "java", "dependsOn": ["contracts/catalog"] }',
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("services/catalog/service.json: dependsOn must list contracts/problem");
+  });
+
+  it("refuses markdown at the root other than README, CLAUDE, LICENSE and SECURITY", () => {
+    const { exitCode, output } = check({ ...BASE, "CLAUDE.md": "", "requisitos.md": "", "docs/compose.md": "" });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("requisitos.md: the root keeps only README.md, CLAUDE.md, LICENSE.md, SECURITY.md");
+    expect(output).not.toContain("CLAUDE.md:");
+    expect(output).not.toContain("compose.md");
+  });
+
+  it("refuses prettier, tsx and tsc in a workspace or a workflow", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "package.json": '{ "workspaces": ["web"] }',
+      "web/package.json": JSON.stringify({
+        scripts: { typecheck: "tsc --noEmit", "format:check": "bun fmt --check ." },
+        devDependencies: { prettier: "3.0.0", tsx: "4.0.0" },
+      }),
+      ".github/workflows/lint.yml": "jobs:\n  lint:\n    steps:\n      - run: npx prettier --check .\n",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("web/package.json: depends on prettier");
+    expect(output).toContain("web/package.json: depends on tsx");
+    expect(output).toContain("web/package.json script typecheck: runs tsc");
+    expect(output).not.toContain("script format:check");
+    expect(output).toContain(".github/workflows/lint.yml: runs prettier");
+  });
+
+  it.each([
+    [
+      'FROM node:26-slim AS build\nFROM oven/bun:1.4.5-slim\nCMD ["bun", "web/server.js"]\n',
+      "runs oven/bun:1.4.5-slim",
+    ],
+    ['FROM node:25-slim\nCMD ["node", "web/server.js"]\n', "runs node:25-slim"],
+    ['FROM node:26-slim\nCMD ["bun", "web/server.js"]\n', "starts bun, not node"],
+  ])("refuses a web image that does not run Next.js on Node LTS", (dockerfile, reason) => {
+    const { exitCode, output } = check({ ...BASE, "web/Dockerfile": dockerfile });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(`web/Dockerfile: the runtime stage ${reason}`);
+  });
+
+  it("accepts a web image whose runtime stage runs node on an even major", () => {
+    const dockerfile = 'FROM oven/bun:1.4.5-slim AS bun\nFROM node:26-slim\nCMD ["node", "web/server.js"]\n';
+
+    expect(check({ ...BASE, "web/Dockerfile": dockerfile })).toMatchObject({ exitCode: 0 });
+  });
+
+  it("refuses a service job whose language guard differs from the languages service.json accepts", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      ".github/workflows/ci.yml": ciWorkflow(["typescript", "java", "python", "go", "rust"]),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("ci.yml: the service job fails languages outside [typescript, java, python, go, rust]");
+  });
+
+  it("refuses a language without its static and test steps in the service job", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      ".github/workflows/ci.yml": ciWorkflow(LANGUAGES, ["typescript", "java", "python"]),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("ci.yml: the service job has no static step for go services");
+    expect(output).toContain("ci.yml: the service job has no test step for go services");
+  });
+
+  it("refuses a service without the OpenTelemetry library of its language", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/stats/service.json": '{ "language": "python", "dependsOn": ["contracts/problem"] }',
+      "services/stats/pyproject.toml": 'dependencies = ["fastapi"]\n',
+      ".github/dependabot.yml": `${DEPENDABOT}${update("uv", "/services/stats")}`,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(
+      "services/stats/pyproject.toml: instruments with opentelemetry-instrumentation-fastapi, the library of python",
+    );
+  });
+
+  it.each([
+    ["services/catalog/Dockerfile", 'ENTRYPOINT ["java", "-javaagent:/otel.jar", "-jar", "app.jar"]\n', "-javaagent"],
+    [
+      "compose.yaml",
+      "services:\n  stats:\n    command: opentelemetry-instrument python -m stats\n",
+      "opentelemetry-instrument",
+    ],
+  ])("refuses an instrumentation agent in %s", (path, text, agent) => {
+    const { exitCode, output } = check({ ...BASE, [path]: text });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(`${path}: starts the agent ${agent}`);
+  });
+
+  it.each([
+    [".github/workflows/ci.yml", `${ciWorkflow()}      - run: go test -run Container ./...\n`, "go test -run"],
+    [".github/workflows/ci.yml", `${ciWorkflow()}      - run: uv run pytest -k unit\n`, "pytest -k"],
+    [".github/workflows/ci.yml", `${ciWorkflow()}      - run: ./mvnw test -Dtest=CatalogIT\n`, "-Dtest="],
+    ["scripts/pre-push/main.ts", 'const go = ["go", "test", "-run", "Unit"];\n', '"-run"'],
+  ])("refuses a test selection by name in %s (%s)", (path, text, filter) => {
+    const { exitCode, output } = check({ ...BASE, [path]: text });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(`${path}: selects tests by name (${filter}`);
+  });
+
+  it("refuses a test selection by name in a package.json script", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "package.json": JSON.stringify({ scripts: { "test:unit": "vitest run -t unit" } }),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("package.json script test:unit: selects tests by name (vitest run -t");
+  });
+
+  const CATALOG_API = `paths:
+  /teams/{id}:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+  /data-providers/{provider}/purge:
+    post:
+      tags: [management]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Purge" }
+components:
+  schemas:
+    Team:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { $ref: "#/components/schemas/TeamName" }
+    TeamName:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+    Purge:
+      type: object
+      properties:
+        dataProvider: { type: string }
+`;
+
+  it("accepts a catalog API whose public schemas are closed and hold no External Reference", () => {
+    expect(check({ ...BASE, "contracts/catalog/openapi.yaml": CATALOG_API })).toMatchObject({ exitCode: 0 });
+  });
+
+  it("refuses an External Reference or an open schema in a public operation of the catalog API", () => {
+    const api = CATALOG_API.replace(
+      "        name: { type: string }\n",
+      "        name: { type: string }\n        externalId: { type: string }\n",
+    ).replace(
+      "    TeamName:\n      type: object\n      additionalProperties: false\n",
+      "    TeamName:\n      type: object\n",
+    );
+    const { exitCode, output } = check({ ...BASE, "contracts/catalog/openapi.yaml": api });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("TeamName.externalId puts an External Reference in a public operation");
+    expect(output).toContain("TeamName answers a public operation, so it needs additionalProperties: false");
+    expect(output).not.toContain("Purge");
+  });
+
+  it.each([
+    [
+      "contracts/catalog/openapi.yaml",
+      CATALOG_API.replace("id: { type: string }", "crest: { type: string }"),
+      "Team: keeps or shows a crest",
+    ],
+    [
+      "services/catalog/src/main/resources/db/migration/V7__teams.sql",
+      "ALTER TABLE teams ADD COLUMN crest_url text;\n",
+      "V7__teams.sql: keeps or shows a crest",
+    ],
+    [
+      "services/catalog/src/main/java/x/domain/Team.java",
+      "record Team(String name, URI teamLogo) {}\n",
+      "Team.java: keeps or shows a Logo",
+    ],
+    [
+      "web/src/components/catalog/player.tsx",
+      "export const Player = ({ photo }) => <img src={photo} />;\n",
+      "player.tsx: keeps or shows a photo",
+    ],
+  ])("refuses a crest, a logo or a photo in the catalog (%s)", (path, text, reason) => {
+    const { exitCode, output } = check({ ...BASE, [path]: text });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(reason);
+  });
+
+  it("accepts words that only contain a logo, and comments about crests", () => {
+    const { exitCode } = check({
+      ...BASE,
+      "web/src/components/catalog/list.tsx": "export const List = () => <p>Nenhuma Competição no catálogo.</p>;\n",
+      "services/catalog/src/main/resources/db/migration/V1__teams.sql":
+        "-- no crest is kept\nCREATE TABLE teams (id uuid);\n",
+    });
+
+    expect(exitCode).toBe(0);
   });
 });

@@ -46,11 +46,16 @@ public class DataProviderPurgeController {
 
     static Counts of(Map<Entity, Integer> counts) {
       return new Counts(
-          counts.get(Entity.COMPETITION),
-          counts.get(Entity.SEASON),
-          counts.get(Entity.TEAM),
-          counts.get(Entity.PLAYER),
-          counts.get(Entity.MATCH));
+          count(counts, Entity.COMPETITION),
+          count(counts, Entity.SEASON),
+          count(counts, Entity.TEAM),
+          count(counts, Entity.PLAYER),
+          count(counts, Entity.MATCH));
+    }
+
+    private static int count(Map<Entity, Integer> counts, Entity entity) {
+      Integer count = counts.get(entity);
+      return count == null ? 0 : count;
     }
   }
 }

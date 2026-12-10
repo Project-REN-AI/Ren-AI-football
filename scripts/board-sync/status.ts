@@ -4,6 +4,7 @@ export const BOARD_STATUSES = ["Backlog", "Ready", "In progress", "In review", "
 
 export type BoardStatus = (typeof BOARD_STATUSES)[number];
 
+const SPEC_LABEL = "spec";
 const READY_LABELS = ["ready-for-agent", "ready-for-human"] as const;
 
 export interface IssueSnapshot {
@@ -15,10 +16,12 @@ export interface IssueSnapshot {
 }
 
 /**
- * Returns the board column an issue belongs in, derived only from the issue's own state.
- * The first matching rule wins: closed, then under review, then claimed, then ready, then backlog.
+ * Returns the board column an issue belongs in, derived only from the issue's own state, or undefined for a
+ * spec issue, which the board leaves alone. Otherwise the first matching rule wins: closed, then under review,
+ * then claimed, then ready, then backlog.
  */
-export function desiredStatus(issue: IssueSnapshot): BoardStatus {
+export function desiredStatus(issue: IssueSnapshot): BoardStatus | undefined {
+  if (issue.labels.includes(SPEC_LABEL)) return undefined;
   if (issue.closed) return "Done";
   if (issue.openClosingPullRequestCount > 0) return "In review";
   if (issue.assigneeCount > 0) return "In progress";

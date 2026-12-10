@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -46,6 +47,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
   FakeIdGenerator.class
 })
 @Execution(ExecutionMode.SAME_THREAD)
+@DirtiesContext
 class CatalogRedisStallTest {
 
   private static final String STALL = "1500";

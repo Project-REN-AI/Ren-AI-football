@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -41,6 +42,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
   FakeClock.class,
   FakeIdGenerator.class
 })
+@DirtiesContext
 class CatalogCacheRedisHttpTest {
 
   private static final Duration ANSWER_DEADLINE = Duration.ofSeconds(5);

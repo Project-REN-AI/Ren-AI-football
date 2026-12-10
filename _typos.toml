@@ -9,3 +9,5 @@ extend-ignore-re = ["\\b[0-9a-f]{16}\\b"]
 [default.extend-words]
 caracteres = "caracteres"
 DED = "DED"
+Nomes = "Nomes"
+atual = "atual"

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { describe, expect, it } from "vitest";
-import { formatCalendarDate, formatInstant, formatMatchResult, MATCH_STATUS_LABEL } from "./catalog-format";
+import {
+  formatCalendarDate,
+  formatInstant,
+  formatInstantDate,
+  formatMatchResult,
+  MATCH_STATUS_LABEL,
+} from "./catalog-format";
 
 describe("formatInstant", () => {
   it.each([
@@ -10,6 +16,15 @@ describe("formatInstant", () => {
     ["2026-12-09T03:12:45.123Z", "09/12/2026 00:12"],
   ])("shows %s in Brasília time as %s", (instant, shown) => {
     expect(formatInstant(instant)).toBe(shown);
+  });
+});
+
+describe("formatInstantDate", () => {
+  it.each([
+    ["2026-01-10T03:00:00Z", "10/01/2026"],
+    ["2026-01-01T02:30:00Z", "31/12/2025"],
+  ])("shows the day of %s in Brasília time as %s", (instant, shown) => {
+    expect(formatInstantDate(instant)).toBe(shown);
   });
 });
 

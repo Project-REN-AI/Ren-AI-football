@@ -27,6 +27,16 @@ export function listingPager(page: number, total: number, href: (page: number) =
   return <Pager page={page} pages={pages} href={href} />;
 }
 
+/** A part of a catalog screen, named by its heading. */
+export function CatalogSection({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <section aria-label={title} className="grid gap-3">
+      <h2 className="font-display text-xl font-bold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 /** The frame of a catalog screen: the trail to it, when it has one, its title and its content. */
 export function CatalogPage({
   title,

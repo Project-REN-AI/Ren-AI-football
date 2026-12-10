@@ -81,6 +81,32 @@ describe("generated tokens.css", () => {
     expect(css).toContain(':root[data-theme="dark"] {\n  color-scheme: dark;');
   });
 
+  it("keeps control and row height at 40px under the default density", () => {
+    const css = renderTokensCss();
+    const root = css.slice(css.indexOf(":root {"));
+    const defaults = root.slice(0, root.indexOf("}"));
+
+    expect(defaults).toContain("--control-height: 40px;");
+    expect(defaults).toContain("--row-height: 40px;");
+  });
+
+  it("sizes text on the 12 to 40px scale, with 14px as the base", () => {
+    const sizes = [...renderTokensCss().matchAll(/--text-([\w-]+): (\d+)px;/g)].map(([, name, px]) => [
+      name,
+      Number(px),
+    ]);
+
+    expect(sizes).toEqual([
+      ["xs", 12],
+      ["sm", 13],
+      ["base", 14],
+      ["lg", 16],
+      ["xl", 20],
+      ["2xl", 26],
+      ["3xl", 40],
+    ]);
+  });
+
   it("raises control and row height to 48px under the comfortable density", () => {
     expect(renderTokensCss()).toContain(
       ':root[data-density="comfortable"] {\n  --control-height: 48px;\n  --row-height: 48px;\n}',

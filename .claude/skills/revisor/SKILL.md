@@ -1,0 +1,80 @@
+---
+name: revisor
+description: "Independent pre-PR review of one Ren Football ticket by fresh subagents that did not write the code: a reviewer maps each acceptance criterion to the test that proves it, adversaries try to break the change where the proof is thinnest, and the reviewer reruns every finding and posts one verdict on the issue for the reviewed sha. The PR script refuses to open a PR without a clean verdict for the branch head. Takes the issue number and the branch."
+---
+
+The session that wrote the code runs this skill, but it never judges: every judgement below comes from a fresh subagent that has not seen the work. Your part is to spawn them, pass each one exactly the inputs named here and nothing of your own, and relay their reports verbatim. Do not summarise, filter or argue with a report before passing it on.
+
+Every subagent is `Agent` with `subagent_type: "general-purpose"`. Read its `model` and `effort` from the `interrogate reviewers` line of `.claude/rules/pstack-models.md`. Each one checks out the pushed branch in its own worktree (`isolation: "worktree"`). None of them edits, commits or pushes on the branch. Every GitHub call is `gh api` REST, with `R=repos/Project-REN-AI/Ren-AI-football`.
+
+## 0. Inputs
+
+Push first. Then fix the inputs, the same for every subagent:
+
+- `n`: the issue number.
+- `branch`: the branch name.
+- `S`: the pushed head (`git rev-parse HEAD` after `git push`).
+- `round`: 1, or one more than the last `revisor` comment on the issue.
+
+## 1. Map the criteria (one reviewer)
+
+Spawn the **reviewer** with `n`, `branch`, `S` and this brief:
+
+> You review ticket #`n` on branch `branch` at sha `S`. You did not write it.
+> Read the ticket and its spec: `gh api $R/issues/<n>`, its comments, `gh api $R/issues/<n>/parent` and the parent's comments. A comment marked `<!-- spec-part -->` or `<!-- spec-amend -->` is part of the spec. Read the diff with `git diff origin/develop...S`, and read `CLAUDE.md`. The code is the source of truth; never read the docs repository.
+> For each `- [ ]` acceptance criterion, in order, mark it **provado** or **devolvido**. Every spec item it cites (`US3`, `D2`) is part of the criterion; a `D` is proved by the check it names.
+> - **provado:** name the test (`file:test name`) that fails without the criterion being met, and run it on `S`. A test that passes whatever the code does does not count.
+> - **devolvido:** say what is missing.
+> Then list up to five **weak spots**. A weak spot is where a wrong result would most likely slip past the tests you named: an input class no test covers, a caller the diff changed, a boundary, a rule in `CLAUDE.md`. Give each one in one line, with the file it lives in.
+> Report the table of criteria and the weak spots. Edit nothing.
+
+## 2. Attack (adversaries, in parallel)
+
+Once the reviewer reports, spawn three **adversaries** in parallel. Each gets `branch`, `S`, the ticket text, the reviewer's weak spots verbatim, and this brief:
+
+> Break this change. Start from the weak spots, but any real failure counts. Prove each finding with a run against the real code at `S`: a failing test, a repro script, or command output that shows the wrong behavior. Keep repros in your own worktree. Report each finding with a title, the exact command, the output it printed, and the output the ticket requires. Leave out anything you did not run. That covers style, naming, structure, and risks that need a future change to matter. No findings is a valid result.
+
+## 3. Verdict (the same reviewer's role, fresh)
+
+Spawn a new **reviewer**. Its inputs are:
+
+- `n`, `branch`, `S` and `round`;
+- the criteria table and weak spots from step 1, verbatim;
+- the three adversary reports, verbatim.
+
+Give it this brief:
+
+> Rerun every adversary command at `S`. A finding stays only if the output shows the failure and the failure breaks the ticket or a rule in `CLAUDE.md`, quoted word for word. Merge findings that share a root cause. Drop what CI already catches, style, nits, and lines the diff did not touch, and say how many you dropped and why.
+> Give every devolvido criterion and every kept finding an id, `R<round>-<k>`, and an **origin**: the earliest place it could have been caught.
+> - `ticket`: the ticket asked for it and the code does not deliver it.
+> - `spec`: the spec was ambiguous, wrong or silent, and the ticket inherited that.
+> - `codigo`: the ticket and the spec were right, and the code is wrong.
+> Post exactly one comment on the issue: `gh api $R/issues/<n>/comments -F body=@<file>`. Use the format below. The verdict is `limpo` only when every criterion is provado and no finding is kept.
+
+```
+<!-- revisor veredito=<limpo|devolve> sha=<S> -->
+Rodada <R>: <k> critério(s) provado(s), <k> devolvido(s), <k> achado(s) de <k> levantados pelos adversários.
+
+- R1-1 origem=codigo <title>: <command> → <output>; exigido: <expected>
+...
+
+| Critério | Prova |
+|---|---|
+| <criterion> | <file:test> or devolvido |
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_
+```
+
+The `open-pr` script reads the first line. The sha must be the branch head the PR opens from.
+
+## 4. Next rounds
+
+The author fixes or rejects each id. A rejection needs evidence the code does not contradict. The author pushes and comments `<!-- autor-ia sha=<new head> -->` on the issue, with one line per id. Then run this skill again with the new `S`. Make these changes:
+
+- **Step 1:** the reviewer also gets the earlier verdict and the author's `autor-ia` comment. It marks each earlier id as resolved, dismissed with a justification the code does not contradict, or open. It only looks for weak spots in `git diff <old S>..<new S>`.
+- **Step 2:** runs only if that diff touches production code.
+
+A merge of `develop` that changes the head also needs a round, with the same scope.
+
+A criterion the author decides not to deliver never closes by a paragraph. It stays open until the developer's decision is recorded on the issue and a new ticket for it exists, linked in the comment.

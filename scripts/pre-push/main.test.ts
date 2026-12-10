@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LANGUAGES } from "../affected-services/verdict";
 
 const CLI = fileURLToPath(new URL("./main.ts", import.meta.url));
 const ZERO = "0000000000000000000000000000000000000000";
@@ -170,6 +171,18 @@ describe("pre-push CLI", () => {
     expect(output).not.toContain("govulncheck");
     expect(output).not.toContain("ran web");
     expect(exitCode).toBe(0);
+  });
+
+  it.each(LANGUAGES)("has a path for %s, a language service.json accepts", (language) => {
+    write("services/added/service.json", JSON.stringify({ language, dependsOn: [] }));
+    const base = commit("base");
+    write("services/added/source.txt", "x\n");
+    const target = commit("change added");
+
+    const { output } = prePush(pushLine(target), "--base", base);
+
+    expect(output).toContain("affected services: added");
+    expect(output).not.toContain("no pre-push path");
   });
 
   it("checks a push of HEAD, which git reports without a local branch ref", () => {

@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.CatalogPostgres;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,12 +17,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -31,12 +34,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Tag("integration")
 @Testcontainers
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@Import(FakeCatalogCache.class)
 class CatalogPostgresHttpTest {
 
   private static final CatalogPostgres POSTGRES = new CatalogPostgres();
 
   @Container static final PostgreSQLContainer CONTAINER = POSTGRES.container();
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
 
   @Autowired private CatalogStore store;
@@ -47,6 +52,11 @@ class CatalogPostgresHttpTest {
     properties.add("management.endpoint.health.validate-group-membership", () -> "true");
     properties.add("spring.datasource.url", () -> POSTGRES.jdbcUrl(CatalogPostgres.ROLE));
     properties.add("spring.datasource.username", () -> CatalogPostgres.ROLE);
+  }
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
   }
 
   @Test

@@ -4,15 +4,19 @@ package ai.renai.scout.catalog.adapter.http;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
@@ -22,9 +26,16 @@ import org.springframework.boot.test.web.server.LocalServerPort;
       "spring.datasource.url=jdbc:postgresql://127.0.0.1:1/catalog",
       "spring.datasource.hikari.connection-timeout=250"
     })
+@Import(FakeCatalogCache.class)
 class ReadinessWithoutPostgresHttpTest {
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @Test
   void isNotReadyWhilePostgresIsUnreachable() throws IOException, InterruptedException {

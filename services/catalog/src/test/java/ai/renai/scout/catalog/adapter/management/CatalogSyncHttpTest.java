@@ -13,6 +13,7 @@ import ai.renai.scout.catalog.domain.ProvidedMatch;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -51,6 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "catalog-sync.competitions=PL,BL1")
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
@@ -95,6 +97,7 @@ class CatalogSyncHttpTest {
           "537785", MatchStatus.FINISHED, new MatchResult(new MatchResult.Goals(4, 2), null, null));
   private static final ProvidedMatch SCHEDULED_MATCH = match("537788", MatchStatus.SCHEDULED, null);
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
 
@@ -105,6 +108,7 @@ class CatalogSyncHttpTest {
 
   @BeforeEach
   void startEmpty() {
+    cache.clear();
     lock.clear();
     catalog.clear();
     syncs.clear();

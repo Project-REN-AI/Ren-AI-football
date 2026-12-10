@@ -9,8 +9,12 @@ import ai.renai.scout.catalog.adapter.footballdata.FootballDataResiliencePropert
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
+import ai.renai.scout.catalog.adapter.redis.CatalogCacheConnections;
+import ai.renai.scout.catalog.adapter.redis.RedisCatalogCache;
 import ai.renai.scout.catalog.adapter.redis.RedisCatalogLock;
 import ai.renai.scout.catalog.adapter.redis.RedisTokenBucket;
+import ai.renai.scout.catalog.domain.CatalogCache;
+import ai.renai.scout.catalog.domain.CatalogChangedHandler;
 import ai.renai.scout.catalog.domain.CatalogLock;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
@@ -19,6 +23,7 @@ import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.IdGenerator;
 import ai.renai.scout.catalog.domain.TokenBucket;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.security.SecureRandom;
 import java.time.Duration;
 import javax.sql.DataSource;
@@ -29,6 +34,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
@@ -36,7 +42,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
  * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
  * which the service reads only when it has the key, through the token bucket of that key in Redis,
- * with retry and a circuit breaker. The lock of the catalog is in the same Redis.
+ * with retry and a circuit breaker. The lock and the cache of the catalog are in the same Redis;
+ * the cache reaches it on connections of its own, which give up after 500 ms.
  */
 @AutoConfiguration(after = {DataSourceAutoConfiguration.class, DataRedisAutoConfiguration.class})
 @EnableConfigurationProperties({
@@ -48,6 +55,10 @@ public class CatalogPortsAutoConfiguration {
 
   // See ADR-0023
   private static final Duration CATALOG_LOCK_TTL = Duration.ofSeconds(60);
+
+  // See ADR-0025
+  private static final Duration CATALOG_CACHE_TTL = Duration.ofHours(24);
+  private static final Duration CATALOG_CACHE_TIMEOUT = Duration.ofMillis(500);
 
   @Bean
   @ConditionalOnMissingBean
@@ -70,8 +81,29 @@ public class CatalogPortsAutoConfiguration {
 
   @Bean
   CompetitionCatalog competitionCatalog(
-      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids, Clock clock) {
-    return new CompetitionCatalog(store, syncs, ids, clock);
+      CatalogStore store,
+      CatalogSyncStore syncs,
+      IdGenerator ids,
+      Clock clock,
+      CatalogChangedHandler changes) {
+    return new CompetitionCatalog(store, syncs, ids, clock, changes);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(CatalogCache.class)
+  CatalogCacheConnections catalogCacheConnections(LettuceConnectionFactory shared) {
+    return new CatalogCacheConnections(shared, CATALOG_CACHE_TIMEOUT);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  CatalogCache catalogCache(CatalogCacheConnections connections, MeterRegistry meters) {
+    return new RedisCatalogCache(connections.template(), CATALOG_CACHE_TTL, meters);
+  }
+
+  @Bean
+  CatalogChangedHandler catalogChangedHandler(CatalogCache cache) {
+    return new CatalogChangedHandler(cache);
   }
 
   @Bean

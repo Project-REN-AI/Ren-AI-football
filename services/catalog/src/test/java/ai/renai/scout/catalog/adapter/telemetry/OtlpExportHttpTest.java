@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.adapter.telemetry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -54,6 +55,7 @@ import org.springframework.web.bind.annotation.RestController;
       "management.otlp.metrics.export.step=200ms"
     })
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -71,12 +73,14 @@ class OtlpExportHttpTest {
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-00f067aa0ba902b7-01";
   private static final Value<String> ACCESS_LOG_BODY = Value.of("request completed");
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
   @Autowired private CapturingMetricsSender metrics;
   @Autowired private InMemoryLogRecordExporter logs;
 
   @BeforeEach
   void forgetEarlierExports() {
+    cache.clear();
     metrics.reset();
     logs.reset();
   }
@@ -116,13 +120,16 @@ class OtlpExportHttpTest {
   }
 
   @Test
-  void requestDurationIsTheOnlyHttpMetricAndTheRestIsJvmRuntime()
+  void requestDurationIsTheOnlyHttpMetricAndTheRestIsJvmRuntimeOrOfTheCache()
       throws IOException, InterruptedException {
     send(COMPETITIONS_REQUEST);
 
     List<String> names =
         metricNames(latestExportWithRoutes(COMPETITIONS_ROUTE)).stream()
-            .filter(name -> !name.startsWith("jvm.") && !name.startsWith("process."))
+            .filter(name ->
+                !name.startsWith("jvm.")
+                    && !name.startsWith("process.")
+                    && !name.startsWith("catalog.cache."))
             .toList();
     assertThat(names).containsOnly(REQUEST_DURATION);
   }

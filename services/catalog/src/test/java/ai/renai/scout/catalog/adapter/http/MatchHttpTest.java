@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.Team;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -41,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -112,12 +114,14 @@ class MatchHttpTest {
           MatchStatus.SCHEDULED,
           null);
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
 
   @Autowired private FakeCatalogStore store;
 
   @BeforeEach
   void keepOneSeasonWithThreeMatches() {
+    cache.clear();
     store.clear();
     store.saveCompetition(PREMIER_LEAGUE, new ExternalReference(FOOTBALL_DATA, "2021"));
     store.saveSeason(SEASON_2025, new ExternalReference(FOOTBALL_DATA, "2403"));

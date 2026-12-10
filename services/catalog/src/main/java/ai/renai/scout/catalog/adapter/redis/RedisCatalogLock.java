@@ -10,7 +10,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
 import org.springframework.data.redis.core.RedisCallback;
@@ -26,9 +25,9 @@ import org.springframework.data.redis.core.types.Expiration;
 public final class RedisCatalogLock implements CatalogLock {
 
   private static final RedisScript<Long> RENEW_SCRIPT =
-      RedisScript.of(new ClassPathResource("redis/catalog-lock-renew.lua"), Long.class);
+      LuaScripts.load("redis/catalog-lock-renew.lua");
   private static final RedisScript<Long> RELEASE_SCRIPT =
-      RedisScript.of(new ClassPathResource("redis/catalog-lock-release.lua"), Long.class);
+      LuaScripts.load("redis/catalog-lock-release.lua");
   private static final String DEFAULT_KEY = "catalog:lock";
 
   private final StringRedisTemplate redis;

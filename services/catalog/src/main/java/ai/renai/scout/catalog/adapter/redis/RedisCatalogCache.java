@@ -12,7 +12,6 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -28,9 +27,9 @@ public final class RedisCatalogCache implements CatalogCache {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(RedisCatalogCache.class);
   private static final RedisScript<Long> FILL_SCRIPT =
-      RedisScript.of(new ClassPathResource("redis/catalog-cache-fill.lua"), Long.class);
+      LuaScripts.load("redis/catalog-cache-fill.lua");
   private static final RedisScript<Long> EVICT_SCRIPT =
-      RedisScript.of(new ClassPathResource("redis/catalog-cache-evict.lua"), Long.class);
+      LuaScripts.load("redis/catalog-cache-evict.lua");
   private static final String DEFAULT_PREFIX = "catalog:cache:";
   private static final long UNKNOWN_GENERATION = -1;
   private static final String FAILURES = "catalog.cache.failures";

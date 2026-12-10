@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -22,8 +21,7 @@ import org.springframework.data.redis.core.script.RedisScript;
  */
 public final class RedisTokenBucket implements TokenBucket {
 
-  private static final RedisScript<Long> SCRIPT =
-      RedisScript.of(new ClassPathResource("redis/token-bucket.lua"), Long.class);
+  private static final RedisScript<Long> SCRIPT = LuaScripts.load("redis/token-bucket.lua");
   private static final String KEY_PREFIX = "catalog:token-bucket:";
 
   private final StringRedisTemplate redis;

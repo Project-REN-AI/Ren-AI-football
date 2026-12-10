@@ -45,6 +45,37 @@ export interface Match {
   readonly result?: MatchResult;
 }
 
+/** A Team with its current name, as a Season lists it. */
+export interface TeamSummary {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** One name of a Team with the period it was in force, from `since` to `until`, excluded; no `until` while current. */
+export interface TeamName {
+  readonly name: string;
+  readonly since: string;
+  readonly until?: string;
+}
+
+/** A Season a Team plays in: its id, the id of its Competition and its label. */
+export interface TeamSeason {
+  readonly id: string;
+  readonly competition: string;
+  readonly label: string;
+}
+
+/** A Team: its current name, every former one, the latest first, and its Seasons, the one that starts last first. */
+export interface Team {
+  readonly id: string;
+  readonly name: TeamName;
+  readonly formerNames: readonly Required<TeamName>[];
+  readonly seasons: readonly TeamSeason[];
+}
+
+/** The most items a page of a listing of the catalog can hold. */
+export const MAX_PAGE_LIMIT = 200;
+
 /** One page of a listing of the catalog: the `items` after skipping `offset`, at most `limit`, of `total`. */
 export interface Page<Item> {
   readonly items: readonly Item[];

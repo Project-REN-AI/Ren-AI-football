@@ -25,6 +25,8 @@ export const CATALOG_OPERATIONS = [
   "listCompetitionSeasons",
   "getSeason",
   "listSeasonMatches",
+  "listSeasonTeams",
+  "getTeam",
   "getMatch",
 ] as const;
 

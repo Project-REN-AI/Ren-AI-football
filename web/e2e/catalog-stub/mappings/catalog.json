@@ -322,6 +322,115 @@
           "status": "SCHEDULED"
         }
       }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b/teams"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+              "name": "Arsenal"
+            },
+            {
+              "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+              "name": "Chelsea FC"
+            }
+          ],
+          "offset": 0,
+          "limit": 200,
+          "total": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/seasons/3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e/teams"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [],
+          "offset": 0,
+          "limit": 200,
+          "total": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/teams/3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+          "name": {
+            "name": "Arsenal",
+            "since": "2026-01-10T03:00:00Z"
+          },
+          "formerNames": [
+            {
+              "name": "Arsenal FC",
+              "since": "2025-07-01T03:00:00Z",
+              "until": "2026-01-10T03:00:00Z"
+            },
+            {
+              "name": "Woolwich Arsenal",
+              "since": "2024-07-01T03:00:00Z",
+              "until": "2025-07-01T03:00:00Z"
+            }
+          ],
+          "seasons": [
+            {
+              "id": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+              "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+              "label": "2025/26"
+            },
+            {
+              "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e",
+              "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+              "label": "2024/25"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/teams/4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+          "name": {
+            "name": "Chelsea FC",
+            "since": "2025-07-01T03:00:00Z"
+          },
+          "formerNames": [],
+          "seasons": []
+        }
+      }
     }
   ]
 }

@@ -4,12 +4,15 @@ import { catalogClient } from "../../../catalog/catalog";
 import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
 import {
   CatalogPage,
+  CatalogSection,
   COMPETITIONS_CRUMB,
   listingPager,
   requestedPage,
   type SearchParams,
 } from "../../../components/catalog/catalog-page";
 import { MatchTable } from "../../../components/catalog/match-table";
+import { TeamList } from "../../../components/catalog/team-list";
+import { MAX_PAGE_LIMIT } from "../../../domain/catalog";
 import { formatInstant } from "../../../domain/catalog-format";
 
 export default async function SeasonPage({
@@ -30,9 +33,10 @@ export default async function SeasonPage({
     );
   }
   const { competition: competitionId, label, updatedAt } = season.value;
-  const [competition, matches] = await Promise.all([
+  const [competition, matches, teams] = await Promise.all([
     catalog.getCompetition(competitionId),
     catalog.listSeasonMatches(id, page.request),
+    catalog.listSeasonTeams(id, { offset: 0, limit: MAX_PAGE_LIMIT }),
   ]);
   const name = competition.ok ? competition.value.name : null;
   return (
@@ -47,14 +51,19 @@ export default async function SeasonPage({
       <p className="text-sm text-muted-foreground">
         {updatedAt === undefined ? "Ainda sem atualização" : `Atualizado em ${formatInstant(updatedAt)}`}
       </p>
-      {matches.ok ? (
-        <>
-          <MatchTable matches={matches.value.items} />
-          {listingPager(page.number, matches.value.total, (target) => `/seasons/${id}?page=${target}`)}
-        </>
-      ) : (
-        <CatalogFailureAlert failure={matches.failure} />
-      )}
+      <CatalogSection title="Partidas">
+        {matches.ok ? (
+          <>
+            <MatchTable matches={matches.value.items} />
+            {listingPager(page.number, matches.value.total, (target) => `/seasons/${id}?page=${target}`)}
+          </>
+        ) : (
+          <CatalogFailureAlert failure={matches.failure} />
+        )}
+      </CatalogSection>
+      <CatalogSection title="Times">
+        {teams.ok ? <TeamList teams={teams.value} /> : <CatalogFailureAlert failure={teams.failure} />}
+      </CatalogSection>
     </CatalogPage>
   );
 }

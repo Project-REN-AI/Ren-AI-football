@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 
 test(
-  "a fan goes from the Competitions to a Season and opens one of its Matches",
+  "a fan goes from the Competitions to a Season, opens one of its Matches and follows a Team",
   { tag: "@integration" },
   async ({ page }) => {
     await page.goto("/");
@@ -18,19 +18,36 @@ test(
     await expect(page.getByText("Atualizado em 09/12/2026 00:12")).toBeVisible();
     const matches = page.getByRole("table", { name: "Partidas" });
     await expect(matches.getByRole("row")).toHaveText([
-      "Data e horaEstadoResultado",
-      "15/08/2025 16:00Encerrada4 x 2",
-      "16/08/2025 08:30Adiada—",
-      "24/05/2026 12:00Agendada—",
+      "Data e horaMandanteVisitanteEstadoResultado",
+      "15/08/2025 16:00Arsenal FCChelsea FCEncerrada4 x 2",
+      "16/08/2025 08:30Arsenal FCChelsea FCAdiada—",
+      "24/05/2026 12:00Arsenal FCChelsea FCAgendada—",
+    ]);
+    await expect(page.getByRole("table", { name: "Times" }).getByRole("row")).toHaveText([
+      "Time",
+      "Arsenal",
+      "Chelsea FC",
     ]);
 
     await matches.getByRole("link", { name: "15/08/2025 16:00" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Partida" })).toBeVisible();
     await expect(page.getByRole("definition")).toHaveText([
+      "Arsenal FC",
+      "Chelsea FC",
       "15/08/2025 16:00 (horário de Brasília)",
       "Encerrada",
       "4 x 2",
     ]);
+
+    await page.getByRole("link", { name: "Arsenal FC" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Arsenal" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Nomes anteriores" }).getByRole("listitem")).toHaveText([
+      "Arsenal FCde 01/07/2025 até 10/01/2026",
+      "Woolwich Arsenalde 01/07/2024 até 01/07/2025",
+    ]);
+
+    await page.getByRole("table", { name: "Temporadas" }).getByRole("link", { name: "2024/25" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Premier League 2024/25" })).toBeVisible();
     await expect(page.getByRole("contentinfo")).toContainText("Football data provided by the Football-Data.org API");
   },
 );

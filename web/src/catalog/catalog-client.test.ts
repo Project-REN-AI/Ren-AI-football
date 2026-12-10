@@ -32,6 +32,8 @@ const CALLS: Record<CatalogOperation, (catalog: CatalogClient) => Promise<Catalo
   listCompetitionSeasons: (catalog) => catalog.listCompetitionSeasons(ID, { offset: 0, limit: 50 }),
   getSeason: (catalog) => catalog.getSeason(ID),
   listSeasonMatches: (catalog) => catalog.listSeasonMatches(ID, { offset: 0, limit: 50 }),
+  listSeasonTeams: (catalog) => catalog.listSeasonTeams(ID, { offset: 0, limit: 50 }),
+  getTeam: (catalog) => catalog.getTeam(ID),
   getMatch: (catalog) => catalog.getMatch(ID),
 };
 
@@ -45,7 +47,15 @@ const SUCCESSES = (Object.keys(CALLS) as CatalogOperation[]).flatMap((operation)
 );
 
 const NOT_FOUND = (
-  ["getCompetition", "listCompetitionSeasons", "getSeason", "listSeasonMatches", "getMatch"] as const
+  [
+    "getCompetition",
+    "listCompetitionSeasons",
+    "getSeason",
+    "listSeasonMatches",
+    "listSeasonTeams",
+    "getTeam",
+    "getMatch",
+  ] as const
 ).flatMap((operation) =>
   catalogExamples(operation, 404).map(([, body]): [CatalogOperation, unknown] => [operation, body]),
 );
@@ -151,6 +161,8 @@ describe("httpCatalogClient", () => {
     ["listCompetitionSeasons", "catalog.competition-not-found"],
     ["getSeason", "catalog.season-not-found"],
     ["listSeasonMatches", "catalog.season-not-found"],
+    ["listSeasonTeams", "catalog.season-not-found"],
+    ["getTeam", "catalog.team-not-found"],
     ["getMatch", "catalog.match-not-found"],
   ] as const)(
     "answers %s with an id that is not a Ren Football id as not found, without asking",
@@ -162,6 +174,8 @@ describe("httpCatalogClient", () => {
         listCompetitionSeasons: () => client.listCompetitionSeasons("../competitions", { offset: 0, limit: 50 }),
         getSeason: () => client.getSeason("../competitions"),
         listSeasonMatches: () => client.listSeasonMatches("../competitions", { offset: 0, limit: 50 }),
+        listSeasonTeams: () => client.listSeasonTeams("../competitions", { offset: 0, limit: 50 }),
+        getTeam: () => client.getTeam("../competitions"),
         getMatch: () => client.getMatch("../competitions"),
       }[operation];
 

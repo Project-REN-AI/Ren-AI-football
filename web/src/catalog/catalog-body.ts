@@ -5,11 +5,16 @@ import {
   type Goals,
   type Match,
   MATCH_STATUSES,
+  MAX_PAGE_LIMIT,
   type MatchResult,
   type MatchStatus,
   type MatchTeam,
   type Page,
   type Season,
+  type Team,
+  type TeamName,
+  type TeamSeason,
+  type TeamSummary,
 } from "../domain/catalog";
 
 class ContractViolation extends Error {}
@@ -21,7 +26,6 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const SEASON_LABEL = /^\d{4}(\/\d{2})?$/;
-const MAX_LIMIT = 200;
 
 function object(value: unknown, members: readonly string[], required: readonly string[]): Fields {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContractViolation("not an object");
@@ -110,16 +114,55 @@ function match(value: unknown): Match {
   };
 }
 
+function teamSummary(value: unknown): TeamSummary {
+  const fields = object(value, ["id", "name"], ["id", "name"]);
+  return { id: text(fields["id"], ID), name: text(fields["name"]) };
+}
+
+function currentTeamName(value: unknown): TeamName {
+  const fields = object(value, ["name", "since"], ["name", "since"]);
+  return { name: text(fields["name"]), since: text(fields["since"], INSTANT) };
+}
+
+function formerTeamName(value: unknown): Required<TeamName> {
+  const members = ["name", "since", "until"];
+  const fields = object(value, members, members);
+  return { name: text(fields["name"]), since: text(fields["since"], INSTANT), until: text(fields["until"], INSTANT) };
+}
+
+function teamSeason(value: unknown): TeamSeason {
+  const fields = object(value, ["id", "competition", "label"], ["id", "competition", "label"]);
+  return {
+    id: text(fields["id"], ID),
+    competition: text(fields["competition"], ID),
+    label: text(fields["label"], SEASON_LABEL),
+  };
+}
+
+function list<Item>(value: unknown, item: Reader<Item>): Item[] {
+  if (!Array.isArray(value)) throw new ContractViolation("not an array");
+  return value.map(item);
+}
+
+function team(value: unknown): Team {
+  const members = ["id", "name", "formerNames", "seasons"];
+  const fields = object(value, members, members);
+  return {
+    id: text(fields["id"], ID),
+    name: currentTeamName(fields["name"]),
+    formerNames: list(fields["formerNames"], formerTeamName),
+    seasons: list(fields["seasons"], teamSeason),
+  };
+}
+
 function page<Item>(item: Reader<Item>): Reader<Page<Item>> {
   return (value) => {
     const members = ["items", "offset", "limit", "total"];
     const fields = object(value, members, members);
-    const items = fields["items"];
-    if (!Array.isArray(items)) throw new ContractViolation("items is not an array");
     return {
-      items: items.map(item),
+      items: list(fields["items"], item),
       offset: integer(fields["offset"], 0),
-      limit: integer(fields["limit"], 1, MAX_LIMIT),
+      limit: integer(fields["limit"], 1, MAX_PAGE_LIMIT),
       total: integer(fields["total"], 0),
     };
   };
@@ -146,5 +189,7 @@ export const CATALOG_BODIES = {
   listCompetitionSeasons: orNull(page(season)),
   getSeason: orNull(season),
   listSeasonMatches: orNull(page(match)),
+  listSeasonTeams: orNull(page(teamSummary)),
+  getTeam: orNull(team),
   getMatch: orNull(match),
 } as const;

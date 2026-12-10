@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { Competition, Match, Page, Season } from "../domain/catalog";
+import type { Competition, Match, Page, Season, Team, TeamSummary } from "../domain/catalog";
 import type { PageRequest } from "../domain/pagination";
 import { parseProblem, type ProblemCode } from "../domain/problem";
 import { logger } from "../observability/logger";
@@ -22,6 +22,8 @@ export interface CatalogClient {
   listCompetitionSeasons(id: string, page: PageRequest): Promise<CatalogResult<Page<Season>>>;
   getSeason(id: string): Promise<CatalogResult<Season>>;
   listSeasonMatches(id: string, page: PageRequest): Promise<CatalogResult<Page<Match>>>;
+  listSeasonTeams(id: string, page: PageRequest): Promise<CatalogResult<Page<TeamSummary>>>;
+  getTeam(id: string): Promise<CatalogResult<Team>>;
   getMatch(id: string): Promise<CatalogResult<Match>>;
 }
 
@@ -113,6 +115,8 @@ export function httpCatalogClient(
     getSeason: (id) => readOne("getSeason", SEASON, id, (valid) => `/seasons/${valid}`),
     listSeasonMatches: (id, page) =>
       readOne("listSeasonMatches", SEASON, id, (valid) => `/seasons/${valid}/matches`, page),
+    listSeasonTeams: (id, page) => readOne("listSeasonTeams", SEASON, id, (valid) => `/seasons/${valid}/teams`, page),
+    getTeam: (id) => readOne("getTeam", "catalog.team-not-found", id, (valid) => `/teams/${valid}`),
     getMatch: (id) => readOne("getMatch", "catalog.match-not-found", id, (valid) => `/matches/${valid}`),
   };
 }

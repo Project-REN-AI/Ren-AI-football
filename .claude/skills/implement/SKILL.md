@@ -52,7 +52,7 @@ Every check green is the only pass; fix and rerun what failed.
 
 ## 6. Review
 
-This session wrote the code, so it does not judge it. Push the branch (`git -c push.negotiate=true push -u origin HEAD`) and run the `revisor` skill with `#<n>` and the branch. It spawns fresh subagents that have not seen the work: a reviewer maps each criterion to its proving test, three adversaries attack where the proof is thinnest, and a new reviewer reruns their findings and posts one verdict on the issue for your head.
+This session wrote the code, so it does not judge it. Push the branch (`git -c push.negotiate=true push -u origin HEAD`) and run the `revisor` skill with `#<n>` and the branch. It spawns fresh subagents that have not seen the work: a reviewer maps each criterion to its proving test, focused hunters (rules, correctness, integration and security, spec and tests) prove findings by running them, a fresh validator per finding tries to refute it, and a verdict agent posts one verdict on the issue for your head.
 
 - **`devolve`:** fix every id (the class of the bug, every occurrence) or answer it with evidence. Push, comment `<!-- autor-ia sha=<new head> -->` on the issue with one line per id, and run `revisor` again for the new head. Repeat until `limpo`.
 - **A criterion you decide not to deliver:** stop and ask the developer (AskUserQuestion). Only their recorded decision, with a new ticket for the criterion, closes it. Never a paragraph in the PR.

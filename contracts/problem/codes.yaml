@@ -46,3 +46,6 @@ codes:
   - code: catalog.unknown-competition
     status: 422
     title: Unknown Competition
+  - code: catalog.unknown-data-provider
+    status: 422
+    title: Unknown Data Provider

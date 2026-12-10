@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
@@ -14,6 +15,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
 import ai.renai.scout.catalog.domain.Team;
@@ -849,5 +851,173 @@ public abstract class CatalogStoreContract {
     store.savePlayer(RICE, new ExternalReference(STATSBOMB, "1"));
     store.savePlayer(JORGINHO, new ExternalReference(STATSBOMB, "3"));
     return store;
+  }
+
+  @Test
+  void listsEachEntityReferencedInOneDataProviderWithWhetherAnotherDataProviderAlsoReferencesIt() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+    store.saveMatch(FINISHED_MATCH, new ExternalReference(STATSBOMB, "3869685"));
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+
+    assertThat(store.referencedIn(FOOTBALL_DATA))
+        .containsExactlyInAnyOrder(
+            new ReferencedEntity(Entity.COMPETITION, PREMIER_LEAGUE.id(), false),
+            new ReferencedEntity(Entity.SEASON, SEASON_2025.id(), false),
+            new ReferencedEntity(Entity.TEAM, ARSENAL, false),
+            new ReferencedEntity(Entity.TEAM, CHELSEA, false),
+            new ReferencedEntity(Entity.MATCH, FINISHED_MATCH.id(), true));
+  }
+
+  @Test
+  void deletingMatchRemovesItWithItsReferences() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    boolean deleted = store.delete(Entity.MATCH, FINISHED_MATCH.id());
+
+    assertThat(
+            List.of(
+                deleted,
+                store.match(FINISHED_MATCH.id()),
+                store.matchReferencedBy(FINISHED_MATCH_REFERENCE)))
+        .containsExactly(true, Optional.empty(), Optional.empty());
+  }
+
+  @Test
+  void deletingWhatIsNotSavedRemovesNothing() {
+    CatalogStore store = withPremierLeague();
+
+    assertThat(store.delete(Entity.MATCH, FINISHED_MATCH.id())).isFalse();
+  }
+
+  @Test
+  void deletingTeamOrSeasonThatMatchRefersToRemovesNothing() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+
+    assertThat(
+            List.of(
+                store.delete(Entity.TEAM, ARSENAL),
+                store.delete(Entity.TEAM, CHELSEA),
+                store.delete(Entity.SEASON, SEASON_2025.id()),
+                store.team(ARSENAL).isPresent(),
+                store.season(SEASON_2025.id()).isPresent()))
+        .containsExactly(false, false, false, true, true);
+  }
+
+  @Test
+  void deletingCompetitionWithSeasonRemovesNothing() {
+    CatalogStore store = withPremierLeagueSeason();
+
+    assertThat(
+            List.of(
+                store.delete(Entity.COMPETITION, PREMIER_LEAGUE.id()),
+                store.competition(PREMIER_LEAGUE.id())))
+        .containsExactly(false, Optional.of(PREMIER_LEAGUE));
+  }
+
+  @Test
+  void deletingTeamRemovesItFromItsSeasonsAndSquads() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+
+    boolean deleted = store.delete(Entity.TEAM, ARSENAL);
+
+    assertThat(
+            List.of(
+                deleted,
+                store.team(ARSENAL),
+                store.teamReferencedBy(ARSENAL_REFERENCE),
+                store.teams(SEASON_2025.id(), FIRST_PAGE).total(),
+                store.squadMembershipsOf(SAKA.id())))
+        .containsExactly(true, Optional.empty(), Optional.empty(), 0L, List.of());
+  }
+
+  @Test
+  void deletingSeasonRemovesItFromItsTeamsAndSquads() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+
+    boolean deleted = store.delete(Entity.SEASON, SEASON_2025.id());
+
+    assertThat(
+            List.of(
+                deleted,
+                store.season(SEASON_2025.id()),
+                store.seasonReferencedBy(SEASON_2025_REFERENCE),
+                store.seasonsOf(ARSENAL),
+                store.squadMembershipsOf(SAKA.id())))
+        .containsExactly(true, Optional.empty(), Optional.empty(), List.of(), List.of());
+  }
+
+  @Test
+  void deletingCompetitionWithoutSeasonsRemovesItWithItsReferences() {
+    CatalogStore store = withPremierLeague();
+
+    boolean deleted = store.delete(Entity.COMPETITION, PREMIER_LEAGUE.id());
+
+    assertThat(
+            List.of(
+                deleted,
+                store.competitions(FIRST_PAGE).total(),
+                store.competitionReferencedBy(PREMIER_LEAGUE_REFERENCE)))
+        .containsExactly(true, 0L, Optional.empty());
+  }
+
+  @Test
+  void deletingPlayerRemovesItWithItsSquadMemberships() {
+    CatalogStore store = withPremierLeagueSeason();
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+
+    boolean deleted = store.delete(Entity.PLAYER, SAKA.id());
+
+    assertThat(
+            List.of(
+                deleted,
+                store.player(SAKA.id()),
+                store.playerReferencedBy(SAKA_REFERENCE),
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).total()))
+        .containsExactly(true, Optional.empty(), Optional.empty(), 0L);
+  }
+
+  @Test
+  void unlinkingRemovesOnlyTheReferenceOfThatDataProviderAndKeepsTheEntity() {
+    CatalogStore store = withPremierLeagueSeason();
+    ExternalReference statsBomb = new ExternalReference(STATSBOMB, "3869685");
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+    store.saveMatch(FINISHED_MATCH, statsBomb);
+
+    store.unlink(Entity.MATCH, FINISHED_MATCH.id(), FOOTBALL_DATA);
+
+    assertThat(
+            List.of(
+                store.match(FINISHED_MATCH.id()),
+                store.matchReferencedBy(FINISHED_MATCH_REFERENCE),
+                store.matchReferencedBy(statsBomb)))
+        .containsExactly(
+            Optional.of(FINISHED_MATCH), Optional.empty(), Optional.of(FINISHED_MATCH));
+  }
+
+  @Test
+  void listsEverySquadMembershipOfOnePlayerWithThePlayerAsSaved() {
+    CatalogStore store = withPremierLeagueSeason();
+    Player renamed = new Player(SAKA.id(), "Bukayo Ayoyinka Saka", null, null);
+    store.savePlayer(SAKA, SAKA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    store.saveSquadMembership(new SquadMembership(SAKA, CHELSEA, SEASON_2025.id(), null, null));
+    store.savePlayer(RICE, new ExternalReference(STATSBOMB, "1"));
+    store.saveSquadMembership(new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), 41, null));
+    store.savePlayer(renamed, SAKA_REFERENCE);
+
+    assertThat(store.squadMembershipsOf(SAKA.id()))
+        .containsExactlyInAnyOrder(
+            new SquadMembership(renamed, ARSENAL, SEASON_2025.id(), 7, null),
+            new SquadMembership(renamed, CHELSEA, SEASON_2025.id(), null, null));
   }
 }

@@ -12,6 +12,11 @@ const openReadyIssue: IssueSnapshot = {
 };
 
 describe("desiredStatus", () => {
+  it("leaves a spec issue alone whatever else is true", () => {
+    expect(desiredStatus({ ...openReadyIssue, labels: ["spec"] })).toBeUndefined();
+    expect(desiredStatus({ ...openReadyIssue, labels: ["spec"], closed: true })).toBeUndefined();
+  });
+
   it("puts a closed issue in Done whatever else is true", () => {
     expect(desiredStatus({ ...openReadyIssue, closed: true, assigneeCount: 1, openClosingPullRequestCount: 1 })).toBe(
       "Done",

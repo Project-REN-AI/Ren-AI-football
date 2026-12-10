@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { spawnSync } from "node:child_process";
+import { LANGUAGES } from "./verdict";
 
 const MANIFEST = "service.json";
-const LANGUAGES = ["typescript", "java", "python", "go"] as const;
 
 type Language = (typeof LANGUAGES)[number];
 

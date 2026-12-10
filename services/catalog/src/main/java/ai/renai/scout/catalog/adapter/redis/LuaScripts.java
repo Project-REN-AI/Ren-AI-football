@@ -8,15 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import org.springframework.data.redis.core.script.RedisScript;
 
-/**
- * Reads each Lua script of this package once, into its text, so that running it never reaches for
- * the resource again, whatever thread or web application loaded the class that runs it.
- */
 final class LuaScripts {
 
   private LuaScripts() {}
 
-  /** Returns the script at {@code path} on the classpath, which answers an integer. */
   static RedisScript<Long> load(String path) {
     try (InputStream script =
         Objects.requireNonNull(

@@ -73,6 +73,34 @@ const INVALID: [CatalogOperation, string, Mutation][] = [
     "a Match of a season that is not an id",
     (body) => ({ ...body, items: [{ ...first(body), season: SEASON_ID.slice(1) }] }),
   ],
+  ["listSeasonTeams", "a Team without name", (body) => ({ ...body, items: [{ id: first(body)["id"] }] })],
+  [
+    "listSeasonTeams",
+    "a Team with a crest",
+    (body) => ({ ...body, items: [{ ...first(body), crest: "https://example.org/crest.png" }] }),
+  ],
+  [
+    "getTeam",
+    "a current name that has ended",
+    (body) => ({ ...body, name: { ...(body["name"] as object), until: "2026-02-01T03:00:00Z" } }),
+  ],
+  [
+    "getTeam",
+    "a former name that has not ended",
+    (body) => ({ ...body, formerNames: [{ name: "Arsenal FC", since: "2025-07-01T03:00:00Z" }] }),
+  ],
+  [
+    "getTeam",
+    "a name in force since a date without time",
+    (body) => ({ ...body, name: { name: "Arsenal", since: "2026-01-10" } }),
+  ],
+  ["getTeam", "missing Seasons", ({ seasons: _seasons, ...rest }) => rest],
+  [
+    "getTeam",
+    "a Season with a label that is not a year",
+    (body) => ({ ...body, seasons: [{ ...(body["seasons"] as object[])[0], label: "Temporada" }] }),
+  ],
+  ["getTeam", "a crest", (body) => ({ ...body, crest: "https://example.org/crest.png" })],
 ];
 
 function firstExample(operation: CatalogOperation): Record<string, unknown> {

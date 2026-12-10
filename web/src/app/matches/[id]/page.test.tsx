@@ -41,6 +41,21 @@ describe("MatchPage", () => {
     expect(detail("Resultado")).toBe("4 x 2");
   });
 
+  it("shows each Team by the name it had when the Match starts, as a link to the Team", async () => {
+    answerMatch("finished");
+
+    await show();
+
+    expect(detail("Mandante")).toBe("Arsenal FC");
+    expect(detail("Visitante")).toBe("Chelsea FC");
+    expect(screen.getByRole("link", { name: "Arsenal FC" }).getAttribute("href")).toBe(
+      "/teams/3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+    );
+    expect(screen.getByRole("link", { name: "Chelsea FC" }).getAttribute("href")).toBe(
+      "/teams/4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c",
+    );
+  });
+
   it("shows the shoot-out of a Match decided on penalties", async () => {
     answerMatch("decidedOnPenalties");
 

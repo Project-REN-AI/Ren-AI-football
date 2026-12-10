@@ -206,6 +206,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeamSummaryPage"
+              examples:
+                twoTeams:
+                  value:
+                    items:
+                      - { id: 3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b, name: Arsenal }
+                      - { id: 4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c, name: Chelsea FC }
+                    offset: 0
+                    limit: 200
+                    total: 2
+                empty:
+                  value: { items: [], offset: 0, limit: 200, total: 0 }
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -225,6 +236,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Team"
+              examples:
+                renamed:
+                  value:
+                    id: 3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b
+                    name: { name: Arsenal, since: "2026-01-10T03:00:00Z" }
+                    formerNames:
+                      - { name: Arsenal FC, since: "2025-07-01T03:00:00Z", until: "2026-01-10T03:00:00Z" }
+                      - { name: Woolwich Arsenal, since: "2024-07-01T03:00:00Z", until: "2025-07-01T03:00:00Z" }
+                    seasons:
+                      - id: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                        competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                        label: "2025/26"
+                      - id: 3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e
+                        competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                        label: "2024/25"
+                neverRenamed:
+                  value:
+                    id: 4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c
+                    name: { name: Chelsea FC, since: "2025-07-01T03:00:00Z" }
+                    formerNames: []
+                    seasons: []
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
@@ -233,6 +265,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+              examples:
+                notFound:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.team-not-found.md
+                    title: Not Found
+                    status: 404
+                    detail: No Team has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                    code: catalog.team-not-found
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /teams/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
         "500":
           $ref: "#/components/responses/InternalError"
   /teams/{id}/squad:

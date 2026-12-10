@@ -92,6 +92,16 @@ export class GitHub {
     await this.#json(await this.#request("PATCH", path, { state: "closed", state_reason: "completed" }), "PATCH", path);
   }
 
+  async branchHead(branch: string): Promise<string> {
+    return (await this.#get<{ readonly commit: { readonly sha: string } }>(`branches/${encodeURIComponent(branch)}`))
+      .commit.sha;
+  }
+
+  async openPullRequest(pull: { title: string; body: string; head: string; base: string }): Promise<string> {
+    const response = await this.#request("POST", "pulls", pull);
+    return ((await this.#json(response, "POST", "pulls")) as { readonly html_url: string }).html_url;
+  }
+
   async #all<T>(path: string): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {

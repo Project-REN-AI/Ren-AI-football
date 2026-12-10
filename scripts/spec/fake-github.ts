@@ -21,6 +21,18 @@ export interface FakeIssueState {
   readonly assignees: string[];
 }
 
+export interface FakeWorld {
+  readonly issues: readonly FakeIssue[];
+  readonly branches?: Readonly<Record<string, string>>;
+}
+
+export interface FakePullRequest {
+  readonly title: string;
+  readonly body: string;
+  readonly head: string;
+  readonly base: string;
+}
+
 export interface CliResult {
   readonly exitCode: number | null;
   readonly output: string;
@@ -35,7 +47,9 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
 }
 
 /** Serves the issue routes of the GitHub REST API from in-memory issues, and exposes their state after writes. */
-export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
+export async function serveFakeGitHub(world: readonly FakeIssue[] | FakeWorld) {
+  const { issues, branches = {} }: FakeWorld = Array.isArray(world) ? { issues: world } : (world as FakeWorld);
+  const pulls: FakePullRequest[] = [];
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
   const state = new Map<number, FakeIssueState>(
     issues.map((issue) => [
@@ -56,7 +70,22 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
   });
   const prefix = `/repos/${REPOSITORY}/issues/`;
 
+  const repo = `/repos/${REPOSITORY}/`;
   const route = async (method: string, url: URL, request: IncomingMessage): Promise<unknown> => {
+    if (method === "GET" && url.pathname.startsWith(`${repo}branches/`)) {
+      const sha = branches[decodeURIComponent(url.pathname.slice(`${repo}branches/`.length))];
+      return sha === undefined ? undefined : { commit: { sha } };
+    }
+    if (method === "POST" && url.pathname === `${repo}pulls`) {
+      const body = await readJson(request);
+      pulls.push({
+        title: String(body["title"]),
+        body: String(body["body"]),
+        head: String(body["head"]),
+        base: String(body["base"]),
+      });
+      return { number: 900 + pulls.length, html_url: `https://github.com/${REPOSITORY}/pull/${900 + pulls.length}` };
+    }
     if (!url.pathname.startsWith(prefix)) return undefined;
     const [number, resource] = url.pathname.slice(prefix.length).split("/");
     const issue = byNumber.get(Number(number));
@@ -101,6 +130,7 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
+    pulls,
     issue: (number: number): FakeIssueState => state.get(number) ?? { state: "open", comments: [], assignees: [] },
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

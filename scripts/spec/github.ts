@@ -87,6 +87,11 @@ export class GitHub {
     await this.#json(await this.#request("POST", path, { assignees: [login] }), "POST", path);
   }
 
+  async close(number: number): Promise<void> {
+    const path = `issues/${number}`;
+    await this.#json(await this.#request("PATCH", path, { state: "closed", state_reason: "completed" }), "PATCH", path);
+  }
+
   async #all<T>(path: string): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {

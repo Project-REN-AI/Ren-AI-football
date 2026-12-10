@@ -16,6 +16,7 @@ export interface FakeIssue {
 }
 
 export interface FakeIssueState {
+  state: "open" | "closed";
   readonly comments: string[];
   readonly assignees: string[];
 }
@@ -39,7 +40,7 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
   const state = new Map<number, FakeIssueState>(
     issues.map((issue) => [
       issue.number,
-      { comments: [...(issue.comments ?? [])], assignees: [...(issue.assignees ?? [])] },
+      { state: issue.state ?? "open", comments: [...(issue.comments ?? [])], assignees: [...(issue.assignees ?? [])] },
     ]),
   );
   const parentOf = new Map(
@@ -47,7 +48,7 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
   );
   const raw = (issue: FakeIssue) => ({
     number: issue.number,
-    state: issue.state ?? "open",
+    state: state.get(issue.number)?.state ?? "open",
     body: issue.body,
     labels: (issue.labels ?? []).map((name) => ({ name })),
     assignees: (state.get(issue.number)?.assignees ?? []).map((login) => ({ login })),
@@ -67,6 +68,10 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
     }
     if (method === "POST" && resource === "assignees") {
       issueState.assignees.push(...((await readJson(request))["assignees"] as string[]));
+      return raw(issue);
+    }
+    if (method === "PATCH" && resource === undefined) {
+      issueState.state = (await readJson(request))["state"] === "closed" ? "closed" : "open";
       return raw(issue);
     }
     if (method !== "GET") return undefined;
@@ -96,7 +101,7 @@ export async function serveFakeGitHub(issues: readonly FakeIssue[]) {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
-    issue: (number: number): FakeIssueState => state.get(number) ?? { comments: [], assignees: [] },
+    issue: (number: number): FakeIssueState => state.get(number) ?? { state: "open", comments: [], assignees: [] },
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

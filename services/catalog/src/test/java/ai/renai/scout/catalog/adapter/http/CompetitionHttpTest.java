@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -36,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -60,12 +62,14 @@ class CompetitionHttpTest {
       new Competition(
           UUID.fromString("01900000-0000-7000-8000-000000000003"), "Primeira Liga", "Portugal");
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
 
   @Autowired private FakeCatalogStore store;
 
   @BeforeEach
   void keepThreeCompetitions() {
+    cache.clear();
     store.clear();
     store.saveCompetition(PRIMEIRA_LIGA, new ExternalReference("football-data", "2017"));
     store.saveCompetition(PREMIER_LEAGUE, new ExternalReference("football-data", "2021"));

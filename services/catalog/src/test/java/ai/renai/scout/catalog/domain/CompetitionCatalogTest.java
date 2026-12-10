@@ -412,6 +412,58 @@ class CompetitionCatalogTest {
   }
 
   @Test
+  void renamedTeamEvictsTheReadsOfItsSeasonsAndMatchesInEveryCompetition() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    ExternalReference season = new ExternalReference(FOOTBALL_DATA, "2441");
+    Competition championsLeague =
+        catalog.record(
+            new ProvidedCompetition(
+                new ExternalReference(FOOTBALL_DATA, "2001"),
+                "UEFA Champions League",
+                "Europe",
+                List.of(
+                    new ProvidedSeason(
+                        season, LocalDate.parse("2025-09-16"), LocalDate.parse("2026-05-30"))),
+                List.of(
+                    new ProvidedMatch(
+                        new ExternalReference(FOOTBALL_DATA, "551001"),
+                        season,
+                        ARSENAL,
+                        new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "5"), "FC Bayern"),
+                        Instant.parse("2025-10-01T19:00:00Z"),
+                        MatchStatus.SCHEDULED,
+                        null))));
+    UUID championsLeagueSeason =
+        catalog.seasons(championsLeague.id(), FIRST_PAGE).items().getFirst().id();
+    List<Owner> showTheName =
+        List.of(
+            Owner.of(Entity.SEASON, championsLeagueSeason),
+            Owner.of(
+                Entity.MATCH,
+                catalog.matches(championsLeagueSeason, FIRST_PAGE).items().getFirst().id()));
+    showTheName.forEach(this::cacheReadOf);
+    clock.advance(Duration.ofHours(1));
+
+    catalog.record(
+        new ProvidedCompetition(
+            PREMIER_LEAGUE,
+            PREMIER_LEAGUE_NAME,
+            ENGLAND,
+            List.of(SEASON_2025),
+            List.of(
+                new ProvidedMatch(
+                    FINISHED.reference(),
+                    SEASON_2025.reference(),
+                    new ProvidedTeam(ARSENAL_REFERENCE, "Arsenal"),
+                    CHELSEA,
+                    KICK_OFF,
+                    MatchStatus.FINISHED,
+                    TWO_ONE))));
+
+    assertThat(showTheName).allMatch(owner -> cache.lookup(owner, READ) instanceof Miss);
+  }
+
+  @Test
   void recordKeepsTheCachedReadsOfOtherCompetitions() {
     Owner bundesliga = Owner.of(Entity.COMPETITION, FIRST_ID);
     catalog.record(bundesliga());

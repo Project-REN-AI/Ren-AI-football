@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.adapter.telemetry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -16,6 +17,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -32,6 +34,7 @@ import org.springframework.context.annotation.Import;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "management.otlp.metrics.export.step=100ms")
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -41,8 +44,14 @@ import org.springframework.context.annotation.Import;
 @Execution(ExecutionMode.SAME_THREAD)
 class OtlpExportWithoutEndpointTest {
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
   @Autowired private CountingMetricsSender metrics;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @Test
   void noMetricIsExportedWithoutAnOtlpEndpoint() throws IOException, InterruptedException {

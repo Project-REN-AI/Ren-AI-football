@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.ProvidedSeason;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.CatalogSyncManagement;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -45,6 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
@@ -79,6 +81,7 @@ class TeamHttpTest {
   private static final String RANGE = "The value is outside the range the parameter accepts.";
   private static final Duration UNTIL_RENAMING = Duration.ofDays(30);
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
 
@@ -89,6 +92,7 @@ class TeamHttpTest {
 
   @BeforeEach
   void startEmpty() {
+    cache.clear();
     catalog.clear();
     syncs.clear();
     dataProvider.clear();

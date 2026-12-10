@@ -26,12 +26,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.filter.ServerHttpObservationFilter;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 
 /**
  * Serves each {@code GET} of the public API by cache-aside: a body kept in the {@link CatalogCache}
- * is answered as it is, as JSON, and a body the controller answers {@code 200} is kept. The key is
- * the path with its parameters sorted by name, and its {@link Owner} is the entity the path names
+ * is answered as it is, as JSON, and a body the controller answers {@code 200} is kept with the
+ * template of its route, which a hit gives back to the observation of the request. The key is the
+ * path with its parameters sorted by name, and its {@link Owner} is the entity the path names
  * first, such as the season of {@code /seasons/{id}/matches}, or the listing of every competition
  * for {@code /competitions}. A path whose id is not a canonical UUID, or a request with a parameter
  * no route declares, is not cached.
@@ -48,6 +51,7 @@ public class CatalogCacheFilter extends OncePerRequestFilter {
           "players", Entity.PLAYER);
   private static final String LISTING_OF_COMPETITIONS = "competitions";
   private static final int ID_SEGMENT = 1;
+  private static final String ROUTE_END = "\n";
   private static final Set<String> ROUTE_PARAMETERS = Set.of("offset", "limit", "season");
 
   private final CatalogCache cache;
@@ -70,14 +74,19 @@ public class CatalogCacheFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     Lookup lookup = cache.lookup(owner(request).orElseThrow(), key(request));
     switch (lookup) {
-      case Hit hit -> answer(response, hit.value());
+      case Hit hit -> answer(request, response, hit.value());
       case Miss miss -> answerAndKeep(request, response, chain, miss);
     }
   }
 
-  private static void answer(HttpServletResponse response, String body) throws IOException {
+  private static void answer(HttpServletRequest request, HttpServletResponse response, String kept)
+      throws IOException {
+    int end = kept.indexOf(ROUTE_END);
+    String route = kept.substring(0, end);
+    ServerHttpObservationFilter.findObservationContext(request)
+        .ifPresent(context -> context.setPathPattern(route));
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-    response.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+    response.getOutputStream().write(kept.substring(end + 1).getBytes(StandardCharsets.UTF_8));
   }
 
   private void answerAndKeep(
@@ -86,8 +95,13 @@ public class CatalogCacheFilter extends OncePerRequestFilter {
     ContentCachingResponseWrapper answered = new ContentCachingResponseWrapper(response);
     try {
       chain.doFilter(request, answered);
-      if (answered.getStatus() == HttpStatus.OK.value()) {
-        cache.fill(miss, new String(answered.getContentAsByteArray(), StandardCharsets.UTF_8));
+      Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+      if (answered.getStatus() == HttpStatus.OK.value() && route != null) {
+        cache.fill(
+            miss,
+            route.toString()
+                + ROUTE_END
+                + new String(answered.getContentAsByteArray(), StandardCharsets.UTF_8));
       }
     } finally {
       answered.copyBodyToResponse();

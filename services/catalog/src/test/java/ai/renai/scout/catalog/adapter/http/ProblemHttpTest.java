@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 
 import ai.renai.scout.catalog.domain.DomainError;
 import ai.renai.scout.catalog.domain.ProblemCode;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -27,11 +28,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.assertj.core.api.ThrowingConsumer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -54,6 +57,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogCache.class,
   ProblemHttpTest.FailureRoutes.class,
   ProblemHttpTest.InvalidRequestRoutes.class,
   FakeCatalogStore.class,
@@ -88,7 +92,13 @@ class ProblemHttpTest {
       SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
           .getSchema(read(PROBLEM_CONTRACT.resolve("schema.json")));
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @Test
   void unknownCompetitionIsTheCompetitionNotFoundProblem(CapturedOutput output)

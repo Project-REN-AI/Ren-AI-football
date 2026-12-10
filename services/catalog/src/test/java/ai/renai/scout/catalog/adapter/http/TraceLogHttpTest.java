@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -17,11 +18,13 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -34,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -51,7 +55,13 @@ class TraceLogHttpTest {
       Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z");
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @Test
   void accessLogLineCarriesTheTraceIdOfTheReceivedTraceparent(CapturedOutput output)

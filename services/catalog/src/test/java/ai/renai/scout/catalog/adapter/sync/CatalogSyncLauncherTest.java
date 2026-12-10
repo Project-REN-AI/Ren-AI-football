@@ -4,11 +4,13 @@ package ai.renai.scout.catalog.adapter.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import ai.renai.scout.catalog.domain.CatalogChangedHandler;
 import ai.renai.scout.catalog.domain.CatalogSync;
 import ai.renai.scout.catalog.domain.CatalogSyncRunner;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DailySchedule;
 import ai.renai.scout.catalog.domain.SyncTrigger;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -29,7 +31,12 @@ class CatalogSyncLauncherTest {
   private final FakeCatalogLock lock = new FakeCatalogLock(clock);
   private final CatalogSyncRunner runner =
       new CatalogSyncRunner(
-          new CompetitionCatalog(new FakeCatalogStore(), syncs, ids, clock),
+          new CompetitionCatalog(
+              new FakeCatalogStore(),
+              syncs,
+              ids,
+              clock,
+              new CatalogChangedHandler(new FakeCatalogCache(clock))),
           new FakeDataProvider(),
           syncs,
           lock,

@@ -8,6 +8,7 @@ import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.support.CatalogApiContract;
 import ai.renai.scout.catalog.support.CatalogPostgres;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeDataProvider;
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,13 +38,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "catalog-sync.competitions=PL")
-@Import({FakeCatalogLock.class, FakeDataProvider.class})
+@Import({FakeCatalogCache.class, FakeCatalogLock.class, FakeDataProvider.class})
 class CatalogSyncPostgresHttpTest {
 
   private static final CatalogPostgres POSTGRES = new CatalogPostgres();
 
   @Container static final PostgreSQLContainer CONTAINER = POSTGRES.container();
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
 
@@ -54,6 +57,11 @@ class CatalogSyncPostgresHttpTest {
     properties.add("management.endpoint.health.validate-group-membership", () -> "true");
     properties.add("spring.datasource.url", () -> POSTGRES.jdbcUrl(CatalogPostgres.ROLE));
     properties.add("spring.datasource.username", () -> CatalogPostgres.ROLE);
+  }
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
   }
 
   @Test

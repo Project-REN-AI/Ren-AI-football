@@ -2,34 +2,44 @@
 package ai.renai.scout.catalog.domain;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Reads and records the competitions, seasons, teams and matches of the catalog, and reads its
- * players and squads.
+ * players and squads. Each change it commits is told, after the commit, as {@link CatalogChanged}.
  */
 public final class CompetitionCatalog {
+
+  private static final int ENTITIES_PER_READ = 200;
 
   private final CatalogStore store;
   private final CatalogSyncStore syncs;
   private final IdGenerator ids;
   private final Clock clock;
+  private final CatalogChangedHandler changeHandler;
 
   /**
    * Creates the catalog kept in {@code store}, which reads in {@code syncs} when each competition
-   * was last synced, draws the ids of new entities from {@code ids} and dates the names of the
-   * teams by {@code clock}.
+   * was last synced, draws the ids of new entities from {@code ids}, dates the names of the teams
+   * by {@code clock} and hands each {@link CatalogChanged} to {@code changeHandler}.
    */
   public CompetitionCatalog(
-      CatalogStore store, CatalogSyncStore syncs, IdGenerator ids, Clock clock) {
+      CatalogStore store,
+      CatalogSyncStore syncs,
+      IdGenerator ids,
+      Clock clock,
+      CatalogChangedHandler changeHandler) {
     this.store = store;
     this.syncs = syncs;
     this.ids = ids;
     this.clock = clock;
+    this.changeHandler = changeHandler;
   }
 
   /** Returns the page {@code request} asks for of every competition, by name and then by id. */
@@ -72,6 +82,24 @@ public final class CompetitionCatalog {
    */
   public Optional<Instant> updatedAt(UUID competition) {
     return syncs.lastSynced(competition);
+  }
+
+  /**
+   * Tells, as {@link CatalogChanged}, that when the competition with the id {@code competition} was
+   * last updated changed, which the competition and each of its seasons show, once the end of a
+   * Catalog Sync that synced it is committed.
+   */
+  public void updatedAtChanged(UUID competition) {
+    List<CatalogChanged> changed = new ArrayList<>();
+    changed.add(CatalogChanged.competition(competition));
+    Page<Season> page;
+    int offset = 0;
+    do {
+      page = store.seasons(competition, new PageRequest(offset, ENTITIES_PER_READ));
+      page.items().forEach(season -> changed.add(CatalogChanged.season(season.id(), competition)));
+      offset += ENTITIES_PER_READ;
+    } while (offset < page.total());
+    changeHandler.handle(changed);
   }
 
   /**
@@ -153,7 +181,9 @@ public final class CompetitionCatalog {
    * the whole competition is recorded or nothing is. What the catalog has and {@code provided}
    * lacks stays as it was. Each team of a match plays in the season of the match; a team whose name
    * differs from its current one is renamed at the instant the clock tells, which ends the current
-   * name.
+   * name. Once the competition is committed, each entity recorded is told as {@link
+   * CatalogChanged}, and so are each season a renamed team plays in and each of its matches there
+   * that starts once its former name started.
    *
    * @throws IllegalArgumentException if the competition has a blank name or area, a season ends
    *     before it starts, a match that is not finished has a result, or a match is of a season that
@@ -162,74 +192,120 @@ public final class CompetitionCatalog {
    */
   public Competition record(ProvidedCompetition provided) {
     Instant now = clock.now();
-    return store.atomically(() -> {
-      UUID competitionId =
-          store
-              .competitionReferencedBy(provided.reference())
-              .map(Competition::id)
-              .orElseGet(ids::next);
-      Competition competition = new Competition(competitionId, provided.name(), provided.area());
-      store.saveCompetition(competition, provided.reference());
-      for (ProvidedSeason season : provided.seasons()) {
-        recordSeason(competitionId, season);
-      }
-      Map<ExternalReference, UUID> teams = new HashMap<>();
-      for (ProvidedMatch match : provided.matches()) {
-        recordMatch(match, teams, now);
-      }
-      return competition;
-    });
+    List<CatalogChanged> recorded = new ArrayList<>();
+    Competition committed =
+        store.atomically(() -> {
+          recorded.clear();
+          UUID competitionId =
+              store
+                  .competitionReferencedBy(provided.reference())
+                  .map(Competition::id)
+                  .orElseGet(ids::next);
+          Competition competition =
+              new Competition(competitionId, provided.name(), provided.area());
+          store.saveCompetition(competition, provided.reference());
+          recorded.add(CatalogChanged.competition(competitionId));
+          for (ProvidedSeason season : provided.seasons()) {
+            recordSeason(competitionId, season, recorded);
+          }
+          Map<ExternalReference, UUID> teams = new HashMap<>();
+          for (ProvidedMatch match : provided.matches()) {
+            recordMatch(match, teams, now, recorded);
+          }
+          return competition;
+        });
+    changeHandler.handle(recorded);
+    return committed;
   }
 
-  private void recordSeason(UUID competition, ProvidedSeason provided) {
+  private void recordSeason(
+      UUID competition, ProvidedSeason provided, List<CatalogChanged> recorded) {
     UUID id = store.seasonReferencedBy(provided.reference()).map(Season::id).orElseGet(ids::next);
     store.saveSeason(
         new Season(id, competition, provided.startDate(), provided.endDate()),
         provided.reference());
+    recorded.add(CatalogChanged.season(id, competition));
   }
 
   private void recordMatch(
-      ProvidedMatch provided, Map<ExternalReference, UUID> teams, Instant now) {
-    UUID season =
+      ProvidedMatch provided,
+      Map<ExternalReference, UUID> teams,
+      Instant now,
+      List<CatalogChanged> recorded) {
+    Season season =
         store
             .seasonReferencedBy(provided.season())
-            .map(Season::id)
             .orElseThrow(() ->
                 new IllegalArgumentException(
                     "match "
                         + provided.reference()
                         + " is of the unknown season "
                         + provided.season()));
-    UUID homeTeam = recordTeam(provided.homeTeam(), teams, now);
-    UUID awayTeam = recordTeam(provided.awayTeam(), teams, now);
-    store.addTeamToSeason(season, homeTeam);
-    store.addTeamToSeason(season, awayTeam);
+    UUID homeTeam = recordTeam(provided.homeTeam(), teams, now, recorded);
+    UUID awayTeam = recordTeam(provided.awayTeam(), teams, now, recorded);
+    store.addTeamToSeason(season.id(), homeTeam);
+    store.addTeamToSeason(season.id(), awayTeam);
+    recorded.add(CatalogChanged.team(homeTeam, season.id(), season.competition()));
+    recorded.add(CatalogChanged.team(awayTeam, season.id(), season.competition()));
     UUID id = store.matchReferencedBy(provided.reference()).map(Match::id).orElseGet(ids::next);
     store.saveMatch(
         new Match(
             id,
-            season,
+            season.id(),
             homeTeam,
             awayTeam,
             provided.startsAt(),
             provided.status(),
             provided.result()),
         provided.reference());
+    recorded.add(CatalogChanged.match(id, season.id(), season.competition()));
   }
 
   private UUID recordTeam(
-      ProvidedTeam provided, Map<ExternalReference, UUID> recorded, Instant now) {
-    UUID known = recorded.get(provided.reference());
+      ProvidedTeam provided,
+      Map<ExternalReference, UUID> teams,
+      Instant now,
+      List<CatalogChanged> recorded) {
+    UUID known = teams.get(provided.reference());
     if (known != null) {
       return known;
     }
+    Optional<Team> saved = store.teamReferencedBy(provided.reference());
     Team team =
-        store
-            .teamReferencedBy(provided.reference())
-            .map(saved -> saved.renamed(provided.name(), now))
+        saved
+            .map(existing -> existing.renamed(provided.name(), now))
             .orElseGet(() -> Team.named(ids.next(), provided.name(), now));
+    saved
+        .filter(existing -> !existing.equals(team))
+        .ifPresent(existing -> recordRenaming(existing, recorded));
     store.saveTeam(team, provided.reference());
-    recorded.put(provided.reference(), team.id());
+    teams.put(provided.reference(), team.id());
     return team.id();
+  }
+
+  private void recordRenaming(Team renamed, List<CatalogChanged> recorded) {
+    Instant changedFrom = renamed.currentName().since();
+    for (Season season : store.seasonsOf(renamed.id())) {
+      recorded.add(CatalogChanged.team(renamed.id(), season.id(), season.competition()));
+      forEachMatch(
+          season.id(),
+          match -> {
+            if (!match.startsAt().isBefore(changedFrom)
+                && (match.homeTeam().equals(renamed.id())
+                    || match.awayTeam().equals(renamed.id()))) {
+              recorded.add(CatalogChanged.match(match.id(), season.id(), season.competition()));
+            }
+          });
+    }
+  }
+
+  private void forEachMatch(UUID season, Consumer<Match> action) {
+    Page<Match> page;
+    int offset = 0;
+    do {
+      page = store.matches(season, new PageRequest(offset, ENTITIES_PER_READ));
+      page.items().forEach(action);
+      offset += ENTITIES_PER_READ;
+    } while (offset < page.total());
   }
 }

@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -50,6 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
   FakeIdGenerator.class
 })
 @Execution(ExecutionMode.SAME_THREAD)
+@DirtiesContext
 class FootballDataOrgSyncHttpTest {
 
   static final String API_KEY = "test-key";

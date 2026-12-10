@@ -10,6 +10,7 @@ import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SyncTrigger;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -40,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -78,6 +80,7 @@ class SeasonHttpTest {
           LocalDate.parse("2026-01-17"),
           LocalDate.parse("2026-12-06"));
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
 
   @Autowired private FakeCatalogStore store;
@@ -85,6 +88,7 @@ class SeasonHttpTest {
 
   @BeforeEach
   void keepTwoCompetitionsWithTheirSeasonsAndOneSyncOfThePremierLeague() {
+    cache.clear();
     store.clear();
     syncs.clear();
     store.saveCompetition(PREMIER_LEAGUE, new ExternalReference(FOOTBALL_DATA, "2021"));

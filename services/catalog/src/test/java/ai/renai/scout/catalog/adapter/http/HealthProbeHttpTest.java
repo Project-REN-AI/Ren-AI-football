@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -17,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -36,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
   FakeClock.class,
@@ -51,9 +54,15 @@ class HealthProbeHttpTest {
   private static final String REQUEST_DURATION = "http.server.request.duration";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
 
   @Autowired private MeterRegistry meters;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @ParameterizedTest
   @ValueSource(strings = {"/livez", "/readyz"})

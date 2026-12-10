@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.support.CatalogApiContract;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -21,6 +22,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
       "catalog-sync.check-interval=PT0.05S"
     })
 @Import({
+  FakeCatalogCache.class,
   FakeCatalogLock.class,
   FakeCatalogStore.class,
   FakeCatalogSyncStore.class,
@@ -52,10 +55,16 @@ class ScheduledCatalogSyncHttpTest {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
+  @Autowired private FakeCatalogCache cache;
   @LocalManagementPort private int managementPort;
 
   @Autowired private FakeClock clock;
   @Autowired private FakeDataProvider dataProvider;
+
+  @BeforeEach
+  void forgetCachedReads() {
+    cache.clear();
+  }
 
   @Test
   void syncRunsByItselfWhenTheClockReachesTheConfiguredDailyTime()

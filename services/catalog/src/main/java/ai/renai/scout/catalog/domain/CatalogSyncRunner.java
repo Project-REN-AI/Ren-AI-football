@@ -184,8 +184,9 @@ public final class CatalogSyncRunner {
    * asked for them. Once the sync has lost the lock, it calls the Data Provider no more, and each
    * competition not yet done is {@code FAILED} with {@code lock-lost}. The outcome of each
    * competition is recorded as soon as it is done, and the end is recorded even when the sync stops
-   * early on an unexpected failure, which is then thrown. The lock is released after the end is
-   * recorded.
+   * early on an unexpected failure, which is then thrown. Once the end is recorded, the catalog
+   * tells that when each competition {@code SYNCED} was last updated changed. The lock is released
+   * after that.
    *
    * @throws IllegalArgumentException if this runner did not start {@code started}, or already ran
    *     it
@@ -214,12 +215,22 @@ public final class CatalogSyncRunner {
       try {
         current = withOutcomes(started, clock.now(), outcomes);
         syncs.save(current);
+        tellUpdatedAtChanged(outcomes);
       } finally {
         held.remove(started.id());
         owned.release();
       }
     }
     return current;
+  }
+
+  private void tellUpdatedAtChanged(List<CompetitionOutcome> outcomes) {
+    for (CompetitionOutcome outcome : outcomes) {
+      UUID synced = outcome.competitionId();
+      if (synced != null) {
+        catalog.updatedAtChanged(synced);
+      }
+    }
   }
 
   private static CompetitionOutcome lockLost(String code) {

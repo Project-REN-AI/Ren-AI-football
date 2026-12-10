@@ -8,8 +8,8 @@ info:
     of each Season, the Players and the Squad of each Team in a Season, identified by their Ren
     Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
-    the Catalog Sync, are served only on the management port of the service, which the Compose
-    file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
+    the Catalog Sync and the purge of a Data Provider, are served only on the management port of the
+    service, which the Compose file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
     its ProblemCode.
   license:
     name: PolyForm-Noncommercial-1.0.0
@@ -511,6 +511,52 @@ paths:
           $ref: "#/components/responses/CatalogSyncNotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+  /data-providers/{provider}/purge:
+    post:
+      operationId: purgeDataProvider
+      tags: [management]
+      summary: Purges from the catalog what came from one Data Provider.
+      description: >-
+        Deletes each entity that only the Data Provider knows and removes its External Reference from
+        each entity another Data Provider also knows. An entity only the Data Provider knows, but that
+        a kept entity needs, such as the Season or a Team of a Match another Data Provider knows, is
+        kept without the External Reference, so that nothing kept refers to what is gone. The purge
+        holds the lock of the catalog, as a Catalog Sync does, and is committed whole or not at all;
+        the next read no longer shows what it deleted. Served only on the management port.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: The Data Provider, as the service names it, such as football-data.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: >-
+            The purge was committed; how many entities of each kind it deleted and unlinked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataProviderPurge"
+        "409":
+          description: >-
+            A Catalog Sync or another purge holds the lock of the catalog, in any replica, and nothing
+            was purged: catalog.sync-in-progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: >-
+            The service knows no such Data Provider, and nothing was purged:
+            catalog.unknown-data-provider.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     id:
@@ -947,6 +993,44 @@ components:
           type: integer
           minimum: 0
           description: How many Matches the Season has.
+    DataProviderPurge:
+      type: object
+      description: What the purge of one Data Provider did.
+      required: [dataProvider, deleted, unlinked]
+      additionalProperties: false
+      properties:
+        dataProvider:
+          type: string
+          minLength: 1
+        deleted:
+          $ref: "#/components/schemas/EntityCounts"
+          description: The entities only the Data Provider knew, now gone from the catalog.
+        unlinked:
+          $ref: "#/components/schemas/EntityCounts"
+          description: >-
+            The entities kept without the External Reference of the Data Provider, because another
+            Data Provider also knows them or a kept entity needs them.
+    EntityCounts:
+      type: object
+      description: How many entities of each kind.
+      required: [competitions, seasons, teams, players, matches]
+      additionalProperties: false
+      properties:
+        competitions:
+          type: integer
+          minimum: 0
+        seasons:
+          type: integer
+          minimum: 0
+        teams:
+          type: integer
+          minimum: 0
+        players:
+          type: integer
+          minimum: 0
+        matches:
+          type: integer
+          minimum: 0
     CatalogSyncStarted:
       type: object
       required: [id]

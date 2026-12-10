@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { createRequire } from "node:module";
+const req = createRequire((process.env.REPO ?? "/home/user/Ren-AI-football") + "/web/package.json");
+let pw; try { pw = req("playwright"); } catch { pw = req("@playwright/test"); }
+const { chromium } = pw;
+import { mkdirSync, writeFileSync } from "node:fs";
+const [url = "http://127.0.0.1:3100", out = "./evidence"] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+let n = 0;
+const step = async (name, check) => {
+  await check();
+  const id = `${String(++n).padStart(2, "0")}-${name}`;
+  writeFileSync(`${out}/${id}.aria.txt`, `URL: ${page.url()}\n` + (await page.locator("body").ariaSnapshot()));
+  await page.screenshot({ path: `${out}/${id}.png`, fullPage: true });
+  console.log(`ok ${id} ${page.url()}`);
+};
+const h1 = (name) => page.getByRole("heading", { level: 1, name }).waitFor();
+try {
+  await page.goto(url + "/");
+  await step("home", () => h1(/Ren/i).catch(() => page.getByRole("status").or(page.locator("output[aria-label=Placar]")).first().waitFor()));
+  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Competições" }).click();
+  await step("competitions", () => h1("Competições"));
+  await page.getByRole("link", { name: "Premier League" }).click();
+  await step("competition", () => h1("Premier League"));
+  await page.getByRole("link", { name: "2025/26" }).click();
+  await step("season", () => h1("Premier League 2025/26"));
+  await page.getByRole("table", { name: "Partidas" }).getByRole("link", { name: "15/08/2025 16:00" }).click();
+  await step("match", () => h1("Partida"));
+  await page.getByRole("link", { name: "Arsenal FC" }).click();
+  await step("team", () => h1("Arsenal"));
+  await page.goto(url + "/matches/00000000-0000-4000-8000-000000000000");
+  await step("match-not-found", () => page.waitForLoadState("networkidle"));
+} finally { await browser.close(); }

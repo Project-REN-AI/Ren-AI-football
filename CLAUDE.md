@@ -110,7 +110,7 @@ Um ciclo por domínio, um domínio por sessão:
 
 Um ADR que acompanha uma mudança de código entra no repositório de documentação antes do PR de código.
 
-As skills desse fluxo não ficam neste repositório: vêm do repositório privado de skills do autor, carregado junto nas sessões.
+As skills desse fluxo ficam em `.claude/skills/`, e o plugin pstack que o `/implement` usa vem do `.claude/settings.json`, com os modelos em `.claude/rules/pstack-models.md`. Qualquer sessão deste repositório as carrega, filhas do `/sloth` inclusive.
 
 ## Branches
 

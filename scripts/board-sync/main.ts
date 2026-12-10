@@ -182,7 +182,7 @@ async function main(): Promise<void> {
   for (const issue of issues) {
     const blockers = issue.closed ? 0 : await openBlockerCount(env, issue.number);
     const target = desiredStatus({ ...issue, openBlockerCount: blockers });
-    if (issue.currentStatus?.toLowerCase() === target.toLowerCase()) continue;
+    if (target === undefined || issue.currentStatus?.toLowerCase() === target.toLowerCase()) continue;
     await graphql(env, UPDATE_MUTATION, {
       projectId,
       itemId: issue.itemId,

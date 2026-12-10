@@ -2,7 +2,7 @@
 
 Plataforma de inteligência para futebol, projeto de estudo e portfólio. O que ele faz está no [`README.md`](README.md).
 
-A documentação que decide não fica aqui: `requisitos.md` (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e `.scratch/<slug>/spec.md` (specs) moram no repositório privado `Project-REN-AI/Ren-AI-football-docs`, carregado junto nas sessões (ADR-0010). Os caminhos citados abaixo são desse repositório. O código nasce dela.
+A documentação que decide não fica aqui: `requisitos.md` (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e as specs antigas em `.scratch/<slug>/spec.md` moram no repositório `Project-REN-AI/Ren-AI-football-docs`, que só o grilling e o `/to-spec` anexam (ADR-0010). Spec nova é issue com label `spec` aqui. Os caminhos citados abaixo são desse repositório. O código nasce dela.
 
 ## Idioma
 
@@ -104,9 +104,9 @@ Um ciclo por domínio, um domínio por sessão:
 /grill-with-docs → /to-spec → /to-tickets → /implement
 ```
 
-- O grilling interroga o domínio contra o `requisitos.md`, o glossário e os ADRs. É ali que as decisões nascem; as que merecem registro viram ADR (ADR-0001). Grilling, spec e ADR fazem commit no repositório de documentação.
-- A spec vai para `.scratch/<slug>/spec.md` no repositório de documentação. Specs anteriores entram como pressuposto, citadas pelo caminho. Issue e PR daqui citam a spec como `Project-REN-AI/Ren-AI-football-docs:.scratch/<slug>/spec.md`.
-- Os tickets são GitHub Issues deste repositório, em fatias verticais, com a milestone do domínio (`M0`–`M3`) lida do `domains:` do `requisitos.md`.
+- O grilling interroga o domínio contra o `requisitos.md`, o glossário e os ADRs. É ali que as decisões nascem; as que merecem registro viram ADR (ADR-0001). Grilling e ADR fazem commit no repositório de documentação.
+- A spec é uma issue deste repositório com label `spec`: itens `**US1.**`, `**D1.**`, `**T1.**`, e cada `D` nomeia a checagem que a faz valer. Emenda é comentário, feita por `scripts/spec-amend`, nunca edição do corpo. Ela fecha sozinha quando o último ticket fecha (`scripts/spec-close`). As specs de `.scratch/` são acervo.
+- Os tickets são sub-issues da spec, em fatias verticais; cada critério de aceite cita os itens que entrega, e o `scripts/ticket-coverage` recusa o corte se sobrar item. A sessão que implementa começa por `scripts/claim`, que atribui o ticket e imprime a spec. Cada ticket leva a milestone do domínio (`M0`–`M3`) lida do `domains:` do `requisitos.md`.
 
 Um ADR que acompanha uma mudança de código entra no repositório de documentação antes do PR de código.
 

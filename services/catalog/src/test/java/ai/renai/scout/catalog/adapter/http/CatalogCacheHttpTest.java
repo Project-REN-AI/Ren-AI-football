@@ -73,10 +73,10 @@ class CatalogCacheHttpTest {
   private static final ExternalReference SEASON_2025 = new ExternalReference(FOOTBALL_DATA, "2403");
   private static final String COMPETITIONS = "/competitions/";
   private static final String SEASONS = "/seasons/";
-  private static final ExternalReference SERIE_A_REFERENCE =
+  private static final ExternalReference LA_LIGA_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2019");
-  private static final Competition SERIE_A =
-      new Competition(UUID.fromString("01900000-0000-7000-8000-0000000000a1"), "Serie A", "Italy");
+  private static final Competition LA_LIGA =
+      new Competition(UUID.fromString("01900000-0000-7000-8000-0000000000a1"), "La Liga", "Spain");
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
@@ -133,45 +133,45 @@ class CatalogCacheHttpTest {
   @Test
   void secondReadIsAnsweredFromTheCacheAsTheContractDescribesIt()
       throws IOException, InterruptedException {
-    store.saveCompetition(SERIE_A, SERIE_A_REFERENCE);
-    get(COMPETITIONS + SERIE_A.id());
-    renameTheItalianLeagueBehindTheCache();
+    store.saveCompetition(LA_LIGA, LA_LIGA_REFERENCE);
+    get(COMPETITIONS + LA_LIGA.id());
+    renameTheSpanishLeagueBehindTheCache();
 
-    HttpResponse<String> cached = get(COMPETITIONS + SERIE_A.id());
+    HttpResponse<String> cached = get(COMPETITIONS + LA_LIGA.id());
 
     assertThat(
             List.of(
                 CatalogApiContract.violations("GET", ONE_COMPETITION, cached),
                 body(cached).get(NAME)))
-        .containsExactly(List.of(), SERIE_A.name());
+        .containsExactly(List.of(), LA_LIGA.name());
   }
 
   @Test
   void readWithTheCacheUnreachableIsAnsweredFromTheCatalog()
       throws IOException, InterruptedException {
     cache.breakDown();
-    store.saveCompetition(SERIE_A, SERIE_A_REFERENCE);
-    get(COMPETITIONS + SERIE_A.id());
-    renameTheItalianLeagueBehindTheCache();
+    store.saveCompetition(LA_LIGA, LA_LIGA_REFERENCE);
+    get(COMPETITIONS + LA_LIGA.id());
+    renameTheSpanishLeagueBehindTheCache();
 
-    assertThat(body(get(COMPETITIONS + SERIE_A.id()))).containsEntry(NAME, "Serie A TIM");
+    assertThat(body(get(COMPETITIONS + LA_LIGA.id()))).containsEntry(NAME, "LaLiga EA Sports");
   }
 
   @Test
   void parametersInAnotherOrderReadTheSameCachedPage() throws IOException, InterruptedException {
-    store.saveCompetition(SERIE_A, SERIE_A_REFERENCE);
+    store.saveCompetition(LA_LIGA, LA_LIGA_REFERENCE);
     get("/competitions?offset=0&limit=1");
-    renameTheItalianLeagueBehindTheCache();
+    renameTheSpanishLeagueBehindTheCache();
 
-    assertThat(items("/competitions?limit=1&offset=0").getFirst()).containsEntry(NAME, "Serie A");
+    assertThat(items("/competitions?limit=1&offset=0").getFirst()).containsEntry(NAME, "La Liga");
   }
 
   @Test
   void problemIsNotCached() throws IOException, InterruptedException {
-    get(COMPETITIONS + SERIE_A.id());
-    store.saveCompetition(SERIE_A, SERIE_A_REFERENCE);
+    get(COMPETITIONS + LA_LIGA.id());
+    store.saveCompetition(LA_LIGA, LA_LIGA_REFERENCE);
 
-    assertThat(get(COMPETITIONS + SERIE_A.id()).statusCode()).isEqualTo(200);
+    assertThat(get(COMPETITIONS + LA_LIGA.id()).statusCode()).isEqualTo(200);
   }
 
   @Test
@@ -179,16 +179,16 @@ class CatalogCacheHttpTest {
     List<Integer> statuses =
         List.of(
             get("/competitions/not-a-uuid").statusCode(),
-            get(COMPETITIONS + SERIE_A.id().toString().toUpperCase(Locale.ROOT)).statusCode(),
+            get(COMPETITIONS + LA_LIGA.id().toString().toUpperCase(Locale.ROOT)).statusCode(),
             get("/seasons").statusCode(),
             get("/competitions?unknown=1").statusCode());
 
     assertThat(List.of(statuses, cache.size())).containsExactly(List.of(400, 400, 404, 200), 0);
   }
 
-  private void renameTheItalianLeagueBehindTheCache() {
+  private void renameTheSpanishLeagueBehindTheCache() {
     store.saveCompetition(
-        new Competition(SERIE_A.id(), "Serie A TIM", SERIE_A.area()), SERIE_A_REFERENCE);
+        new Competition(LA_LIGA.id(), "LaLiga EA Sports", LA_LIGA.area()), LA_LIGA_REFERENCE);
   }
 
   private void sync() {

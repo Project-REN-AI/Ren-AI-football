@@ -2,7 +2,7 @@
 
 Plataforma de inteligência para futebol, projeto de estudo e portfólio. O que ele faz está no [`README.md`](README.md).
 
-A documentação que decide não fica aqui: `requisitos.md` (escopo, os 17 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e `.scratch/<slug>/spec.md` (specs) moram no repositório privado `Project-REN-AI/Ren-AI-football-docs`, carregado junto nas sessões (ADR-0010). Os caminhos citados abaixo são desse repositório. O código nasce dela.
+A documentação que decide não fica aqui: `requisitos.md` (escopo, os 18 domínios e os marcos M0–M3 no frontmatter), `GLOSSARY.md` (linguagem do domínio), `docs/adr/` (decisões) e `.scratch/<slug>/spec.md` (specs) moram no repositório privado `Project-REN-AI/Ren-AI-football-docs`, carregado junto nas sessões (ADR-0010). Os caminhos citados abaixo são desse repositório. O código nasce dela.
 
 ## Idioma
 

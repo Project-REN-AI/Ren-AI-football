@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogLock;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
@@ -60,8 +61,9 @@ class CatalogSyncRunnerTest {
   private final FakeIdGenerator ids = new FakeIdGenerator();
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
   private final FakeClock clock = new FakeClock(START);
+  private final FakeCatalogCache cache = new FakeCatalogCache(clock);
   private final CompetitionCatalog catalog =
-      new CompetitionCatalog(catalogStore, syncs, ids, clock);
+      new CompetitionCatalog(catalogStore, syncs, ids, clock, new CatalogChangedHandler(cache));
   private final FakeDataProvider dataProvider = new FakeDataProvider();
   private final FakeCatalogLock lock = new FakeCatalogLock(clock);
 
@@ -179,6 +181,32 @@ class CatalogSyncRunnerTest {
                 new CompetitionOutcome(
                     PL, CompetitionOutcome.Status.FAILED, "rejected-by-catalog", null)),
             List.of());
+  }
+
+  @Test
+  void endOfTheSyncEvictsTheCachedReadsOfEverySeasonOfEachSyncedCompetition() {
+    dataProvider.provide(
+        PL,
+        new ProvidedCompetition(
+            PREMIER_LEAGUE.reference(),
+            PREMIER_LEAGUE_NAME,
+            ENGLAND,
+            List.of(
+                new ProvidedSeason(
+                    new ExternalReference(FOOTBALL_DATA, "2287"),
+                    LocalDate.parse("2024-08-16"),
+                    LocalDate.parse("2025-05-25"))),
+            List.of()));
+    CatalogSyncRunner runner = runner(PL);
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+    CatalogCache.Owner noLongerSent = CatalogCache.Owner.of(CatalogChanged.Entity.SEASON, THIRD_ID);
+    cache.fill((CatalogCache.Miss) cache.lookup(noLongerSent, "/seasons/" + THIRD_ID), "{}");
+    dataProvider.provide(PL, PREMIER_LEAGUE);
+
+    runner.run(runner.start(SyncTrigger.MANUAL, Optional.empty()));
+
+    assertThat(cache.lookup(noLongerSent, "/seasons/" + THIRD_ID))
+        .isInstanceOf(CatalogCache.Miss.class);
   }
 
   @Test

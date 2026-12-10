@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import ai.renai.scout.catalog.domain.CatalogCache.Hit;
+import ai.renai.scout.catalog.domain.CatalogCache.Miss;
+import ai.renai.scout.catalog.domain.CatalogCache.Owner;
+import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
+import ai.renai.scout.catalog.support.FakeCatalogCache;
 import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
@@ -29,6 +34,8 @@ class CompetitionCatalogTest {
   private static final String PREMIER_LEAGUE_NAME = "Premier League";
   private static final String ENGLAND = "England";
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
+  private static final String READ = "/read";
+  private static final String CACHED = "{}";
   private static final ProblemCode SEASON_NOT_FOUND = new ProblemCode("catalog.season-not-found");
   private static final ExternalReference PREMIER_LEAGUE =
       new ExternalReference(FOOTBALL_DATA, "2021");
@@ -59,8 +66,10 @@ class CompetitionCatalogTest {
   private final FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
   private final FakeClock clock = new FakeClock(FIRST_SYNC);
   private final FakeCatalogStore store = new FakeCatalogStore();
+  private final FakeCatalogCache cache = new FakeCatalogCache(clock);
   private final CompetitionCatalog catalog =
-      new CompetitionCatalog(store, syncs, new FakeIdGenerator(), clock);
+      new CompetitionCatalog(
+          store, syncs, new FakeIdGenerator(), clock, new CatalogChangedHandler(cache));
 
   @Test
   void recordsNewCompetitionUnderTheNextId() {
@@ -382,6 +391,83 @@ class CompetitionCatalogTest {
                     SeasonNotFoundError.class, () -> catalog.squad(THIRD_ID, FIFTH_ID, FIRST_PAGE))
                 .code())
         .isEqualTo(SEASON_NOT_FOUND);
+  }
+
+  @Test
+  void recordEvictsTheCachedReadsOfWhatItRecordedAndOfTheListingOfCompetitions() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    List<Owner> recorded =
+        List.of(
+            Owner.competitions(),
+            Owner.of(Entity.COMPETITION, FIRST_ID),
+            Owner.of(Entity.SEASON, SECOND_ID),
+            Owner.of(Entity.TEAM, THIRD_ID),
+            Owner.of(Entity.TEAM, FOURTH_ID),
+            Owner.of(Entity.MATCH, FIFTH_ID));
+    recorded.forEach(this::cacheReadOf);
+
+    catalog.record(withSeasonAndMatches(FINISHED));
+
+    assertThat(recorded).allMatch(owner -> cache.lookup(owner, READ) instanceof Miss);
+  }
+
+  @Test
+  void recordKeepsTheCachedReadsOfOtherCompetitions() {
+    Owner bundesliga = Owner.of(Entity.COMPETITION, FIRST_ID);
+    catalog.record(bundesliga());
+    cacheReadOf(bundesliga);
+
+    catalog.record(withSeasonAndMatches(FINISHED));
+
+    assertThat(cache.lookup(bundesliga, READ)).isEqualTo(new Hit(CACHED));
+  }
+
+  @Test
+  void recordThatRecordsNothingEvictsNothing() {
+    cacheReadOf(Owner.competitions());
+    ProvidedMatch ofUnknownSeason =
+        new ProvidedMatch(
+            new ExternalReference(FOOTBALL_DATA, "1"),
+            new ExternalReference(FOOTBALL_DATA, "9999"),
+            ARSENAL,
+            CHELSEA,
+            KICK_OFF,
+            MatchStatus.SCHEDULED,
+            null);
+
+    var _ = catchThrowable(() -> catalog.record(withSeasonAndMatches(ofUnknownSeason)));
+
+    assertThat(cache.lookup(Owner.competitions(), READ)).isEqualTo(new Hit(CACHED));
+  }
+
+  @Test
+  void changeOfUpdatedAtEvictsTheCachedReadsOfTheCompetitionAndOfEachOfItsSeasons() {
+    catalog.record(withSeasonAndMatches());
+    catalog.record(
+        new ProvidedCompetition(
+            PREMIER_LEAGUE,
+            PREMIER_LEAGUE_NAME,
+            ENGLAND,
+            List.of(
+                new ProvidedSeason(
+                    new ExternalReference(FOOTBALL_DATA, "2287"),
+                    LocalDate.parse("2024-08-16"),
+                    LocalDate.parse("2025-05-25"))),
+            List.of()));
+    List<Owner> updated =
+        List.of(
+            Owner.of(Entity.COMPETITION, FIRST_ID),
+            Owner.of(Entity.SEASON, SECOND_ID),
+            Owner.of(Entity.SEASON, THIRD_ID));
+    updated.forEach(this::cacheReadOf);
+
+    catalog.updatedAtChanged(FIRST_ID);
+
+    assertThat(updated).allMatch(owner -> cache.lookup(owner, READ) instanceof Miss);
+  }
+
+  private void cacheReadOf(Owner owner) {
+    cache.fill((Miss) cache.lookup(owner, READ), CACHED);
   }
 
   private static ProvidedCompetition premierLeague(String name, String area) {

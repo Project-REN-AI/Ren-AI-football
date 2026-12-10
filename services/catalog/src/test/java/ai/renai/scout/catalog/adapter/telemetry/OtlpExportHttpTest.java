@@ -116,13 +116,16 @@ class OtlpExportHttpTest {
   }
 
   @Test
-  void requestDurationIsTheOnlyHttpMetricAndTheRestIsJvmRuntime()
+  void requestDurationIsTheOnlyHttpMetricAndTheRestIsJvmRuntimeOrOfTheCache()
       throws IOException, InterruptedException {
     send(COMPETITIONS_REQUEST);
 
     List<String> names =
         metricNames(latestExportWithRoutes(COMPETITIONS_ROUTE)).stream()
-            .filter(name -> !name.startsWith("jvm.") && !name.startsWith("process."))
+            .filter(name ->
+                !name.startsWith("jvm.")
+                    && !name.startsWith("process.")
+                    && !name.startsWith("catalog.cache."))
             .toList();
     assertThat(names).containsOnly(REQUEST_DURATION);
   }

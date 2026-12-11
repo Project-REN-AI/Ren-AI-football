@@ -13,3 +13,5 @@ As skills falam em cinco papéis canônicos de triagem. Este arquivo mapeia cada
 Os papéis de categoria usam as labels que o GitHub já cria: `bug` e `enhancement`.
 
 Quando uma skill citar um papel (por exemplo, "aplique a label de pronta para agente"), use a label correspondente desta tabela.
+
+A label `checagem` não é de triagem. O `revisor` a põe numa issue `checagem: <classe>` para cada classe de achado de código que um tipo, uma regra de lint, um teste de arquitetura ou o `repo-invariants` pegaria. Cada nova ocorrência vira um comentário. Com duas ocorrências ou mais, o sloth a reporta, e ela vira spec e ticket como qualquer outro trabalho.

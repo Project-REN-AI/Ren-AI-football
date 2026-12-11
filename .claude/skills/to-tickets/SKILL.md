@@ -66,6 +66,8 @@ Work the **frontier**: any ticket whose blockers are all done. For a purely line
 
 Do NOT close or modify any parent issue.
 
+**Proof:** every criterion names the evidence that proves it. A test that fails without the change is the default. Use a command and the output it must print for a script or a CLI. Use a feature of the `verify-ren-football` feature map, and what its ARIA snapshot must show, for behaviour a fan sees. The reviewer checks this proof before it reads code, so a criterion with no runnable proof is not ready.
+
 **From a spec issue (label `spec`):** every ticket is its sub-issue, and every acceptance criterion cites the spec item ids it delivers (`- [ ] … (US3, D2)`). An item no ticket delivers goes in one comment on the spec whose first line is `<!-- spec-out-of-scope -->`, with the reason. Then run, from the code repo, `bun scripts/ticket-coverage/main.ts <spec>`: the cut is done only when it prints `ok`. While it lists items, add them to a ticket or declare them out of scope, and run it again.
 
 <local-ticket-template>
@@ -97,6 +99,11 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 
 - [ ] Criterion 1 (US1, D2)
 - [ ] Criterion 2 (T3)
+
+## Proof
+
+- Criterion 1: a test that fails without it.
+- Criterion 2: `verify-ren-football`, feature `<feature from its feature map>`; the ARIA snapshot shows <what>.
 
 ## Blocked by
 

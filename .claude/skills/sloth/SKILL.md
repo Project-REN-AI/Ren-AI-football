@@ -106,6 +106,7 @@ No ticket is ready, none waits on a child, and no child is in flight. Report:
 
 - every ticket this loop shipped, with its PR, review rounds and returned criteria, and the origin count of `bun scripts/review-origins/main.ts <tickets>`;
 - every ticket it left, with why (a `ready-for-human` blocker, a doubt);
-- what the children flagged as untested or as a follow-up.
+- what the children flagged as untested or as a follow-up;
+- every open issue labelled `checagem` with two or more occurrences: a review finding that keeps coming back and should become a check.
 
 Then stop.

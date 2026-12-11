@@ -34,8 +34,10 @@ Read `CLAUDE.md` and the spec the claim printed. Do not attach the docs reposito
 Run `/pstack:poteto-mode` (pstack plugin; in Claude Code read its `SKILL.md` and follow it) with:
 
 - **Goal:** ticket `#<n>` and its spec, as the claim printed them.
-- **Done predicate:** every acceptance criterion has a test that fails without the change and passes with it, and the local gate below is green.
-- **Proof asked for:** for each criterion, the test that proves it; for user-visible behaviour, evidence from the `verify-ren-football` skill.
+- **Done predicate:** every acceptance criterion has the proof the ticket's `## Proof` section names, and the local gate below is green.
+- **Proof asked for:** that section, criterion by criterion. A ticket without it gets the default: a test that fails without the change, plus `verify-ren-football` evidence for behaviour a fan sees.
+
+Tests follow pstack, with the test rules of `CLAUDE.md` on top: categories, Fake only, and 90% diff coverage. A bug fix follows pstack's `tdd` skill: read `<pstack>/skills/tdd/SKILL.md` and land the failing regression test before the fix. Its "prefer no new test" way out applies only to a bug with no cheap test path, and diff coverage still applies. A feature follows `principle-test-behavior-not-implementation` and `principle-prove-it-works`: prefer tests through the public seam (integration and end-to-end) over unit tests of internals.
 
 When poteto-mode runs `/no-comments`, pass this to Comment Sicko with the scope: a `See ADR-NNNN` pointer is an allowed comment (CLAUDE.md, exception 4) and stays, unless the rule it points to is already enforced by a lint rule, test, schema or script; then it goes, in the same diff.
 
@@ -50,9 +52,15 @@ Before review, run once, from the repo root, the checks of the modules the diff 
 
 Every check green is the only pass; fix and rerun what failed.
 
+Then push and post the proof on the issue, so the reviewer can check it first. The comment starts with `<!-- prova sha=<pushed head> -->`. Then add one block per criterion: the exact command you ran and the lines of its output that prove the criterion. That can be a test run, a command's output, or the ARIA snapshot excerpt `verify-ren-football` saved. A screenshot stays a file in the run directory; name its path. The proof must come from runs on that head.
+
 ## 6. Review
 
-This session wrote the code, so it does not judge it. Push the branch (`git -c push.negotiate=true push -u origin HEAD`) and run the `revisor` skill with `#<n>` and the branch. It spawns fresh subagents that have not seen the work: a reviewer maps each criterion to its proving test, focused hunters (rules, correctness, integration and security, spec and tests) prove findings by running them, a fresh validator per finding tries to refute it, and a verdict agent posts one verdict on the issue for your head.
+This session wrote the code, so it does not judge it. With the branch pushed and the proof posted, run the `revisor` skill with `#<n>` and the branch. It spawns fresh subagents that have not seen the work:
+1. A reviewer reruns your proof, criterion by criterion. If a criterion fails, the round stops there.
+2. Two hunters look for problems that no check in CI covers. They must prove each one by running it.
+3. A fresh validator for each finding tries to refute it.
+4. A verdict agent posts one verdict on the issue for your head, and turns code findings into `checagem` issues.
 
 - **`devolve`:** fix every id (the class of the bug, every occurrence) or answer it with evidence. Push, comment `<!-- autor-ia sha=<new head> -->` on the issue with one line per id, and run `revisor` again for the new head. Repeat until `limpo`.
 - **A criterion you decide not to deliver:** stop and ask the developer (AskUserQuestion). Only their recorded decision, with a new ticket for the criterion, closes it. Never a paragraph in the PR.

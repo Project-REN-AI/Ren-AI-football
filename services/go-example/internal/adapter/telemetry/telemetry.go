@@ -74,7 +74,7 @@ func Setup(ctx context.Context, serviceName string, stdout io.Writer, opts ...Op
 		resource.WithFromEnv(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("telemetry resource: %w", err)
+		return nil, fmt.Errorf("telemetry resource from OTEL_RESOURCE_ATTRIBUTES=%q: %w", os.Getenv("OTEL_RESOURCE_ATTRIBUTES"), err)
 	}
 
 	traceOptions, err := traceProviderOptions(ctx, res)

@@ -10,7 +10,10 @@ import {
   type MatchStatus,
   type MatchTeam,
   type Page,
+  type Player,
   type Season,
+  type SquadMembership,
+  type SquadPlayer,
   type Team,
   type TeamName,
   type TeamSeason,
@@ -155,6 +158,30 @@ function team(value: unknown): Team {
   };
 }
 
+function player(value: unknown): Player {
+  const fields = object(value, ["id", "name", "dateOfBirth", "nationality"], ["id", "name"]);
+  return {
+    id: text(fields["id"], ID),
+    name: text(fields["name"]),
+    ...optional("dateOfBirth", fields["dateOfBirth"], (date) => text(date, DATE)),
+    ...optional("nationality", fields["nationality"], text),
+  };
+}
+
+function squadPlayer(value: unknown): SquadPlayer {
+  const fields = object(value, ["id", "name"], ["id", "name"]);
+  return { id: text(fields["id"], ID), name: text(fields["name"]) };
+}
+
+function squadMembership(value: unknown): SquadMembership {
+  const fields = object(value, ["player", "shirtNumber", "position"], ["player"]);
+  return {
+    player: squadPlayer(fields["player"]),
+    ...optional("shirtNumber", fields["shirtNumber"], (number) => integer(number, 0)),
+    ...optional("position", fields["position"], text),
+  };
+}
+
 function page<Item>(item: Reader<Item>): Reader<Page<Item>> {
   return (value) => {
     const members = ["items", "offset", "limit", "total"];
@@ -192,4 +219,6 @@ export const CATALOG_BODIES = {
   listSeasonTeams: orNull(page(teamSummary)),
   getTeam: orNull(team),
   getMatch: orNull(match),
+  listTeamSquad: orNull(page(squadMembership)),
+  getPlayer: orNull(player),
 } as const;

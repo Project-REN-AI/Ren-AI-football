@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { Competition, Match, Page, Season, Team, TeamSummary } from "../domain/catalog";
+import type { Competition, Match, Page, Player, Season, SquadMembership, Team, TeamSummary } from "../domain/catalog";
 import type { PageRequest } from "../domain/pagination";
 import { parseProblem, type ProblemCode } from "../domain/problem";
 import { logger } from "../observability/logger";
@@ -25,6 +25,8 @@ export interface CatalogClient {
   listSeasonTeams(id: string, page: PageRequest): Promise<CatalogResult<Page<TeamSummary>>>;
   getTeam(id: string): Promise<CatalogResult<Team>>;
   getMatch(id: string): Promise<CatalogResult<Match>>;
+  listTeamSquad(id: string, season: string, page: PageRequest): Promise<CatalogResult<Page<SquadMembership>>>;
+  getPlayer(id: string): Promise<CatalogResult<Player>>;
 }
 
 type Operation = keyof typeof CATALOG_BODIES;
@@ -80,8 +82,14 @@ export function httpCatalogClient(
     operation: O,
     path: string,
     page?: PageRequest,
+    filters: Readonly<Record<string, string>> = {},
   ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
-    const query = page === undefined ? "" : `?offset=${page.offset}&limit=${page.limit}`;
+    const parameters = new URLSearchParams(filters);
+    if (page !== undefined) {
+      parameters.set("offset", String(page.offset));
+      parameters.set("limit", String(page.limit));
+    }
+    const query = parameters.size === 0 ? "" : `?${parameters.toString()}`;
     const received = await answer(`${baseUrl}${path}${query}`, timeoutMilliseconds);
     if (received === null) return UNAVAILABLE;
     if (!received.ok) return failure(received.text);
@@ -100,13 +108,15 @@ export function httpCatalogClient(
     id: string,
     path: (id: string) => string,
     page?: PageRequest,
+    filters?: Readonly<Record<string, string>>,
   ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
     if (!ID.test(id)) return Promise.resolve({ ok: false, failure: { code: notFound as ProblemCode } });
-    return read(operation, path(id), page);
+    return read(operation, path(id), page, filters);
   }
 
   const COMPETITION = "catalog.competition-not-found";
   const SEASON = "catalog.season-not-found";
+  const TEAM = "catalog.team-not-found";
   return {
     listCompetitions: (page) => read("listCompetitions", "/competitions", page),
     getCompetition: (id) => readOne("getCompetition", COMPETITION, id, (valid) => `/competitions/${valid}`),
@@ -116,7 +126,12 @@ export function httpCatalogClient(
     listSeasonMatches: (id, page) =>
       readOne("listSeasonMatches", SEASON, id, (valid) => `/seasons/${valid}/matches`, page),
     listSeasonTeams: (id, page) => readOne("listSeasonTeams", SEASON, id, (valid) => `/seasons/${valid}/teams`, page),
-    getTeam: (id) => readOne("getTeam", "catalog.team-not-found", id, (valid) => `/teams/${valid}`),
+    getTeam: (id) => readOne("getTeam", TEAM, id, (valid) => `/teams/${valid}`),
     getMatch: (id) => readOne("getMatch", "catalog.match-not-found", id, (valid) => `/matches/${valid}`),
+    listTeamSquad: (id, season, page) =>
+      ID.test(id) && !ID.test(season)
+        ? Promise.resolve({ ok: false, failure: { code: SEASON as ProblemCode } })
+        : readOne("listTeamSquad", TEAM, id, (valid) => `/teams/${valid}/squad`, page, { season }),
+    getPlayer: (id) => readOne("getPlayer", "catalog.player-not-found", id, (valid) => `/players/${valid}`),
   };
 }

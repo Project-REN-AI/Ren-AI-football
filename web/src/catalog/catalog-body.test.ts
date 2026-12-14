@@ -101,6 +101,25 @@ const INVALID: [CatalogOperation, string, Mutation][] = [
     (body) => ({ ...body, seasons: [{ ...(body["seasons"] as object[])[0], label: "Temporada" }] }),
   ],
   ["getTeam", "a crest", (body) => ({ ...body, crest: "https://example.org/crest.png" })],
+  ["listTeamSquad", "a Squad Membership without Player", (body) => ({ ...body, items: [{ shirtNumber: 7 }] })],
+  ["listTeamSquad", "a negative shirt number", (body) => ({ ...body, items: [{ ...first(body), shirtNumber: -1 }] })],
+  [
+    "listTeamSquad",
+    "a shirt number that is not an integer",
+    (body) => ({ ...body, items: [{ ...first(body), shirtNumber: 7.5 }] }),
+  ],
+  ["listTeamSquad", "an empty position", (body) => ({ ...body, items: [{ ...first(body), position: "" }] })],
+  [
+    "listTeamSquad",
+    "a Player with an extra member",
+    (body) => ({ ...body, items: [{ ...first(body), player: { ...(first(body)["player"] as object), age: 25 } }] }),
+  ],
+  ["listTeamSquad", "a Squad Membership with a Team", (body) => ({ ...body, items: [{ ...first(body), team: "x" }] })],
+  ["getPlayer", "a missing name", ({ name: _name, ...rest }) => rest],
+  ["getPlayer", "a date of birth with a time", (body) => ({ ...body, dateOfBirth: "2001-09-05T00:00:00Z" })],
+  ["getPlayer", "an empty nationality", (body) => ({ ...body, nationality: "" })],
+  ["getPlayer", "an id that is not an id", (body) => ({ ...body, id: "saka" })],
+  ["getPlayer", "an extra member", (body) => ({ ...body, height: 178 })],
 ];
 
 function firstExample(operation: CatalogOperation): Record<string, unknown> {

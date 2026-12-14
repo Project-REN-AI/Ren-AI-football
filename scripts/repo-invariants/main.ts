@@ -360,6 +360,21 @@ function imageProblems(root: string): string[] {
   });
 }
 
+const INTERNAL_ONLY_SERVICES: readonly string[] = ["ingestion"];
+
+function internalOnlyPortProblems(root: string): string[] {
+  const text = readText(root, "compose.yaml");
+  const compose = text === "" ? undefined : Bun.YAML.parse(text);
+  const composeServices = isMapping(compose) && isMapping(compose["services"]) ? compose["services"] : {};
+  return INTERNAL_ONLY_SERVICES.filter((name) => {
+    const service = composeServices[name];
+    return isMapping(service) && service["ports"] !== undefined;
+  }).map(
+    (name) =>
+      `compose.yaml: service ${name} publishes ports; its API stays on the internal network, as the StatsBomb terms forbid providing the data to third parties`,
+  );
+}
+
 const root = process.argv[2] ?? ".";
 const problems = [
   ...dependabotProblems(root),
@@ -374,6 +389,7 @@ const problems = [
   ...testNameFilterProblems(root),
   ...externalReferenceProblems(root),
   ...imageProblems(root),
+  ...internalOnlyPortProblems(root),
 ];
 if (problems.length > 0) {
   console.log("repo invariants: violated");

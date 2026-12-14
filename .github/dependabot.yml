@@ -42,7 +42,9 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: uv
-    directory: /services/python-example
+    directories:
+      - /services/python-example
+      - /services/ingestion
     schedule:
       interval: weekly
     cooldown:
@@ -74,6 +76,7 @@ updates:
       - /services/python-example
       - /services/java-example
       - /services/catalog
+      - /services/ingestion
     schedule:
       interval: weekly
     cooldown:

@@ -364,4 +364,18 @@ components:
 
     expect(exitCode).toBe(0);
   });
+
+  it("refuses ports published by the ingestion service of the Compose file", () => {
+    const compose = `services:\n  ingestion:\n    build: .\n    ports:\n      - "127.0.0.1:8085:8000"\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service ingestion publishes ports");
+  });
+
+  it("accepts an ingestion service without ports and ports on other services", () => {
+    const compose = `services:\n  ingestion:\n    build: .\n    expose: ["8000"]\n  web:\n    ports: ["127.0.0.1:3000:3000"]\n`;
+
+    expect(check({ ...BASE, "compose.yaml": compose })).toMatchObject({ exitCode: 0 });
+  });
 });

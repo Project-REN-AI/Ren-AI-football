@@ -5,6 +5,8 @@ from importlib.resources import files
 
 import psycopg
 
+import ingestion.persistence
+
 _MIGRATION_FILE = re.compile(r"(?P<version>\d{4})_[a-z0-9_]+\.sql")
 _LOCK_KEY = 0x696E67657374
 _CREATE_HISTORY = (
@@ -23,7 +25,7 @@ class Migration:
 def migrations() -> list[Migration]:
     """Return the versioned migrations packaged with the service, by version."""
     found = []
-    for resource in files("ingestion.persistence").joinpath("migrations").iterdir():
+    for resource in files(ingestion.persistence).joinpath("migrations").iterdir():
         if matched := _MIGRATION_FILE.fullmatch(resource.name):
             found.append(Migration(int(matched["version"]), resource.name, resource.read_text()))
     return sorted(found, key=lambda migration: migration.version)

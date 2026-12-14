@@ -31,6 +31,8 @@ try {
   await step("match", () => h1("Partida"));
   await page.getByRole("link", { name: "Arsenal FC" }).click();
   await step("team", () => h1("Arsenal"));
+  await page.getByRole("table", { name: "Elenco" }).getByRole("link", { name: "Bukayo Saka" }).click();
+  await step("player", () => page.getByRole("table", { name: "Elencos" }).waitFor());
   await page.goto(url + "/matches/00000000-0000-4000-8000-000000000000");
   await step("match-not-found", () => page.waitForLoadState("networkidle"));
 } finally { await browser.close(); }

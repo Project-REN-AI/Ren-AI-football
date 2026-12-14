@@ -63,11 +63,16 @@ class PlayerHttpTest {
   private static final String STATSBOMB = "statsbomb";
   private static final String ONE = "/players/{id}";
   private static final String SQUAD = "/teams/{id}/squad";
+  private static final String SQUADS = "/players/{id}/squads";
   private static final String UNKNOWN = "01900000-0000-7000-8000-0000000000aa";
   private static final String NAME = "name";
   private static final String STATUS = "status";
   private static final String CODE = "code";
   private static final String PLAYER = "player";
+  private static final String TEAM = "team";
+  private static final String SHIRT_NUMBER = "shirtNumber";
+  private static final String SQUADS_OF = "/squads";
+  private static final String SEASON_KEY = "season";
   private static final String PLAYERS = "/players/";
   private static final String TEAMS = "/teams/";
   private static final String SAKA_NAME = "Bukayo Saka";
@@ -165,7 +170,7 @@ class PlayerHttpTest {
                 Map.of(
                     PLAYER,
                     Map.of("id", SAKA.id().toString(), NAME, SAKA_NAME),
-                    "shirtNumber",
+                    SHIRT_NUMBER,
                     7,
                     "position",
                     "Right Wing"),
@@ -173,7 +178,7 @@ class PlayerHttpTest {
                 Map.of(
                     PLAYER,
                     Map.of("id", JORGINHO.id().toString(), NAME, JORGINHO_NAME),
-                    "shirtNumber",
+                    SHIRT_NUMBER,
                     20)),
             0,
             50,
@@ -227,6 +232,79 @@ class PlayerHttpTest {
         .containsEntry("instance", TEAMS + ids.arsenal() + "/squad");
   }
 
+  @Test
+  void squadsOfThePlayerListTheTeamAndTheSeasonLatestSeasonFirstThenByTeamName()
+      throws IOException, InterruptedException {
+    Ids ids = syncWithSquads();
+    catalog.saveSquadMembership(
+        new SquadMembership(
+            JORGINHO,
+            UUID.fromString(ids.arsenal()),
+            UUID.fromString(ids.season2024()),
+            null,
+            null));
+
+    PageBody page = page(get(SQUADS, PLAYERS + JORGINHO.id() + SQUADS_OF));
+
+    assertThat(List.of(page.items(), page.offset(), page.limit(), page.total()))
+        .containsExactly(
+            List.of(
+                Map.of(
+                    TEAM,
+                    Map.of("id", ids.arsenal(), NAME, "Arsenal FC"),
+                    SEASON_KEY,
+                    seasonBody(ids.season2025(), ids.competition(), "2025/26"),
+                    SHIRT_NUMBER,
+                    20),
+                Map.of(
+                    TEAM,
+                    Map.of("id", ids.chelsea(), NAME, "Chelsea FC"),
+                    SEASON_KEY,
+                    seasonBody(ids.season2025(), ids.competition(), "2025/26"),
+                    SHIRT_NUMBER,
+                    5,
+                    "position",
+                    "Center Defensive Midfield"),
+                Map.of(
+                    TEAM,
+                    Map.of("id", ids.arsenal(), NAME, "Arsenal FC"),
+                    SEASON_KEY,
+                    seasonBody(ids.season2024(), ids.competition(), "2024/25"))),
+            0,
+            50,
+            3);
+  }
+
+  @Test
+  void squadsOfThePlayerListThePageThatOffsetAndLimitAskFor()
+      throws IOException, InterruptedException {
+    Ids ids = syncWithSquads();
+
+    PageBody page = page(get(SQUADS, PLAYERS + JORGINHO.id() + "/squads?offset=1&limit=1"));
+
+    assertThat(List.of(teamIds(page), page.offset(), page.limit(), page.total()))
+        .containsExactly(List.of(ids.chelsea()), 1, 1, 2);
+  }
+
+  @Test
+  void playerWithoutSquadHasAnEmptyPage() throws IOException, InterruptedException {
+    catalog.savePlayer(SAKA, new ExternalReference(STATSBOMB, "3468"));
+
+    PageBody page = page(get(SQUADS, PLAYERS + SAKA.id() + SQUADS_OF));
+
+    assertThat(List.of(page.items(), page.total())).containsExactly(List.of(), 0);
+  }
+
+  @Test
+  void squadsOfUnknownPlayerAreThePlayerNotFoundProblem() throws IOException, InterruptedException {
+    Map<String, Object> problem = body(get(SQUADS, PLAYERS + UNKNOWN + SQUADS_OF));
+
+    assertThat(problem)
+        .containsEntry(STATUS, 404)
+        .containsEntry(CODE, "catalog.player-not-found")
+        .containsEntry("instance", PLAYERS + UNKNOWN + SQUADS_OF);
+  }
+
   @ParameterizedTest
   @CsvSource({
     "/players/3468, " + ONE + ", id, " + WRONG_TYPE,
@@ -234,7 +312,10 @@ class PlayerHttpTest {
     TEAMS + UNKNOWN + "/squad?season=2403, " + SQUAD + ", season, " + WRONG_TYPE,
     TEAMS + UNKNOWN + "/squad, " + SQUAD + ", season, " + MISSING,
     TEAMS + UNKNOWN + "/squad?season=" + UNKNOWN + "&limit=201, " + SQUAD + ", limit, " + RANGE,
-    TEAMS + UNKNOWN + "/squad?season=" + UNKNOWN + "&offset=-1, " + SQUAD + ", offset, " + RANGE
+    TEAMS + UNKNOWN + "/squad?season=" + UNKNOWN + "&offset=-1, " + SQUAD + ", offset, " + RANGE,
+    "/players/3468" + SQUADS_OF + ", " + SQUADS + ", id, " + WRONG_TYPE,
+    PLAYERS + UNKNOWN + "/squads?limit=0, " + SQUADS + ", limit, " + RANGE,
+    PLAYERS + UNKNOWN + "/squads?offset=-1, " + SQUADS + ", offset, " + RANGE
   })
   void invalidIdSeasonOrPageIsAnInvalidRequestNamingTheParameter(
       String path, String template, String parameter, String detail)
@@ -293,10 +374,23 @@ class PlayerHttpTest {
         arsenal.toString(),
         chelsea.toString(),
         season2025.toString(),
-        catalog.seasonReferencedBy(SEASON_2024).orElseThrow().id().toString());
+        catalog.seasonReferencedBy(SEASON_2024).orElseThrow().id().toString(),
+        catalog.seasonReferencedBy(SEASON_2025).orElseThrow().competition().toString());
   }
 
-  private record Ids(String arsenal, String chelsea, String season2025, String season2024) {}
+  private record Ids(
+      String arsenal, String chelsea, String season2025, String season2024, String competition) {}
+
+  private static Map<String, Object> seasonBody(String id, String competition, String label) {
+    return Map.of("id", id, "competition", competition, "label", label);
+  }
+
+  private static List<Object> teamIds(PageBody page) {
+    return page.items().stream()
+        .map(item -> ((Map<?, ?>) Objects.requireNonNull(item.get(TEAM))).get("id"))
+        .map(Object.class::cast)
+        .toList();
+  }
 
   private static String squadPath(String team, String season) {
     return TEAMS + team + "/squad?season=" + season;

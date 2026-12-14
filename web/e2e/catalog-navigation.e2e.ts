@@ -54,6 +54,11 @@ test(
     await page.getByRole("link", { name: "Bukayo Saka" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Bukayo Saka" })).toBeVisible();
     await expect(page.getByRole("definition")).toHaveText(["05/09/2001", "England"]);
+    await expect(page.getByRole("table", { name: "Elencos" }).getByRole("row")).toHaveText([
+      "TemporadaTimeCamisaPosição",
+      "2025/26Arsenal7Right Wing",
+      "2024/25Arsenal——",
+    ]);
     await expect(page.getByRole("contentinfo").getByRole("img", { name: "StatsBomb" })).toBeVisible();
 
     await page.goBack();

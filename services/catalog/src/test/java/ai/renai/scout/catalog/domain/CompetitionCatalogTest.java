@@ -394,6 +394,32 @@ class CompetitionCatalogTest {
   }
 
   @Test
+  void listsTheSquadsOfThePlayer() {
+    catalog.record(withSeasonAndMatches(FINISHED));
+    Player saka = new Player(FIFTH_ID, "Bukayo Saka", null, null);
+    store.savePlayer(saka, new ExternalReference("statsbomb", "3468"));
+    store.saveSquadMembership(new SquadMembership(saka, THIRD_ID, SECOND_ID, 7, "Right Wing"));
+
+    assertThat(catalog.playerSquads(FIFTH_ID, FIRST_PAGE))
+        .isEqualTo(
+            new Page<>(
+                List.of(
+                    new PlayerSquadMembership(
+                        THIRD_ID, ARSENAL_FC, catalog.season(SECOND_ID), 7, "Right Wing")),
+                FIRST_PAGE,
+                1));
+  }
+
+  @Test
+  void squadsOfUnknownPlayerAreThePlayerNotFoundError() {
+    assertThat(
+            catchThrowableOfType(
+                    PlayerNotFoundError.class, () -> catalog.playerSquads(FIFTH_ID, FIRST_PAGE))
+                .code())
+        .isEqualTo(new ProblemCode("catalog.player-not-found"));
+  }
+
+  @Test
   void recordEvictsTheCachedReadsOfWhatItRecordedAndOfTheListingOfCompetitions() {
     catalog.record(withSeasonAndMatches(FINISHED));
     List<Owner> recorded =

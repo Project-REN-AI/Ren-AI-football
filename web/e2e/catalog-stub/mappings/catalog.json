@@ -482,6 +482,49 @@
           "nationality": "England"
         }
       }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/players/5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d/squads"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "team": {
+                "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+                "name": "Arsenal"
+              },
+              "season": {
+                "id": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b",
+                "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+                "label": "2025/26"
+              },
+              "shirtNumber": 7,
+              "position": "Right Wing"
+            },
+            {
+              "team": {
+                "id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+                "name": "Arsenal"
+              },
+              "season": {
+                "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e",
+                "competition": "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f",
+                "label": "2024/25"
+              }
+            }
+          ],
+          "offset": 0,
+          "limit": 50,
+          "total": 2
+        }
+      }
     }
   ]
 }

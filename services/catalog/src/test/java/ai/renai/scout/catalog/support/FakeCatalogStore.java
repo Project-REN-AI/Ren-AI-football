@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.PlayerSquadMembership;
 import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
@@ -39,6 +40,12 @@ public final class FakeCatalogStore implements CatalogStore {
   private static final Comparator<SquadMembership> BY_PLAYER_NAME_THEN_ID =
       Comparator.comparing((SquadMembership m) -> m.player().name())
           .thenComparing(m -> m.player().id().toString());
+  private static final Comparator<PlayerSquadMembership> LATEST_SEASON_FIRST_THEN_TEAM =
+      Comparator.comparing((PlayerSquadMembership m) -> m.season().startDate())
+          .reversed()
+          .thenComparing(PlayerSquadMembership::teamName)
+          .thenComparing(m -> m.team().toString())
+          .thenComparing(m -> m.season().id().toString());
   private static final Comparator<Match> BY_START_THEN_ID =
       Comparator.comparing(Match::startsAt).thenComparing(m -> m.id().toString());
   private static final PageRequest ALL = new PageRequest(0, Integer.MAX_VALUE);
@@ -195,6 +202,26 @@ public final class FakeCatalogStore implements CatalogStore {
         squad.stream().skip(request.offset()).limit(request.limit()).toList(),
         request,
         squad.size());
+  }
+
+  @Override
+  public synchronized Page<PlayerSquadMembership> playerSquads(UUID player, PageRequest request) {
+    List<PlayerSquadMembership> squads =
+        squadMemberships.values().stream()
+            .filter(m -> m.player().id().equals(player))
+            .map(m ->
+                new PlayerSquadMembership(
+                    m.team(),
+                    teamTable.byId(m.team()).orElseThrow().currentName().name(),
+                    seasonTable.byId(m.season()).orElseThrow(),
+                    m.shirtNumber(),
+                    m.position()))
+            .sorted(LATEST_SEASON_FIRST_THEN_TEAM)
+            .toList();
+    return new Page<>(
+        squads.stream().skip(request.offset()).limit(request.limit()).toList(),
+        request,
+        squads.size());
   }
 
   private SquadMembership withPlayerAsSaved(SquadMembership membership) {

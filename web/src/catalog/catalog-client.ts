@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { Competition, Match, Page, Player, Season, SquadMembership, Team, TeamSummary } from "../domain/catalog";
+import type {
+  Competition,
+  Match,
+  Page,
+  Player,
+  PlayerSquadMembership,
+  Season,
+  SquadMembership,
+  Team,
+  TeamSummary,
+} from "../domain/catalog";
 import type { PageRequest } from "../domain/pagination";
 import { parseProblem, type ProblemCode } from "../domain/problem";
 import { logger } from "../observability/logger";
@@ -27,6 +37,7 @@ export interface CatalogClient {
   getMatch(id: string): Promise<CatalogResult<Match>>;
   listTeamSquad(id: string, season: string, page: PageRequest): Promise<CatalogResult<Page<SquadMembership>>>;
   getPlayer(id: string): Promise<CatalogResult<Player>>;
+  listPlayerSquads(id: string, page: PageRequest): Promise<CatalogResult<Page<PlayerSquadMembership>>>;
 }
 
 type Operation = keyof typeof CATALOG_BODIES;
@@ -117,6 +128,7 @@ export function httpCatalogClient(
   const COMPETITION = "catalog.competition-not-found";
   const SEASON = "catalog.season-not-found";
   const TEAM = "catalog.team-not-found";
+  const PLAYER = "catalog.player-not-found";
   return {
     listCompetitions: (page) => read("listCompetitions", "/competitions", page),
     getCompetition: (id) => readOne("getCompetition", COMPETITION, id, (valid) => `/competitions/${valid}`),
@@ -132,6 +144,8 @@ export function httpCatalogClient(
       ID.test(id) && !ID.test(season)
         ? Promise.resolve({ ok: false, failure: { code: SEASON as ProblemCode } })
         : readOne("listTeamSquad", TEAM, id, (valid) => `/teams/${valid}/squad`, page, { season }),
-    getPlayer: (id) => readOne("getPlayer", "catalog.player-not-found", id, (valid) => `/players/${valid}`),
+    getPlayer: (id) => readOne("getPlayer", PLAYER, id, (valid) => `/players/${valid}`),
+    listPlayerSquads: (id, page) =>
+      readOne("listPlayerSquads", PLAYER, id, (valid) => `/players/${valid}/squads`, page),
   };
 }

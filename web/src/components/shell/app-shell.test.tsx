@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppShell } from "./app-shell";
 
@@ -18,7 +18,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("navigation", { name: "Principal" })).not.toBeNull();
   });
 
-  it("credits the sources of the data in the footer, in words and without logos", () => {
+  it("credits the sources of the data in the footer, StatsBomb also by its logo", () => {
     render(
       <AppShell>
         <h1>Partidas</h1>
@@ -28,7 +28,7 @@ describe("AppShell", () => {
     const footer = screen.getByRole("contentinfo");
     expect(footer.textContent).toContain("Dados de eventos: StatsBomb Open Data");
     expect(footer.textContent).toContain("Football data provided by the Football-Data.org API");
-    expect(footer.querySelector("img")).toBeNull();
+    expect(within(footer).getByRole("img", { name: "StatsBomb" })).toBeDefined();
   });
 
   it("opens the menu from its button and closes it when a link is followed", () => {

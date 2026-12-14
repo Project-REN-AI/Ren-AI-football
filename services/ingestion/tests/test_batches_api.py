@@ -91,7 +91,14 @@ def test_pages_with_offset_and_limit_and_echoes_them(batches_client: TestClient)
 
 @pytest.mark.parametrize(
     ("query", "parameter"),
-    [("limit=201", "limit"), ("limit=0", "limit"), ("offset=-1", "offset"), ("state=RUNNING", "state")],
+    [
+        ("limit=201", "limit"),
+        ("limit=0", "limit"),
+        ("offset=-1", "offset"),
+        ("state=RUNNING", "state"),
+        ("competition=-1", "competition"),
+        ("season=-5", "season"),
+    ],
 )
 def test_a_parameter_outside_the_contract_is_an_invalid_request(
     batches_client: TestClient, query: str, parameter: str

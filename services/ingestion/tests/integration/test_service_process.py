@@ -41,11 +41,15 @@ def service_environment(postgres: PostgresContainer, port: int) -> dict[str, str
     }
 
 
-def answers(url: str) -> bool:
+def status(url: str) -> int | None:
     try:
-        return httpx2.get(url).status_code == 200
+        return httpx2.get(url).status_code
     except httpx2.TransportError:
-        return False
+        return None
+
+
+def answers(url: str) -> bool:
+    return status(url) == 200
 
 
 def test_starts_migrated_and_ready_with_the_default_configuration(postgres: PostgresContainer) -> None:
@@ -78,3 +82,24 @@ def test_refuses_to_start_with_an_edition_listed_twice(postgres: PostgresContain
 
     assert result.returncode != 0
     assert "editions lists more than once: competition 43 season 106" in result.stderr
+
+
+def test_stops_being_ready_but_stays_live_once_postgres_stops_answering() -> None:
+    port = free_port()
+    readyz = f"http://127.0.0.1:{port}/readyz"
+    with (
+        PostgresContainer(compose_image("postgres"), driver=None) as postgres,
+        subprocess.Popen(
+            [sys.executable, "-m", "ingestion"], env=service_environment(postgres, port), stdout=subprocess.PIPE
+        ) as service,
+    ):
+        try:
+            eventually(lambda: answers(readyz), within=timedelta(seconds=30), every=timedelta(milliseconds=100))
+            postgres.get_wrapped_container().pause()
+            eventually(lambda: status(readyz) == 503, within=timedelta(seconds=30), every=timedelta(milliseconds=200))
+            live = status(f"http://127.0.0.1:{port}/livez")
+            postgres.get_wrapped_container().unpause()
+        finally:
+            service.terminate()
+
+    assert live == 200

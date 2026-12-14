@@ -63,8 +63,8 @@ def batches_router(batches: IngestionBatchQueue) -> APIRouter:
 
     @router.get("/batches", response_model_exclude_none=True)
     def list_batches(
-        competition: int | None = None,
-        season: int | None = None,
+        competition: Annotated[int | None, Query(ge=0)] = None,
+        season: Annotated[int | None, Query(ge=0)] = None,
         state: IngestionBatchState | None = None,
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,

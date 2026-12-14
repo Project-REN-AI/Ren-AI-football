@@ -373,6 +373,14 @@ components:
     expect(output).toContain("compose.yaml: service ingestion publishes ports");
   });
 
+  it("refuses the ingestion service on the host network", () => {
+    const compose = `services:\n  ingestion:\n    build: .\n    network_mode: host\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service ingestion shares the host network");
+  });
+
   it("accepts an ingestion service without ports and ports on other services", () => {
     const compose = `services:\n  ingestion:\n    build: .\n    expose: ["8000"]\n  web:\n    ports: ["127.0.0.1:3000:3000"]\n`;
 

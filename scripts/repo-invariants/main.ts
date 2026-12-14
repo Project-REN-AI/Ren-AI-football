@@ -366,13 +366,18 @@ function internalOnlyPortProblems(root: string): string[] {
   const text = readText(root, "compose.yaml");
   const compose = text === "" ? undefined : Bun.YAML.parse(text);
   const composeServices = isMapping(compose) && isMapping(compose["services"]) ? compose["services"] : {};
-  return INTERNAL_ONLY_SERVICES.filter((name) => {
+  return INTERNAL_ONLY_SERVICES.flatMap((name) => {
     const service = composeServices[name];
-    return isMapping(service) && service["ports"] !== undefined;
-  }).map(
-    (name) =>
-      `compose.yaml: service ${name} publishes ports; its API stays on the internal network, as the StatsBomb terms forbid providing the data to third parties`,
-  );
+    if (!isMapping(service)) return [];
+    const reach = [
+      ...(service["ports"] === undefined ? [] : ["publishes ports"]),
+      ...(service["network_mode"] === "host" ? ["shares the host network"] : []),
+    ];
+    return reach.map(
+      (what) =>
+        `compose.yaml: service ${name} ${what}; its API stays on the internal network, as the StatsBomb terms forbid providing the data to third parties`,
+    );
+  });
 }
 
 const root = process.argv[2] ?? ".";

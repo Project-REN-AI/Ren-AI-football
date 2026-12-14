@@ -373,12 +373,24 @@ components:
     expect(output).toContain("compose.yaml: service ingestion publishes ports");
   });
 
-  it("refuses the ingestion service on the host network", () => {
-    const compose = `services:\n  ingestion:\n    build: .\n    network_mode: host\n`;
+  it.each([
+    ["host", "service ingestion sets network_mode"],
+    ['"service:web"', "service ingestion sets network_mode"],
+    ['"container:web"', "service ingestion sets network_mode"],
+  ])("refuses the ingestion service with network_mode %s", (mode, refusal) => {
+    const compose = `services:\n  ingestion:\n    build: .\n    network_mode: ${mode}\n  web:\n    ports: ["8000:8000"]\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("compose.yaml: service ingestion shares the host network");
+    expect(output).toContain(`compose.yaml: ${refusal}`);
+  });
+
+  it("refuses a service that joins the network of the ingestion service", () => {
+    const compose = `services:\n  ingestion:\n    build: .\n  proxy:\n    network_mode: "service:ingestion"\n    ports: ["8000:8000"]\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service proxy shares the network of ingestion");
   });
 
   it("accepts an ingestion service without ports and ports on other services", () => {

@@ -121,7 +121,13 @@ export async function serveFakeGitHub(world: readonly FakeIssue[] | FakeWorld) {
   };
 
   const server = createServer((request, response) => {
-    void route(request.method ?? "GET", new URL(request.url ?? "/", "http://localhost"), request).then((json) => {
+    const method = request.method ?? "GET";
+    if (method !== "GET" && !(request.headers["content-type"] ?? "").startsWith("application/json")) {
+      response.writeHead(415, { "content-type": "application/json" });
+      response.end(JSON.stringify({ message: "Unsupported Media Type" }));
+      return;
+    }
+    void route(method, new URL(request.url ?? "/", "http://localhost"), request).then((json) => {
       response.writeHead(json === undefined ? 404 : 200, { "content-type": "application/json" });
       response.end(JSON.stringify(json ?? { message: "Not Found" }));
     });

@@ -118,7 +118,11 @@ export class GitHub {
   #request(method: string, path: string, body?: unknown): Promise<Response> {
     return fetch(`${this.#config.apiUrl}/repos/${this.#config.repository}/${path}`, {
       method,
-      headers: { authorization: `Bearer ${this.#config.token}`, accept: "application/vnd.github+json" },
+      headers: {
+        authorization: `Bearer ${this.#config.token}`,
+        accept: "application/vnd.github+json",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }

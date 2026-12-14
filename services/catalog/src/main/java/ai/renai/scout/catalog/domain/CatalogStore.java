@@ -120,6 +120,14 @@ public interface CatalogStore {
   Page<SquadMembership> squad(UUID team, UUID season, PageRequest request);
 
   /**
+   * Returns the page {@code request} asks for of the squad memberships of the player with the id
+   * {@code player}, each with its team, by its current name, and its season, as saved: the season
+   * that starts last first, then by the current name of the team, by the id of the team and by the
+   * id of the season.
+   */
+  Page<PlayerSquadMembership> playerSquads(UUID player, PageRequest request);
+
+  /**
    * Keeps {@code match}, of a season and between teams already saved, replacing what was saved
    * before under its id, and links {@code reference} to it. Either both changes are kept or neither
    * is.

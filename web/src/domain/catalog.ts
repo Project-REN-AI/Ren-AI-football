@@ -94,6 +94,14 @@ export interface SquadMembership {
   readonly position?: string;
 }
 
+/** A Squad Membership seen from its Player: the Team, with its current name, and the Season; no shirt number or position when the Data Provider omits them. */
+export interface PlayerSquadMembership {
+  readonly team: TeamSummary;
+  readonly season: TeamSeason;
+  readonly shirtNumber?: number;
+  readonly position?: string;
+}
+
 /** The most items a page of a listing of the catalog can hold. */
 export const MAX_PAGE_LIMIT = 200;
 

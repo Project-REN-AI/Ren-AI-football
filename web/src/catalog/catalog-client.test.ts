@@ -38,6 +38,7 @@ const CALLS: Record<CatalogOperation, (catalog: CatalogClient) => Promise<Catalo
   getMatch: (catalog) => catalog.getMatch(ID),
   listTeamSquad: (catalog) => catalog.listTeamSquad(ID, SEASON_ID, { offset: 0, limit: 50 }),
   getPlayer: (catalog) => catalog.getPlayer(ID),
+  listPlayerSquads: (catalog) => catalog.listPlayerSquads(ID, { offset: 0, limit: 50 }),
 };
 
 function requestPath(operation: CatalogOperation): string {
@@ -59,6 +60,7 @@ const NOT_FOUND = (
     "listSeasonTeams",
     "getTeam",
     "getMatch",
+    "listPlayerSquads",
   ] as const
 ).flatMap((operation) =>
   catalogExamples(operation, 404).map(([, body]): [CatalogOperation, unknown] => [operation, body]),
@@ -186,6 +188,7 @@ describe("httpCatalogClient", () => {
     ["getMatch", "catalog.match-not-found"],
     ["listTeamSquad", "catalog.team-not-found"],
     ["getPlayer", "catalog.player-not-found"],
+    ["listPlayerSquads", "catalog.player-not-found"],
   ] as const)(
     "answers %s with an id that is not a Ren Football id as not found, without asking",
     async (operation, code) => {
@@ -201,6 +204,7 @@ describe("httpCatalogClient", () => {
         getMatch: () => client.getMatch("../competitions"),
         listTeamSquad: () => client.listTeamSquad("../competitions", SEASON_ID, { offset: 0, limit: 50 }),
         getPlayer: () => client.getPlayer("../competitions"),
+        listPlayerSquads: () => client.listPlayerSquads("../competitions", { offset: 0, limit: 50 }),
       }[operation];
 
       expect(await call()).toEqual({ ok: false, failure: { code } });

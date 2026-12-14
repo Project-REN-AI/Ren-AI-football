@@ -73,6 +73,27 @@ export interface Team {
   readonly seasons: readonly TeamSeason[];
 }
 
+/** A Player; the date of birth, a calendar date, and the nationality are absent when the Data Provider omits them. */
+export interface Player {
+  readonly id: string;
+  readonly name: string;
+  readonly dateOfBirth?: string;
+  readonly nationality?: string;
+}
+
+/** The Player of a Squad Membership: its id and its name. */
+export interface SquadPlayer {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** The link of a Player with a Team in a Season; no shirt number or position when the Data Provider omits them. */
+export interface SquadMembership {
+  readonly player: SquadPlayer;
+  readonly shirtNumber?: number;
+  readonly position?: string;
+}
+
 /** The most items a page of a listing of the catalog can hold. */
 export const MAX_PAGE_LIMIT = 200;
 

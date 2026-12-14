@@ -28,6 +28,8 @@ export const CATALOG_OPERATIONS = [
   "listSeasonTeams",
   "getTeam",
   "getMatch",
+  "listTeamSquad",
+  "getPlayer",
 ] as const;
 
 export type CatalogOperation = (typeof CATALOG_OPERATIONS)[number];

@@ -114,9 +114,9 @@ As skills desse fluxo ficam em `.claude/skills/`, e o plugin pstack que o `/impl
 
 ## Branches
 
-- `develop` é integração e branch padrão. Branch de trabalho nasce dela e volta por PR com **squash**, pela merge queue. Nada entra por push direto, documentação inclusive.
+- `develop` é integração e branch padrão. Branch de trabalho nasce dela e volta por PR pela merge queue, com **rebase** de um único commit: antes do PR, a branch vira um commit só em cima da `develop`, com autor e committer `Gabriel Machado <gmomenezes@gmail.com>`, para o autor sobreviver ao merge (o squash grava o autor do PR). Nada entra por push direto, documentação inclusive.
 - `main` é release: atualizada só por PR de release, com merge commit, seguido de tag `v0.N.0`.
-- O título do PR vira a mensagem do commit na `develop`: inglês, Conventional Commits.
+- A mensagem desse commit único é o título do PR: inglês, Conventional Commits.
 
 ## Arquitetura (alvo)
 

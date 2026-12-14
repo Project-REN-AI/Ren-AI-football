@@ -68,7 +68,7 @@ This session wrote the code, so it does not judge it. With the branch pushed and
 
 ## 7. Commit
 
-Commits are English, Conventional Commits, scoped by module: `feat(match-service): derive the scoreboard from match events`. A single-commit branch is fine; the PR is squashed.
+Commits are English, Conventional Commits, scoped by module: `feat(match-service): derive the scoreboard from match events`. Commit as you like while working; the fila folds the branch into one commit before the PR, and that commit is what lands on `develop`.
 
 ## 8. Enter the fila
 

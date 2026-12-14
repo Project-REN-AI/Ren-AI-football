@@ -393,6 +393,39 @@ components:
     expect(output).toContain("compose.yaml: service proxy shares the network of ingestion");
   });
 
+  it.each([
+    ["ports", 'ports: ["8000:8000"]', "service ingestion publishes ports"],
+    ["network_mode", "network_mode: host", "service ingestion sets network_mode"],
+  ])("refuses %s the ingestion service takes from the service it extends", (_, key, refusal) => {
+    const compose = `services:\n  base:\n    ${key}\n  middle:\n    extends: base\n  ingestion:\n    build: .\n    extends:\n      service: middle\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(`compose.yaml: ${refusal}`);
+  });
+
+  it("refuses an ingestion service that extends a service of another file", () => {
+    const compose = `services:\n  ingestion:\n    build: .\n    extends:\n      file: other.yaml\n      service: api\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service ingestion extends a service of another file");
+  });
+
+  it("refuses a service that joins the network of the ingestion service through the service it extends", () => {
+    const compose = `services:\n  joiner:\n    network_mode: "service:ingestion"\n  proxy:\n    extends: joiner\n  ingestion:\n    build: .\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service proxy shares the network of ingestion");
+  });
+
+  it("accepts an ingestion service that extends a service without ports nor network_mode, even in a cycle", () => {
+    const compose = `services:\n  a:\n    extends: ingestion\n    mem_limit: 256m\n  ingestion:\n    build: .\n    extends: a\n`;
+
+    expect(check({ ...BASE, "compose.yaml": compose })).toMatchObject({ exitCode: 0 });
+  });
+
   it("accepts an ingestion service without ports and ports on other services", () => {
     const compose = `services:\n  ingestion:\n    build: .\n    expose: ["8000"]\n  web:\n    ports: ["127.0.0.1:3000:3000"]\n`;
 

@@ -147,8 +147,8 @@ jobs:
       - if: ${{ matrix.target.language == 'go' }}
         name: Install Go, golangci-lint, go-arch-lint and govulncheck
         env:
-          GO_VERSION: 1.27.4
-          GO_SHA256: 7ecd542f86ccbbb5017de33ac529872bc48c71f4edb658d63a18d2206f482b9b
+          GO_VERSION: 1.27.5
+          GO_SHA256: 4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476
           GOLANGCI_LINT_VERSION: v2.15.0
           GO_ARCH_LINT_VERSION: v1.19.2
           GOVULNCHECK_VERSION: v1.10.0

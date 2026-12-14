@@ -86,6 +86,7 @@ class CatalogCacheHttpTest {
   private static final UUID AWAY_TEAM = UUID.fromString("01900000-0000-7000-8000-0000000000c4");
   private static final UUID MATCH = UUID.fromString("01900000-0000-7000-8000-0000000000c5");
   private static final UUID PLAYER = UUID.fromString("01900000-0000-7000-8000-0000000000c6");
+  private static final String PLAYER_SQUADS = "/players/" + PLAYER + "/squads";
   private static final String REQUEST_DURATION = "http.server.request.duration";
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
   private static final ExternalReference PREMIER_LEAGUE =
@@ -151,6 +152,38 @@ class CatalogCacheHttpTest {
             Map.of("regularTime", Map.of("home", 4, "away", 2)),
             secondSync.toString(),
             secondSync.toString());
+  }
+
+  @Test
+  void readAfterTheSyncShowsTheRenamedTeamInTheSquadsOfThePlayerDespiteTheCache()
+      throws IOException, InterruptedException {
+    cacheTheSquadsOfThePlayerAfterTheFirstSync();
+    dataProvider.provide(
+        PL,
+        premierLeague(
+            "Arsenal Women FC", LocalDate.parse("2026-05-24"), MatchStatus.SCHEDULED, null));
+    clock.advance(Duration.ofHours(1));
+
+    sync();
+
+    assertThat(items(PLAYER_SQUADS).getFirst().get("team"))
+        .isEqualTo(Map.of(ID, HOME_TEAM.toString(), NAME, "Arsenal Women FC"));
+  }
+
+  @Test
+  void readAfterTheSyncShowsTheNewLabelOfTheSeasonInTheSquadsOfThePlayerDespiteTheCache()
+      throws IOException, InterruptedException {
+    cacheTheSquadsOfThePlayerAfterTheFirstSync();
+    dataProvider.provide(
+        PL,
+        premierLeague("Arsenal FC", LocalDate.parse("2025-12-20"), MatchStatus.SCHEDULED, null));
+    clock.advance(Duration.ofHours(1));
+
+    sync();
+
+    assertThat(items(PLAYER_SQUADS).getFirst().get("season"))
+        .isEqualTo(
+            Map.of(ID, SEASON.toString(), "competition", COMPETITION.toString(), "label", "2025"));
   }
 
   @Test
@@ -225,7 +258,8 @@ class CatalogCacheHttpTest {
         Arguments.of("/teams/" + HOME_TEAM + "/squad?season=" + SEASON, team),
         Arguments.of(
             "/players/" + PLAYER,
-            new CatalogChanged(CatalogChanged.Entity.PLAYER, PLAYER, null, null)));
+            new CatalogChanged(CatalogChanged.Entity.PLAYER, PLAYER, null, null)),
+        Arguments.of("/players/" + PLAYER + "/squads", CatalogChanged.player(PLAYER)));
   }
 
   @ParameterizedTest
@@ -308,20 +342,31 @@ class CatalogCacheHttpTest {
     await().atMost(Duration.ofSeconds(10)).until(() -> !lock.held());
   }
 
+  private void cacheTheSquadsOfThePlayerAfterTheFirstSync()
+      throws IOException, InterruptedException {
+    keepOneOfEachEntity();
+    dataProvider.provide(PL, premierLeague(MatchStatus.SCHEDULED, null));
+    sync();
+    get(PLAYER_SQUADS);
+  }
+
   private static ProvidedCompetition premierLeague(
       MatchStatus status, @Nullable MatchResult result) {
+    return premierLeague("Arsenal FC", LocalDate.parse("2026-05-24"), status, result);
+  }
+
+  private static ProvidedCompetition premierLeague(
+      String homeTeam, LocalDate seasonEnd, MatchStatus status, @Nullable MatchResult result) {
     return new ProvidedCompetition(
         PREMIER_LEAGUE,
         "Premier League",
         "England",
-        List.of(
-            new ProvidedSeason(
-                SEASON_2025, LocalDate.parse("2025-08-15"), LocalDate.parse("2026-05-24"))),
+        List.of(new ProvidedSeason(SEASON_2025, LocalDate.parse("2025-08-15"), seasonEnd)),
         List.of(
             new ProvidedMatch(
                 new ExternalReference(FOOTBALL_DATA, "537785"),
                 SEASON_2025,
-                new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "57"), "Arsenal FC"),
+                new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "57"), homeTeam),
                 new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "61"), "Chelsea FC"),
                 Instant.parse("2025-08-15T19:00:00Z"),
                 status,

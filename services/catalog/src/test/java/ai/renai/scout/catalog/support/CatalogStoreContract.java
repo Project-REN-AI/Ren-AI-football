@@ -15,6 +15,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.PlayerSquadMembership;
 import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
@@ -81,6 +82,8 @@ public abstract class CatalogStoreContract {
   private static final ExternalReference SEASON_2024_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2287");
   private static final String ARSENAL_FC = "Arsenal FC";
+  private static final String ARSENAL_NAME = "Arsenal";
+  private static final String RIGHT_WING = "Right Wing";
   private static final ExternalReference ARSENAL_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "57");
   private static final ExternalReference CHELSEA_REFERENCE =
@@ -88,7 +91,7 @@ public abstract class CatalogStoreContract {
   private static final Instant FIRST_SYNC = Instant.parse("2025-07-01T03:00:00.123456Z");
   private static final Instant RENAMING_SYNC = Instant.parse("2025-10-01T03:00:00Z");
   private static final Team ARSENAL_TEAM =
-      Team.named(UUID.fromString("01900000-0000-7000-8000-000000000031"), "Arsenal", FIRST_SYNC);
+      Team.named(UUID.fromString("01900000-0000-7000-8000-000000000031"), ARSENAL_NAME, FIRST_SYNC);
   private static final Team CHELSEA_TEAM =
       Team.named(UUID.fromString("01900000-0000-7000-8000-000000000032"), "Chelsea", FIRST_SYNC);
   private static final UUID ARSENAL = ARSENAL_TEAM.id();
@@ -589,7 +592,7 @@ public abstract class CatalogStoreContract {
     assertThat(store.team(ARSENAL).map(Team::names))
         .contains(
             List.of(
-                new TeamName("Arsenal", FIRST_SYNC, RENAMING_SYNC),
+                new TeamName(ARSENAL_NAME, FIRST_SYNC, RENAMING_SYNC),
                 new TeamName(ARSENAL_FC, RENAMING_SYNC, null)));
   }
 
@@ -720,7 +723,7 @@ public abstract class CatalogStoreContract {
   void listsTheSquadOfOneTeamInOneSeasonByPlayerNameOnePageAtTimeWithTheTotal() {
     CatalogStore store = withPlayers();
     store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
-    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, "Right Wing");
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, RIGHT_WING);
     SquadMembership rice = new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), null, null);
     SquadMembership jorginho =
         new SquadMembership(JORGINHO, ARSENAL, SEASON_2025.id(), 20, "Center Defensive Midfield");
@@ -777,8 +780,7 @@ public abstract class CatalogStoreContract {
   void savingTheSameSquadMembershipAgainReplacesItsShirtNumberAndPosition() {
     CatalogStore store = withPlayers();
     SquadMembership moved = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), null, "Left Wing");
-    store.saveSquadMembership(
-        new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, "Right Wing"));
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, RIGHT_WING));
 
     store.saveSquadMembership(moved);
 
@@ -796,6 +798,64 @@ public abstract class CatalogStoreContract {
 
     assertThat(store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items())
         .containsExactly(new SquadMembership(corrected, ARSENAL, SEASON_2025.id(), 7, null));
+  }
+
+  @Test
+  void listsTheSquadsOfOnePlayerLatestSeasonFirstThenByTeamNameOnePageAtTimeWithTheTotal() {
+    CatalogStore store = withPlayers();
+    store.saveSeason(SEASON_2024, SEASON_2024_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, CHELSEA, SEASON_2025.id(), null, null));
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2024.id(), 87, null));
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, RIGHT_WING));
+    store.saveSquadMembership(new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), 41, null));
+
+    assertThat(
+            List.of(
+                store.playerSquads(SAKA.id(), new PageRequest(0, 2)),
+                store.playerSquads(SAKA.id(), new PageRequest(2, 2)),
+                store.playerSquads(JORGINHO.id(), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(
+                List.of(
+                    new PlayerSquadMembership(ARSENAL, ARSENAL_NAME, SEASON_2025, 7, RIGHT_WING),
+                    new PlayerSquadMembership(CHELSEA, "Chelsea", SEASON_2025, null, null)),
+                new PageRequest(0, 2),
+                3),
+            new Page<>(
+                List.of(new PlayerSquadMembership(ARSENAL, ARSENAL_NAME, SEASON_2024, 87, null)),
+                new PageRequest(2, 2),
+                3),
+            new Page<>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void listsTheSquadsOfOnePlayerWithTheCurrentNameOfEachTeamAndEachSeasonAsSaved() {
+    CatalogStore store = withPlayers();
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    Season moved =
+        new Season(
+            SEASON_2025.id(),
+            PREMIER_LEAGUE.id(),
+            LocalDate.parse("2025-08-16"),
+            LocalDate.parse("2026-05-31"));
+
+    store.saveTeam(ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC), ARSENAL_REFERENCE);
+    store.saveSeason(moved, SEASON_2025_REFERENCE);
+
+    assertThat(store.playerSquads(SAKA.id(), FIRST_PAGE).items())
+        .containsExactly(new PlayerSquadMembership(ARSENAL, ARSENAL_FC, moved, 7, null));
+  }
+
+  @Test
+  void listsTheSquadsOfOnePlayerInTeamsWithTheSameNameByTeamId() {
+    CatalogStore store = withPlayers();
+    store.saveTeam(CHELSEA_TEAM.renamed(ARSENAL_NAME, RENAMING_SYNC), CHELSEA_REFERENCE);
+    store.saveSquadMembership(new SquadMembership(SAKA, CHELSEA, SEASON_2025.id(), null, null));
+    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), null, null));
+
+    assertThat(store.playerSquads(SAKA.id(), FIRST_PAGE).items())
+        .extracting(PlayerSquadMembership::team)
+        .containsExactly(ARSENAL, CHELSEA);
   }
 
   @Test

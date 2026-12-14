@@ -120,6 +120,35 @@ const INVALID: [CatalogOperation, string, Mutation][] = [
   ["getPlayer", "an empty nationality", (body) => ({ ...body, nationality: "" })],
   ["getPlayer", "an id that is not an id", (body) => ({ ...body, id: "saka" })],
   ["getPlayer", "an extra member", (body) => ({ ...body, height: 178 })],
+  [
+    "listPlayerSquads",
+    "a Squad Membership without Team",
+    (body) => {
+      const { team: _team, ...membership } = first(body);
+      return { ...body, items: [membership] };
+    },
+  ],
+  [
+    "listPlayerSquads",
+    "a Season without Competition",
+    (body) => ({ ...body, items: [{ ...first(body), season: { id: SEASON_ID, label: "2025/26" } }] }),
+  ],
+  [
+    "listPlayerSquads",
+    "a Team with an extra member",
+    (body) => ({ ...body, items: [{ ...first(body), team: { ...(first(body)["team"] as object), crest: "x.png" } }] }),
+  ],
+  [
+    "listPlayerSquads",
+    "a negative shirt number",
+    (body) => ({ ...body, items: [{ ...first(body), shirtNumber: -1 }] }),
+  ],
+  ["listPlayerSquads", "an empty position", (body) => ({ ...body, items: [{ ...first(body), position: "" }] })],
+  [
+    "listPlayerSquads",
+    "a Player in place of the Team",
+    (body) => ({ ...body, items: [{ ...first(body), player: "x" }] }),
+  ],
 ];
 
 function firstExample(operation: CatalogOperation): Record<string, unknown> {

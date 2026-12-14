@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.PlayerSquadMembership;
 import ai.renai.scout.catalog.domain.ReferencedEntity;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SquadMembership;
@@ -76,6 +77,8 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static final String NAME = "name";
   private static final String SEASON_PARAMETER = "season";
   private static final String TEAM_PARAMETER = "team";
+  private static final String PLAYER_PARAMETER = "player";
+  private static final String TEAM_ID = "team_id";
   private static final String LIMIT = "limit";
   private static final String OFFSET = "offset";
   private static final String DATA_PROVIDER = "dataProvider";
@@ -241,7 +244,7 @@ public final class PostgresCatalogStore implements CatalogStore {
                   .param(SEASON_PARAMETER, season)
                   .param(LIMIT, request.limit())
                   .param(OFFSET, request.offset())
-                  .query((row, number) -> row.getObject("team_id", UUID.class))
+                  .query((row, number) -> row.getObject(TEAM_ID, UUID.class))
                   .list();
           long total =
               jdbc.sql("select count(*) from season_teams where season_id = :season")
@@ -322,7 +325,7 @@ public final class PostgresCatalogStore implements CatalogStore {
                 + " values (:player, :team, :season, :shirtNumber, :position)"
                 + " on conflict (team_id, season_id, player_id) do update"
                 + " set shirt_number = excluded.shirt_number, position = excluded.position")
-        .param("player", membership.player().id())
+        .param(PLAYER_PARAMETER, membership.player().id())
         .param(TEAM_PARAMETER, membership.team())
         .param(SEASON_PARAMETER, membership.season())
         .param("shirtNumber", membership.shirtNumber())
@@ -340,6 +343,21 @@ public final class PostgresCatalogStore implements CatalogStore {
         Map.of(TEAM_PARAMETER, team, SEASON_PARAMETER, season),
         request,
         PostgresCatalogStore::squadMembershipRow);
+  }
+
+  @Override
+  public Page<PlayerSquadMembership> playerSquads(UUID player, PageRequest request) {
+    return page(
+        "select sm.team_id, n.name, s.id, s.competition_id, s.start_date, s.end_date,"
+            + " sm.shirt_number, sm.position from squad_memberships sm"
+            + " join seasons s on s.id = sm.season_id"
+            + " join team_names n on n.team_id = sm.team_id and n.until is null"
+            + " where sm.player_id = :player"
+            + " order by s.start_date desc, n.name collate \"C\", sm.team_id, s.id",
+        "select count(*) from squad_memberships where player_id = :player",
+        Map.of(PLAYER_PARAMETER, player),
+        request,
+        PostgresCatalogStore::playerSquadMembershipRow);
   }
 
   @Override
@@ -509,7 +527,7 @@ public final class PostgresCatalogStore implements CatalogStore {
   public List<SquadMembership> squadMembershipsOf(UUID player) {
     return jdbc.sql(
             SQUAD_COLUMNS + " where sm.player_id = :player order by sm.team_id, sm.season_id")
-        .param("player", player)
+        .param(PLAYER_PARAMETER, player)
         .query(PostgresCatalogStore::squadMembershipRow)
         .list();
   }
@@ -573,7 +591,7 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static NamedTeam namedTeamRow(ResultSet row, int number) throws SQLException {
     OffsetDateTime until = row.getObject("until", OffsetDateTime.class);
     return new NamedTeam(
-        row.getObject("team_id", UUID.class),
+        row.getObject(TEAM_ID, UUID.class),
         new TeamName(
             row.getString(NAME),
             row.getObject("since", OffsetDateTime.class).toInstant(),
@@ -606,8 +624,18 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static SquadMembership squadMembershipRow(ResultSet row, int number) throws SQLException {
     return new SquadMembership(
         playerRow(row, number),
-        row.getObject("team_id", UUID.class),
+        row.getObject(TEAM_ID, UUID.class),
         row.getObject("season_id", UUID.class),
+        row.getObject("shirt_number", Integer.class),
+        row.getString("position"));
+  }
+
+  private static PlayerSquadMembership playerSquadMembershipRow(ResultSet row, int number)
+      throws SQLException {
+    return new PlayerSquadMembership(
+        row.getObject(TEAM_ID, UUID.class),
+        row.getString(NAME),
+        seasonRow(row, number),
         row.getObject("shirt_number", Integer.class),
         row.getString("position"));
   }

@@ -30,6 +30,7 @@ export const CATALOG_OPERATIONS = [
   "getMatch",
   "listTeamSquad",
   "getPlayer",
+  "listPlayerSquads",
 ] as const;
 
 export type CatalogOperation = (typeof CATALOG_OPERATIONS)[number];

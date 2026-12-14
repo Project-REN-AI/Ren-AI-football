@@ -132,8 +132,10 @@ public final class DataProviderPurge {
           do {
             page = store.teams(id, new PageRequest(offset, ENTITIES_PER_READ));
             page.items()
-                .forEach(
-                    team -> changes.add(CatalogChanged.team(team.id(), id, season.competition())));
+                .forEach(team -> {
+                  changes.add(CatalogChanged.team(team.id(), id, season.competition()));
+                  changes.addAll(squadPlayerChanges(team.id(), id));
+                });
             offset += ENTITIES_PER_READ;
           } while (offset < page.total());
         });
@@ -153,7 +155,21 @@ public final class DataProviderPurge {
     changes.add(CatalogChanged.team(id));
     for (Season season : store.seasonsOf(id)) {
       changes.add(CatalogChanged.team(id, season.id(), season.competition()));
+      changes.addAll(squadPlayerChanges(id, season.id()));
     }
+    return changes;
+  }
+
+  private List<CatalogChanged> squadPlayerChanges(UUID team, UUID season) {
+    List<CatalogChanged> changes = new ArrayList<>();
+    Page<SquadMembership> page;
+    int offset = 0;
+    do {
+      page = store.squad(team, season, new PageRequest(offset, ENTITIES_PER_READ));
+      page.items()
+          .forEach(membership -> changes.add(CatalogChanged.player(membership.player().id())));
+      offset += ENTITIES_PER_READ;
+    } while (offset < page.total());
     return changes;
   }
 

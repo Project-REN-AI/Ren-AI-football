@@ -5,8 +5,8 @@ info:
   version: 0.1.0
   description: >-
     Public read API of the football catalog: Competitions, their Seasons, the Teams and the Matches
-    of each Season, the Players and the Squad of each Team in a Season, identified by their Ren
-    Football id.
+    of each Season, the Players, the Squad of each Team in a Season and the Squads of each Player,
+    identified by their Ren Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
     the Catalog Sync and the purge of a Data Provider, are served only on the management port of the
     service, which the Compose file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
@@ -355,6 +355,70 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /players/{id}/squads:
+    get:
+      operationId: listPlayerSquads
+      summary: >-
+        Lists the Squad Memberships of one Player, one per Team and Season, the Season that starts
+        last first, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: >-
+            The page of Squad Memberships of the Player, by the Season that starts last first, then
+            by the current name of the Team and then by its id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerSquadMembershipPage"
+              examples:
+                squads:
+                  value:
+                    items:
+                      - team: { id: 3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b, name: Arsenal FC }
+                        season:
+                          id: 7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b
+                          competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                          label: "2025/26"
+                        shirtNumber: 7
+                        position: Right Wing
+                      - team: { id: 3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b, name: Arsenal FC }
+                        season:
+                          id: 3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e
+                          competition: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                          label: "2024/25"
+                    offset: 0
+                    limit: 50
+                    total: 2
+                none:
+                  value:
+                    items: []
+                    offset: 0
+                    limit: 50
+                    total: 0
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Player has the id: catalog.player-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                notFound:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.player-not-found.md
+                    title: Not Found
+                    status: 404
+                    detail: No Player has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                    code: catalog.player-not-found
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /players/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c/squads
         "500":
           $ref: "#/components/responses/InternalError"
   /matches/{id}:
@@ -912,6 +976,45 @@ components:
           type: integer
           minimum: 0
           description: How many Players the Squad of the Team has in the Season.
+    PlayerSquadMembership:
+      type: object
+      description: >-
+        A Squad Membership seen from its Player: the Team, with its current name, and the Season.
+        The shirt number and the position are absent when the Data Provider does not give them.
+      required: [team, season]
+      additionalProperties: false
+      properties:
+        team:
+          $ref: "#/components/schemas/TeamSummary"
+        season:
+          $ref: "#/components/schemas/TeamSeason"
+        shirtNumber:
+          type: integer
+          minimum: 0
+        position:
+          type: string
+          minLength: 1
+          description: The position as the Data Provider gives it.
+    PlayerSquadMembershipPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerSquadMembership"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Squad Memberships the Player has.
     MatchStatus:
       type: string
       enum: [SCHEDULED, IN_PLAY, FINISHED, POSTPONED, CANCELLED]

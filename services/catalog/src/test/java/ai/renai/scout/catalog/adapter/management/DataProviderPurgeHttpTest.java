@@ -194,6 +194,44 @@ class DataProviderPurgeHttpTest {
   }
 
   @Test
+  void purgeTakesThePurgedTeamOutOfTheSquadsOfThePlayerItKeeps()
+      throws IOException, InterruptedException {
+    Team arsenal = store.teamReferencedBy(ARSENAL).orElseThrow();
+    Season season = store.seasonReferencedBy(SEASON_2025).orElseThrow();
+    store.saveSeason(season, new ExternalReference(STATSBOMB, "317"));
+    Player saka = savedPlayer();
+    store.saveSquadMembership(new SquadMembership(saka, arsenal.id(), season.id(), 7, null));
+    String squads = squadsOf(saka);
+    cacheRead(squads);
+
+    purge(PURGE_FOOTBALL_DATA);
+
+    assertThat(field(squads, TOTAL)).isEqualTo(0);
+  }
+
+  @Test
+  void purgeTakesThePurgedSeasonOutOfTheSquadsOfThePlayerItKeeps()
+      throws IOException, InterruptedException {
+    Season season = store.seasonReferencedBy(SEASON_2025).orElseThrow();
+    Team arsenalWomen =
+        Team.named(
+            UUID.fromString("01900000-0000-7000-8000-0000000000a2"),
+            "Arsenal Women FC",
+            Instant.parse("2025-07-01T00:00:00Z"));
+    store.saveTeam(arsenalWomen, new ExternalReference(STATSBOMB, "968"));
+    store.addTeamToSeason(season.id(), arsenalWomen.id());
+    Player saka = savedPlayer();
+    store.saveSquadMembership(new SquadMembership(saka, arsenalWomen.id(), season.id(), 7, null));
+    String squads = squadsOf(saka);
+    cacheRead(squads);
+
+    purge(PURGE_FOOTBALL_DATA);
+
+    assertThat(Arrays.asList(field(squads, TOTAL), store.team(arsenalWomen.id()).isPresent()))
+        .containsExactly(0, true);
+  }
+
+  @Test
   void unknownDataProviderIsTheUnknownDataProviderProblemAndPurgesNothing()
       throws IOException, InterruptedException {
     Map<String, Object> problem = body(purge("/data-providers/opta/purge"));
@@ -246,6 +284,17 @@ class DataProviderPurgeHttpTest {
         players,
         "matches",
         matches);
+  }
+
+  private Player savedPlayer() {
+    Player saka =
+        new Player(UUID.fromString("01900000-0000-7000-8000-0000000000a1"), "Saka", null, null);
+    store.savePlayer(saka, new ExternalReference(STATSBOMB, "7784"));
+    return saka;
+  }
+
+  private static String squadsOf(Player player) {
+    return "/players/" + player.id() + "/squads";
   }
 
   private Match savedMatch(ExternalReference reference) {

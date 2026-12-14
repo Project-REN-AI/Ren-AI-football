@@ -46,7 +46,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
 }
 
-/** Serves the issue routes of the GitHub REST API from in-memory issues, and exposes their state after writes. */
+/** Serves the issue routes of the GitHub REST API from in-memory issues, and exposes their state after writes. Like GitHub, it answers 415 to a write whose body is not JSON. */
 export async function serveFakeGitHub(world: readonly FakeIssue[] | FakeWorld) {
   const { issues, branches = {} }: FakeWorld = Array.isArray(world) ? { issues: world } : (world as FakeWorld);
   const pulls: FakePullRequest[] = [];
@@ -121,6 +121,11 @@ export async function serveFakeGitHub(world: readonly FakeIssue[] | FakeWorld) {
   };
 
   const server = createServer((request, response) => {
+    if (request.method !== "GET" && !String(request.headers["content-type"]).startsWith("application/json")) {
+      response.writeHead(415, { "content-type": "application/json" });
+      response.end(JSON.stringify({ message: "Unsupported Media Type" }));
+      return;
+    }
     void route(request.method ?? "GET", new URL(request.url ?? "/", "http://localhost"), request).then((json) => {
       response.writeHead(json === undefined ? 404 : 200, { "content-type": "application/json" });
       response.end(JSON.stringify(json ?? { message: "Not Found" }));

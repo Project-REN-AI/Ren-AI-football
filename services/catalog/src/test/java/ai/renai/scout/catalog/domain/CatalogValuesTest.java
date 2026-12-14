@@ -161,4 +161,20 @@ class CatalogValuesTest {
         .isThrownBy(() -> new SquadMembership(player, ID, ID, shirtNumber, position))
         .withMessageContaining(message);
   }
+
+  @ParameterizedTest
+  @CsvSource({
+    "' ', 7, Winger, blank name",
+    "Arsenal, -1, Winger, negative shirt number",
+    "Arsenal, 7, ' ', blank position"
+  })
+  void playerSquadMembershipRejectsBlankTeamNameNegativeShirtNumberOrBlankPosition(
+      String teamName, int shirtNumber, String position, String message) {
+    Season season =
+        new Season(ID, ID, LocalDate.parse("2025-08-15"), LocalDate.parse("2026-05-24"));
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new PlayerSquadMembership(ID, teamName, season, shirtNumber, position))
+        .withMessageContaining(message);
+  }
 }

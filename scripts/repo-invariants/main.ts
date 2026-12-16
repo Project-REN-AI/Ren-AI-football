@@ -360,6 +360,54 @@ function imageProblems(root: string): string[] {
   });
 }
 
+const INTERNAL_ONLY_SERVICES: readonly string[] = ["ingestion"];
+
+interface ExtendsChain {
+  readonly services: readonly Mapping[];
+  readonly otherFile: boolean;
+}
+
+function extendsChain(composeServices: Mapping, name: string): ExtendsChain {
+  const services: Mapping[] = [];
+  const seen = new Set<string>();
+  let current: string | undefined = name;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const service: unknown = composeServices[current];
+    if (!isMapping(service)) break;
+    services.push(service);
+    const base = service["extends"];
+    if (isMapping(base) && base["file"] !== undefined) return { services, otherFile: true };
+    current = typeof base === "string" ? base : isMapping(base) ? String(base["service"]) : undefined;
+  }
+  return { services, otherFile: false };
+}
+
+function internalOnlyPortProblems(root: string): string[] {
+  const text = readText(root, "compose.yaml");
+  const compose = text === "" ? undefined : Bun.YAML.parse(text);
+  const composeServices = isMapping(compose) && isMapping(compose["services"]) ? compose["services"] : {};
+  const sets = (name: string, key: string) =>
+    extendsChain(composeServices, name).services.some((service) => service[key] !== undefined);
+  const joiners = (name: string) =>
+    Object.keys(composeServices).filter((other) =>
+      extendsChain(composeServices, other).services.some((service) => service["network_mode"] === `service:${name}`),
+    );
+  return INTERNAL_ONLY_SERVICES.flatMap((name) => {
+    if (!isMapping(composeServices[name])) return [];
+    const reach = [
+      ...(sets(name, "ports") ? [`service ${name} publishes ports`] : []),
+      ...(sets(name, "network_mode") ? [`service ${name} sets network_mode`] : []),
+      ...(extendsChain(composeServices, name).otherFile ? [`service ${name} extends a service of another file`] : []),
+      ...joiners(name).map((other) => `service ${other} shares the network of ${name}`),
+    ];
+    return reach.map(
+      (what) =>
+        `compose.yaml: ${what}; its API stays on the internal network, as the StatsBomb terms forbid providing the data to third parties`,
+    );
+  });
+}
+
 const root = process.argv[2] ?? ".";
 const problems = [
   ...dependabotProblems(root),
@@ -374,6 +422,7 @@ const problems = [
   ...testNameFilterProblems(root),
   ...externalReferenceProblems(root),
   ...imageProblems(root),
+  ...internalOnlyPortProblems(root),
 ];
 if (problems.length > 0) {
   console.log("repo invariants: violated");

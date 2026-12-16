@@ -81,6 +81,22 @@ Com o `otel-lgtm`, o profile soma 2,63 GB dos 10 GB do orçamento.
 4. Abra as telas do catálogo em `http://localhost:3000/competitions`.
 5. Para parar: `docker compose --profile catalog down`.
 
+## Profile `ingestion`
+
+O profile `ingestion` sobe tudo o do `catalog` mais o serviço `ingestion` (§5), que guarda os Lotes de Ingestão do StatsBomb Open Data.
+
+| Serviço     | Porta no host | Porta no container | `mem_limit` |
+| ----------- | ------------- | ------------------ | ----------- |
+| `ingestion` | —             | `8000`             | `256m`      |
+
+- O `ingestion` não publica nenhuma porta: o §1.2.1 dos termos do StatsBomb proíbe fornecer os dados a terceiros, então a API dele só existe na rede interna do Compose (`http://ingestion:8000`). O `scripts/repo-invariants` reprova `ports:` nele.
+- O Postgres roda também o [`postgres-init.sql`](../services/ingestion/compose/postgres-init.sql) do `ingestion`, que cria o papel e o database `ingestion`. O serviço aplica na subida as migrações de `services/ingestion/src/ingestion/persistence/migrations` e só fica `healthy` com o Postgres alcançável.
+- O commit do Open Data e as edições ingeridas vêm do [`default_config.toml`](../services/ingestion/src/ingestion/default_config.toml), ou do arquivo em `INGESTION_CONFIG_FILE`. Commit ausente ou edição repetida impedem a subida.
+
+1. Suba o profile: `docker compose --profile ingestion up -d --build`.
+2. Liste os Lotes de Ingestão de dentro da rede: `docker compose exec ingestion python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/batches').read().decode())"`. O contrato está em [`contracts/ingestion/openapi.yaml`](../contracts/ingestion/openapi.yaml).
+3. Para parar: `docker compose --profile ingestion down`.
+
 ## Imagens dos testes de integração
 
-Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples` e `catalog`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples`, `catalog` e `ingestion`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.

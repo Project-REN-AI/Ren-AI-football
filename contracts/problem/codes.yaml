@@ -49,3 +49,6 @@ codes:
   - code: catalog.unknown-data-provider
     status: 422
     title: Unknown Data Provider
+  - code: ingestion.batch-not-found
+    status: 404
+    title: Ingestion Batch Not Found

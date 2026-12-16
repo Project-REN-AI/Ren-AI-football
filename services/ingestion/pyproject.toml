@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+[project]
+name = "ingestion"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.165",
+  "opentelemetry-api>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+  "opentelemetry-instrumentation-system-metrics>=0.66b3",
+  "opentelemetry-sdk>=1.45.3",
+  "psycopg[binary]>=3.3.9",
+  "uvicorn>=0.55",
+]
+
+[dependency-groups]
+dev = [
+  "coverage>=7.18",
+  "httpx2>=2.16.2",
+  "import-linter>=2.17",
+  "jsonschema>=4.26.0",
+  "mypy>=2.4",
+  "pytest>=9.2",
+  "pytest-bdd>=9.0.1",
+  "pytest-random-order>=1.2.0",
+  "pytest-xdist>=3.8",
+  "pyyaml>=6.0.4",
+  "ruff>=0.17",
+  "testcontainers[postgres]>=4.15.0",
+  "types-jsonschema>=4.26.0.20261006",
+  "types-pyyaml>=6.0.12.20261122",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+src = ["src"]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "S", "SIM", "RUF", "PT", "TID", "ANN", "ERA", "PGH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"acceptance/**" = ["S101"]
+"tests/support/ruff.py" = ["S603"]
+"tests/support/coverage.py" = ["S603"]
+"tests/support/seed.py" = ["S311"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest.mock".msg = "Mocks are banned in tests: use the Fake of the port (Fake<Port>), checked by its contract suite. See ADR-0012"
+"pytest_mock".msg = "Mocks are banned in tests: use the Fake of the port (Fake<Port>), checked by its contract suite. See ADR-0012"
+"time.sleep".msg = "Sleeping is banned in tests: poll the condition with a deadline instead"
+"testcontainers".msg = "Testcontainers needs Docker: only integration tests use it, under tests/integration. See ADR-0015"
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+addopts = ["-n", "4", "--strict-markers", "-m", "unit"]
+testpaths = ["tests", "acceptance"]
+pythonpath = ["tests"]
+
+[tool.coverage.run]
+source = ["src"]
+relative_files = true
+parallel = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+exclude_lines = []
+include_namespace_packages = true
+
+[tool.importlinter]
+root_packages = ["ingestion"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "api and adapters depend on domain, never the reverse"
+type = "layers"
+layers = ["ingestion.api", "ingestion.adapters", "ingestion.domain"]
+
+[[tool.importlinter.contracts]]
+name = "domain does not import the web framework, its models or HTTP clients"
+type = "forbidden"
+source_modules = ["ingestion.domain"]
+forbidden_modules = ["fastapi", "starlette", "pydantic", "httpx2"]
+
+[[tool.importlinter.contracts]]
+name = "domain does not import the OpenTelemetry SDK, its log bridge or the telemetry setup"
+type = "forbidden"
+source_modules = ["ingestion.domain"]
+forbidden_modules = ["opentelemetry", "ingestion.telemetry"]
+
+[[tool.importlinter.contracts]]
+name = "domain does not import its adapters or the database driver"
+type = "forbidden"
+source_modules = ["ingestion.domain"]
+forbidden_modules = ["ingestion.persistence", "ingestion.config", "psycopg"]
+
+[[tool.importlinter.contracts]]
+name = "api does not import the database adapters or the database driver"
+type = "forbidden"
+source_modules = ["ingestion.api"]
+forbidden_modules = ["ingestion.persistence", "psycopg"]

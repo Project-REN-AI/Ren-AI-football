@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import os
+import re
+from collections.abc import AsyncIterator, Iterable, Sequence
+from contextlib import asynccontextmanager
+from typing import Protocol
+
+from fastapi import FastAPI, Response
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+from ingestion.api.access_log import AccessLogMiddleware
+from ingestion.api.batches import batches_router
+from ingestion.api.problem import DependencyUnavailableError, document_problems, install_problem_handlers
+from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue
+from ingestion.telemetry import Telemetry
+
+LIVENESS_PATH = "/livez"
+READINESS_PATH = "/readyz"
+HEALTH_PATHS = frozenset({LIVENESS_PATH, READINESS_PATH})
+
+
+class ReadinessCheck(Protocol):
+    def ready(self) -> bool:
+        """Whether the dependency answers now."""
+
+
+def create_app(
+    telemetry: Telemetry, batches: IngestionBatchQueue, readiness_checks: Sequence[ReadinessCheck] = ()
+) -> FastAPI:
+    """Compose the HTTP application over ``batches``, exporting through ``telemetry``.
+
+    ``/livez`` always answers ``200``; ``/readyz`` answers ``200`` while every one of ``readiness_checks`` is ready
+    and ``503`` otherwise. Both stay out of the traces, the route metrics and the access log.
+    """
+
+    def read_readiness() -> Response:
+        if not all(check.ready() for check in readiness_checks):
+            raise DependencyUnavailableError("A dependency of the service does not answer.")
+        return Response()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        telemetry.shutdown()
+
+    app = FastAPI(title=telemetry.service_name, lifespan=lifespan)
+    app.add_middleware(AccessLogMiddleware, excluded_paths=HEALTH_PATHS)
+    install_problem_handlers(app)
+    app.get(LIVENESS_PATH)(read_liveness)
+    app.get(READINESS_PATH)(read_readiness)
+    app.include_router(batches_router(batches))
+    document_problems(app)
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=telemetry.tracer_provider,
+        meter_provider=telemetry.meter_provider,
+        excluded_urls=_excluded_urls(HEALTH_PATHS),
+    )
+    return app
+
+
+def _excluded_urls(health_paths: Iterable[str]) -> str:
+    # An explicit excluded_urls replaces the OTEL_* list instead of extending it:
+    # https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-fastapi/src/opentelemetry/instrumentation/fastapi/__init__.py
+    from_environment = os.environ.get(
+        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", os.environ.get("OTEL_PYTHON_EXCLUDED_URLS", "")
+    ).split(",")
+    exact_health_paths = [f"^[^:/]+://[^/]+{re.escape(path)}$" for path in sorted(health_paths)]
+    return ",".join(url for url in (*from_environment, *exact_health_paths) if url.strip())
+
+
+def read_liveness() -> Response:
+    return Response()

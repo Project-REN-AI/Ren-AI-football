@@ -16,6 +16,10 @@ web/.env*
 services/python-example/.venv/
 services/python-example/**/__pycache__/
 services/python-example/.*_cache/
+!services/ingestion/
+services/ingestion/.venv/
+services/ingestion/**/__pycache__/
+services/ingestion/.*_cache/
 !services/java-example/
 services/java-example/target/
 !services/catalog/

@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+openapi: 3.1.1
+info:
+  title: Ren Football ingestion
+  version: 0.1.0
+  description: >-
+    Read API of the ingestion of the StatsBomb Open Data: the Ingestion Batches, one per StatsBomb Match
+    and commit of the Open Data. Served only on the internal network: the Compose file publishes no port
+    of the service, because the StatsBomb Public Data User Agreement forbids providing the data to third
+    parties. Every error is a Problem (contracts/problem/schema.json), identified by its ProblemCode.
+  license:
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
+paths:
+  /batches:
+    get:
+      operationId: listIngestionBatches
+      summary: Lists the Ingestion Batches by StatsBomb Match, a page at a time.
+      parameters:
+        - name: competition
+          in: query
+          required: false
+          description: Keeps only the Ingestion Batches of the StatsBomb Competition with this id.
+          schema:
+            $ref: "#/components/schemas/StatsBombId"
+        - name: season
+          in: query
+          required: false
+          description: Keeps only the Ingestion Batches of the StatsBomb Season with this id.
+          schema:
+            $ref: "#/components/schemas/StatsBombId"
+        - name: state
+          in: query
+          required: false
+          description: Keeps only the Ingestion Batches in this state.
+          schema:
+            $ref: "#/components/schemas/IngestionBatchState"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Ingestion Batches the filters keep, by StatsBomb Match and then by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionBatchPage"
+              examples:
+                twoBatches:
+                  value:
+                    items:
+                      - id: 0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f
+                        match: 3857256
+                        competition: 43
+                        season: 106
+                        commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                        state: INGESTED
+                        attempts: 1
+                      - id: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                        match: 3869685
+                        competition: 43
+                        season: 106
+                        commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                        state: PENDING
+                        attempts: 1
+                        reason: The events of the Match answered 503.
+                        nextAttemptAt: "2026-12-14T18:30:00Z"
+                    offset: 0
+                    limit: 50
+                    total: 2
+                empty:
+                  value: { items: [], offset: 0, limit: 50, total: 0 }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /batches/{id}:
+    get:
+      operationId: getIngestionBatch
+      summary: Returns one Ingestion Batch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Id of the Ingestion Batch, a UUID.
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: The Ingestion Batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionBatch"
+              examples:
+                failed:
+                  value:
+                    id: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                    match: 3869685
+                    competition: 43
+                    season: 106
+                    commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                    state: FAILED
+                    attempts: 3
+                    reason: The events of the Match answered 503.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Ingestion Batch has the id: ingestion.batch-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                notFound:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/ingestion.batch-not-found.md
+                    title: Ingestion Batch Not Found
+                    status: 404
+                    detail: No Ingestion Batch has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                    code: ingestion.batch-not-found
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /batches/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  parameters:
+    offset:
+      name: offset
+      in: query
+      required: false
+      description: How many items of the listing to skip.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    limit:
+      name: limit
+      in: query
+      required: false
+      description: The most items the page carries.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+  responses:
+    InvalidRequest:
+      description: >-
+        A parameter is of the wrong type or outside its range: common.invalid-request, with one
+        errors item naming each invalid parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: "The server failed to complete the request: common.internal-error."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      description: Id of an entity of the ingestion, a lowercase UUID.
+    StatsBombId:
+      type: integer
+      minimum: 0
+      description: Id that StatsBomb gives the entity in the Open Data.
+    Instant:
+      type: string
+      format: date-time
+      pattern: "Z$"
+      description: An instant in ISO 8601, in UTC.
+    Problem:
+      $ref: "../problem/schema.json"
+    IngestionBatchState:
+      type: string
+      enum: [PENDING, INGESTED, REJECTED, FAILED]
+      description: >-
+        PENDING waits for a worker, INGESTED kept every file of the Match, REJECTED kept a file outside
+        its schema, FAILED ran out of attempts. A batch a worker holds is still PENDING.
+    IngestionBatch:
+      type: object
+      description: The ingestion of one StatsBomb Match at one commit of the Open Data.
+      required: [id, match, competition, season, commit, state, attempts]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        match:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id of the Match in StatsBomb.
+        competition:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id of the Competition in StatsBomb.
+        season:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id of the Season in StatsBomb.
+        commit:
+          type: string
+          pattern: "^[0-9a-f]{40}$"
+          description: The commit of the StatsBomb Open Data the batch reads.
+        state:
+          $ref: "#/components/schemas/IngestionBatchState"
+        attempts:
+          type: integer
+          minimum: 0
+          description: How many times a worker tried the batch and failed.
+        reason:
+          type: string
+          minLength: 1
+          description: Why the last attempt failed or the batch was rejected. Absent while there is none.
+        nextAttemptAt:
+          $ref: "#/components/schemas/Instant"
+          description: When a worker may try the batch again. Absent while no retry is scheduled.
+    IngestionBatchPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IngestionBatch"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Ingestion Batches the whole listing keeps.

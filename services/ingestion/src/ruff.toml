@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"testcontainers".msg = "Testcontainers needs Docker: only integration tests use it, under tests/integration. See ADR-0015"

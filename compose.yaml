@@ -15,7 +15,7 @@ x-example: &example
 services:
   # See ADR-0009
   otel-lgtm:
-    image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
+    image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
     mem_limit: 1536m
     ports:
       - "127.0.0.1:3001:3000"
@@ -40,7 +40,7 @@ services:
       retries: 12
 
   redis:
-    image: redis:8.4-alpine@sha256:e1569556dd85374df976fd5feaa378ea57b34cc7c8a36ac02216d39fea91688c
+    image: redis:8.12-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     profiles: [catalog, ingestion]
     mem_limit: 128m
     command: ["redis-server", "--save", "", "--appendonly", "no"]

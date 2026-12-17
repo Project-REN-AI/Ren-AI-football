@@ -37,8 +37,9 @@ def empty_database(postgres: PostgresContainer) -> str:
 
 class TestPostgresIngestionBatchQueue(IngestionBatchQueueContract):
     @pytest.fixture
-    def queue_holding(self, empty_database: str) -> QueueHolding:
+    def queue_holding(self, empty_database: str) -> Iterator[QueueHolding]:
         migrate(empty_database)
+        queues: list[PostgresIngestionBatchQueue] = []
 
         def holding(batches: list[IngestionBatch]) -> PostgresIngestionBatchQueue:
             with psycopg.connect(empty_database) as connection:
@@ -57,9 +58,13 @@ class TestPostgresIngestionBatchQueue(IngestionBatchQueueContract):
                             batch.next_attempt_at,
                         ),
                     )
-            return PostgresIngestionBatchQueue(empty_database)
+            queue = PostgresIngestionBatchQueue(empty_database)
+            queues.append(queue)
+            return queue
 
-        return holding
+        yield holding
+        for queue in queues:
+            queue.close()
 
 
 def test_migrating_applies_every_migration_once(empty_database: str) -> None:
@@ -76,9 +81,27 @@ def test_migrating_creates_the_ingestion_batches_table(empty_database: str) -> N
     assert table == "ingestion_batches"
 
 
+def test_migrating_indexes_the_pending_batches(empty_database: str) -> None:
+    migrate(empty_database)
+
+    with psycopg.connect(empty_database) as connection:
+        [(definition,)] = connection.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'ingestion_batches_pending'"
+        ).fetchall()
+    assert definition.endswith("(match, id) WHERE (state = 'PENDING'::text)")
+
+
 def test_is_ready_while_the_database_answers(empty_database: str) -> None:
-    assert PostgresIngestionBatchQueue(empty_database).ready()
+    queue = PostgresIngestionBatchQueue(empty_database)
+    try:
+        assert queue.ready()
+    finally:
+        queue.close()
 
 
 def test_is_not_ready_while_the_database_is_unreachable() -> None:
-    assert not PostgresIngestionBatchQueue(UNREACHABLE).ready()
+    queue = PostgresIngestionBatchQueue(UNREACHABLE)
+    try:
+        assert not queue.ready()
+    finally:
+        queue.close()

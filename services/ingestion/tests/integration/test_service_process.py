@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import json
 import os
 import socket
 import subprocess
@@ -6,9 +7,13 @@ import sys
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
+import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from support.compose import compose_image
 from support.ingestion_batches import COMMIT
 from support.polling import eventually
@@ -20,6 +25,10 @@ from testcontainers.core.container import DockerContainer
 
 from ingestion.config import CONFIG_FILE_VARIABLE
 from ingestion.persistence.mongo_raw_record_store import MongoRawRecordStore
+
+WITHIN = timedelta(seconds=60)
+EVERY = timedelta(milliseconds=200)
+WORLD_CUP_MATCHES = [{"match_id": 3857256}, {"match_id": 3869685}]
 
 
 @pytest.fixture(scope="module")
@@ -58,13 +67,15 @@ class Stores:
         self.mongodb = mongodb
         self.minio = minio
 
-    def environment(self) -> dict[str, str]:
+    def environment(self, name: str = "ingestion") -> dict[str, str]:
+        """The variables that point the service at the MongoDB database and the MinIO bucket both named ``name``."""
         config = self.minio.get_config()
         return {
-            "MONGODB_URL": f"{self.mongodb.get_connection_url().rstrip('/')}/ingestion?authSource=admin",
+            "MONGODB_URL": f"{self.mongodb.get_connection_url().rstrip('/')}/{name}?authSource=admin",
             "MINIO_ENDPOINT": config["endpoint"],
             "MINIO_ACCESS_KEY": config["access_key"],
             "MINIO_SECRET_KEY": config["secret_key"],
+            "MINIO_BUCKET": name.replace("_", "-"),
         }
 
 
@@ -86,18 +97,22 @@ def wiremock() -> Iterator[WireMock]:
 def service_environment(
     postgres: PostgresContainer, stores: Stores, port: int, management_port: int | None = None
 ) -> dict[str, str]:
+    """The environment of a service with a Postgres database, a MongoDB database and a MinIO bucket of its own."""
     environment = {
         name: value for name, value in os.environ.items() if not name.startswith(("PG", "OTEL_", "MONGODB_", "MINIO_"))
     }
+    database = f"ingestion_{uuid4().hex}"
+    with psycopg.connect(postgres.get_connection_url(), autocommit=True) as connection:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
     return (
         environment
-        | stores.environment()
+        | stores.environment(database)
         | {
             "PGHOST": postgres.get_container_host_ip(),
             "PGPORT": str(postgres.get_exposed_port(5432)),
             "PGUSER": postgres.username,
             "PGPASSWORD": postgres.password,
-            "PGDATABASE": postgres.dbname,
+            "PGDATABASE": database,
             "PORT": str(port),
             "MANAGEMENT_PORT": str(free_port() if management_port is None else management_port),
         }
@@ -118,7 +133,7 @@ def answers(url: str) -> bool:
 def test_starts_migrated_and_ready_with_the_default_configuration(postgres: PostgresContainer, stores: Stores) -> None:
     port = free_port()
     with subprocess.Popen(
-        [sys.executable, "-m", "ingestion"], env=service_environment(postgres, stores, port), stdout=subprocess.PIPE
+        [sys.executable, "-m", "ingestion"], env=service_environment(postgres, stores, port), stdout=subprocess.DEVNULL
     ) as service:
         try:
             eventually(
@@ -155,7 +170,9 @@ def test_stops_being_ready_but_stays_live_once_postgres_stops_answering(stores: 
     with (
         PostgresContainer(compose_image("postgres"), driver=None) as postgres,
         subprocess.Popen(
-            [sys.executable, "-m", "ingestion"], env=service_environment(postgres, stores, port), stdout=subprocess.PIPE
+            [sys.executable, "-m", "ingestion"],
+            env=service_environment(postgres, stores, port),
+            stdout=subprocess.DEVNULL,
         ) as service,
     ):
         try:
@@ -185,7 +202,7 @@ def test_plans_an_edition_on_the_management_port_from_the_open_data_url(
         CONFIG_FILE_VARIABLE: str(config),
         "OPEN_DATA_URL": wiremock.base_url,
     }
-    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.PIPE) as service:
+    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL) as service:
         try:
             eventually(
                 lambda: answers(f"http://127.0.0.1:{port}/readyz"),
@@ -226,7 +243,7 @@ def test_stops_being_ready_once_mongodb_stops_answering_but_not_once_minio_does(
         service = subprocess.Popen(
             [sys.executable, "-m", "ingestion"],
             env=service_environment(postgres, Stores(mongodb, minio), port),
-            stdout=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
         )
         try:
             eventually(lambda: answers(readyz), within=timedelta(seconds=30), every=timedelta(milliseconds=100))
@@ -242,3 +259,135 @@ def test_stops_being_ready_once_mongodb_stops_answering_but_not_once_minio_does(
             service.wait()
 
     assert (ready_without_minio, live) == (200, 200)
+
+
+def serve_world_cup_matches(wiremock: WireMock, *, events_delay: timedelta = timedelta(0)) -> None:
+    """Serve the World Cup 2022 with two Matches at ``COMMIT``: the events and the lineups of both, the events after
+    ``events_delay``, and the 360 of the first only."""
+    wiremock.reset()
+    wiremock.answer(f"/{COMMIT}/data/competitions.json", Reply(body=b'[{"competition_id": 43, "season_id": 106}]'))
+    wiremock.answer(f"/{COMMIT}/data/matches/43/106.json", Reply(body=json.dumps(WORLD_CUP_MATCHES).encode()))
+    for match in [match["match_id"] for match in WORLD_CUP_MATCHES]:
+        wiremock.answer(f"/{COMMIT}/data/events/{match}.json", Reply(body=b'[{"type": "Pass"}]', delay=events_delay))
+        wiremock.answer(f"/{COMMIT}/data/lineups/{match}.json", Reply(body=b'[{"team_id": 1}]'))
+    wiremock.answer(f"/{COMMIT}/data/three-sixty/3857256.json", Reply(body=b'[{"freeze_frame": []}]'))
+
+
+def worker_config(tmp_path: Path, workers: int) -> Path:
+    config = tmp_path / "ingestion.toml"
+    config.write_text(
+        f'open_data_commit = "{COMMIT}"\nworkers = {workers}\n[[editions]]\ncompetition = 43\nseason = 106\n'
+    )
+    return config
+
+
+def batch_states(port: int) -> list[tuple[int, str]]:
+    page = httpx2.get(f"http://127.0.0.1:{port}/batches").json()
+    return [(item["match"], item["state"]) for item in page["items"]]
+
+
+def transactions_idle_in(postgres: PostgresContainer, database: str) -> int:
+    with psycopg.connect(postgres.get_connection_url()) as connection:
+        [(idle,)] = connection.execute(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND state = 'idle in transaction'", (database,)
+        ).fetchall()
+    return int(idle)
+
+
+def test_the_workers_ingest_the_planned_batches_into_raw_records(
+    postgres: PostgresContainer, stores: Stores, wiremock: WireMock, tmp_path: Path
+) -> None:
+    serve_world_cup_matches(wiremock)
+    port, management_port = free_port(), free_port()
+    environment = service_environment(postgres, stores, port, management_port) | {
+        CONFIG_FILE_VARIABLE: str(worker_config(tmp_path, 2)),
+        "OPEN_DATA_URL": wiremock.base_url,
+    }
+    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL) as service:
+        try:
+            eventually(lambda: answers(f"http://127.0.0.1:{port}/readyz"), within=WITHIN, every=EVERY)
+            httpx2.post(f"http://127.0.0.1:{management_port}/plans").raise_for_status()
+            eventually(
+                lambda: batch_states(port) == [(3857256, "INGESTED"), (3869685, "INGESTED")], within=WITHIN, every=EVERY
+            )
+            raw_records = httpx2.get(f"http://127.0.0.1:{port}/raw-records").json()["items"]
+        finally:
+            service.terminate()
+
+    assert sorted((item["kind"], item.get("match"), item["latest"]["version"]) for item in raw_records) == [
+        ("competitions", None, 1),
+        ("events", 3857256, 1),
+        ("events", 3869685, 1),
+        ("lineups", 3857256, 1),
+        ("lineups", 3869685, 1),
+        ("matches", None, 1),
+        ("three-sixty", 3857256, 1),
+    ]
+
+
+def test_a_batch_held_by_a_killed_service_is_ingested_once_by_the_next(
+    postgres: PostgresContainer, stores: Stores, wiremock: WireMock, tmp_path: Path
+) -> None:
+    serve_world_cup_matches(wiremock, events_delay=timedelta(seconds=3))
+    port, management_port = free_port(), free_port()
+    environment = service_environment(postgres, stores, port, management_port) | {
+        CONFIG_FILE_VARIABLE: str(worker_config(tmp_path, 1)),
+        "OPEN_DATA_URL": wiremock.base_url,
+    }
+    killed = subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL)
+    try:
+        eventually(lambda: answers(f"http://127.0.0.1:{port}/readyz"), within=WITHIN, every=EVERY)
+        httpx2.post(f"http://127.0.0.1:{management_port}/plans").raise_for_status()
+        eventually(lambda: transactions_idle_in(postgres, environment["PGDATABASE"]) == 1, within=WITHIN, every=EVERY)
+    finally:
+        killed.kill()
+        killed.wait()
+    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL) as service:
+        try:
+            eventually(
+                lambda: (
+                    answers(f"http://127.0.0.1:{port}/readyz")
+                    and batch_states(port) == [(3857256, "INGESTED"), (3869685, "INGESTED")]
+                ),
+                within=WITHIN,
+                every=EVERY,
+            )
+            raw_records = httpx2.get(f"http://127.0.0.1:{port}/raw-records", params={"match": 3857256}).json()["items"]
+            versions = [
+                httpx2.get(f"http://127.0.0.1:{port}/raw-records/{item['id']}/versions").json()["total"]
+                for item in raw_records
+            ]
+        finally:
+            service.terminate()
+
+    assert sorted(item["kind"] for item in raw_records) == ["events", "lineups", "three-sixty"]
+    assert versions == [1, 1, 1]
+
+
+def test_a_terminated_service_finishes_the_batch_it_holds_and_exits_cleanly_even_if_terminated_again(
+    postgres: PostgresContainer, stores: Stores, wiremock: WireMock, tmp_path: Path
+) -> None:
+    serve_world_cup_matches(wiremock, events_delay=timedelta(seconds=3))
+    port, management_port = free_port(), free_port()
+    environment = service_environment(postgres, stores, port, management_port) | {
+        CONFIG_FILE_VARIABLE: str(worker_config(tmp_path, 1)),
+        "OPEN_DATA_URL": wiremock.base_url,
+    }
+    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL) as service:
+        try:
+            eventually(lambda: answers(f"http://127.0.0.1:{port}/readyz"), within=WITHIN, every=EVERY)
+            httpx2.post(f"http://127.0.0.1:{management_port}/plans").raise_for_status()
+            eventually(
+                lambda: transactions_idle_in(postgres, environment["PGDATABASE"]) == 1, within=WITHIN, every=EVERY
+            )
+            service.terminate()
+            eventually(lambda: status(f"http://127.0.0.1:{port}/livez") is None, within=WITHIN, every=EVERY)
+            service.terminate()
+            exit_code = service.wait(timeout=WITHIN.total_seconds())
+        finally:
+            service.kill()
+
+    with psycopg.connect(make_conninfo(postgres.get_connection_url(), dbname=environment["PGDATABASE"])) as connection:
+        states = connection.execute("SELECT match, state FROM ingestion_batches ORDER BY match").fetchall()
+    assert exit_code == 0
+    assert states == [(3857256, "INGESTED"), (3869685, "PENDING")]

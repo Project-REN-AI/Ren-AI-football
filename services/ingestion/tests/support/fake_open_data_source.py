@@ -3,7 +3,12 @@ import json
 from collections.abc import Sequence
 
 from ingestion.domain.edition import Edition
-from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileMissingError, OpenDataUnavailableError
+from ingestion.domain.open_data_source import (
+    OpenDataFile,
+    OpenDataFileKind,
+    OpenDataFileMissingError,
+    OpenDataUnavailableError,
+)
 
 
 class FakeOpenDataSource:
@@ -29,6 +34,15 @@ class FakeOpenDataSource:
         self.put(commit, OpenDataFile.matches(edition), json.dumps(listed).encode())
         served = {file.edition for (at, file) in self._files if at == commit and file.edition is not None}
         self.put_competitions(commit, sorted(served, key=lambda e: (e.competition, e.season)))
+
+    def put_match(self, commit: str, match: int, *, three_sixty: bool = True) -> None:
+        """Serve, at ``commit``, the events and the lineups of ``match``, and its 360 unless ``three_sixty`` is
+        False, each file naming its kind and the Match."""
+        kinds = [OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS]
+        if three_sixty:
+            kinds.append(OpenDataFileKind.THREE_SIXTY)
+        for kind in kinds:
+            self.put(commit, OpenDataFile.of_match(kind, match), json.dumps([{kind.value: match}]).encode())
 
     def read(self, commit: str, file: OpenDataFile) -> bytes:
         if not self.available:

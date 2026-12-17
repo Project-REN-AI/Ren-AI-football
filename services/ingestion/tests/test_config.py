@@ -66,3 +66,35 @@ def test_the_file_the_variable_names_replaces_the_default(monkeypatch: pytest.Mo
     monkeypatch.setenv(CONFIG_FILE_VARIABLE, str(path))
 
     assert load_config() == IngestionConfig("a" * 40, (Edition(55, 282),))
+
+
+def test_reads_the_workers_and_the_database_pool_size() -> None:
+    config = parse_config(f'open_data_commit = "{COMMIT}"\nworkers = 3\ndatabase_pool_size = 5\n')
+
+    assert (config.workers, config.database_pool_size) == (3, 5)
+
+
+def test_two_workers_over_four_connections_when_left_out() -> None:
+    config = parse_config(f'open_data_commit = "{COMMIT}"\n')
+
+    assert (config.workers, config.database_pool_size) == (2, 4)
+
+
+@pytest.mark.parametrize(
+    ("lines", "workers", "pool_size"),
+    [("workers = 0", 0, 4), ("workers = 4", 4, 4), ("workers = 3\ndatabase_pool_size = 2", 3, 2)],
+    ids=["no worker", "as many workers as connections", "more workers than connections"],
+)
+def test_refuses_workers_not_below_the_database_pool_size(lines: str, workers: int, pool_size: int) -> None:
+    with pytest.raises(
+        InvalidConfigError,
+        match=f"workers must be at least 1 and below database_pool_size, got workers {workers}"
+        f" and database_pool_size {pool_size}$",
+    ):
+        parse_config(f'open_data_commit = "{COMMIT}"\n{lines}\n')
+
+
+@pytest.mark.parametrize("line", ['workers = "2"', "database_pool_size = true"], ids=["workers", "pool size"])
+def test_refuses_a_worker_count_or_pool_size_that_is_not_an_integer(line: str) -> None:
+    with pytest.raises(InvalidConfigError, match="must be an integer"):
+        parse_config(f'open_data_commit = "{COMMIT}"\n{line}\n')

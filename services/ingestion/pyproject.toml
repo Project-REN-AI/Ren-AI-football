@@ -13,6 +13,7 @@ dependencies = [
   "opentelemetry-instrumentation-logging>=0.66b3",
   "opentelemetry-instrumentation-system-metrics>=0.66b3",
   "opentelemetry-sdk>=1.45.3",
+  "psycopg-pool>=3.3",
   "psycopg[binary]>=3.3.9",
   "pymongo>=4.15",
   "uvicorn>=0.55",

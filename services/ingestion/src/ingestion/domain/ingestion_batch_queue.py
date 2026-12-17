@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -37,3 +38,12 @@ class IngestionBatchQueue(Protocol):
         """Keep a new PENDING Ingestion Batch of ``edition`` at ``commit``, without attempts, for each of ``matches``
         that has none at ``commit`` yet, all at once or none, and return how many it kept. A Match has at most one
         Ingestion Batch per commit."""
+
+    def work_next(self, now: datetime, work: Callable[[IngestionBatch], IngestionBatch]) -> IngestionBatch | None:
+        """Hold the next PENDING Ingestion Batch due at ``now``, with no ``next_attempt_at`` or one not after
+        ``now``, that no other caller holds, by StatsBomb Match and then by id; pass it to ``work``, keep the batch
+        ``work`` returns in its place, its state, attempts, reason and next attempt, all in one transaction, and
+        return it. Return ``None`` without calling ``work`` when no batch is due and free.
+
+        If ``work`` raises, the batch stays as it was, it is freed and the error goes through. A holder that dies
+        frees the batch."""

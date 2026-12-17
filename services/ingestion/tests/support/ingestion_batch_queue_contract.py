@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -11,6 +11,15 @@ from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_
 
 QueueHolding = Callable[[list[IngestionBatch]], IngestionBatchQueue]
 EVERY_BATCH = IngestionBatchFilter()
+NOW = datetime(2026, 12, 14, 18, 0, tzinfo=UTC)
+
+
+class WorkFailedError(Exception):
+    """The work on a held Ingestion Batch failed."""
+
+
+def ingest(batch: IngestionBatch) -> IngestionBatch:
+    return batch.ingest()
 
 
 class IngestionBatchQueueContract:
@@ -133,3 +142,101 @@ class IngestionBatchQueueContract:
         queue = queue_holding([])
 
         assert (queue.plan(EURO_2024, COMMIT, []), queue.list(EVERY_BATCH, offset=0, limit=50).total) == (0, 0)
+
+    def test_working_with_no_batch_due_returns_none_without_working(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1, state=IngestionBatchState.INGESTED, attempts=1)])
+        worked: list[IngestionBatch] = []
+
+        def work(batch: IngestionBatch) -> IngestionBatch:
+            worked.append(batch)
+            return batch.ingest()
+
+        assert (queue.work_next(NOW, work), worked) == (None, [])
+
+    def test_works_the_next_due_batch_by_match_and_then_by_id(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding(
+            [
+                ingestion_batch(3, match=20),
+                ingestion_batch(2, match=10, commit=NEXT_COMMIT),
+                ingestion_batch(1, match=10),
+            ]
+        )
+        worked: list[IngestionBatch] = []
+
+        def work(batch: IngestionBatch) -> IngestionBatch:
+            worked.append(batch)
+            return batch.ingest()
+
+        queue.work_next(NOW, work)
+
+        assert worked == [ingestion_batch(1, match=10)]
+
+    def test_keeps_the_batch_the_work_returns(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1, attempts=2)])
+        retried = ingestion_batch(1, attempts=3, reason="events answered 500", next_attempt_at=NOW + timedelta(hours=1))
+
+        kept = queue.work_next(NOW, lambda batch: batch.retry("events answered 500", NOW + timedelta(hours=1)))
+
+        assert (kept, queue.get(UUID(int=1))) == (retried, retried)
+
+    def test_keeps_an_ingested_batch_out_of_the_next_work(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1), ingestion_batch(2)])
+
+        first = queue.work_next(NOW, ingest)
+        second = queue.work_next(NOW, ingest)
+
+        assert (first, second, queue.work_next(NOW, ingest)) == (
+            ingestion_batch(1, state=IngestionBatchState.INGESTED),
+            ingestion_batch(2, state=IngestionBatchState.INGESTED),
+            None,
+        )
+
+    def test_a_failed_work_leaves_the_batch_as_it_was_and_frees_it(self, queue_holding: QueueHolding) -> None:
+        pending = ingestion_batch(1, attempts=1, reason="events answered 500")
+        queue = queue_holding([pending])
+
+        def fail(batch: IngestionBatch) -> IngestionBatch:
+            raise WorkFailedError(str(batch.id))
+
+        with pytest.raises(WorkFailedError, match=str(pending.id)):
+            queue.work_next(NOW, fail)
+
+        assert queue.get(pending.id) == pending
+        assert queue.work_next(NOW, ingest) == pending.ingest()
+
+    @pytest.mark.parametrize(
+        "state", [IngestionBatchState.INGESTED, IngestionBatchState.REJECTED, IngestionBatchState.FAILED]
+    )
+    def test_never_works_a_batch_that_is_not_pending(
+        self, queue_holding: QueueHolding, state: IngestionBatchState
+    ) -> None:
+        queue = queue_holding([ingestion_batch(1, state=state, attempts=1, reason="done")])
+
+        assert queue.work_next(NOW, ingest) is None
+
+    def test_works_a_batch_only_once_its_next_attempt_is_due(self, queue_holding: QueueHolding) -> None:
+        later = ingestion_batch(1, match=1, attempts=1, next_attempt_at=NOW + timedelta(seconds=1))
+        due = ingestion_batch(2, match=2, attempts=1, next_attempt_at=NOW)
+        queue = queue_holding([later, due])
+
+        first = queue.work_next(NOW, ingest)
+        second = queue.work_next(NOW, ingest)
+
+        assert (first, second) == (due.ingest(), None)
+        assert queue.work_next(NOW + timedelta(seconds=1), ingest) == later.ingest()
+
+    def test_a_held_batch_is_skipped_by_another_caller(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1), ingestion_batch(2)])
+        nested: list[IngestionBatch | None] = []
+
+        def work(batch: IngestionBatch) -> IngestionBatch:
+            nested.append(queue.work_next(NOW, ingest))
+            nested.append(queue.work_next(NOW, ingest))
+            return batch.ingest()
+
+        first = queue.work_next(NOW, work)
+
+        assert (first, nested) == (
+            ingestion_batch(1, state=IngestionBatchState.INGESTED),
+            [ingestion_batch(2, state=IngestionBatchState.INGESTED), None],
+        )

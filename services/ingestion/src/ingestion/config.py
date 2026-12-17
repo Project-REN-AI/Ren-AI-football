@@ -10,6 +10,8 @@ from ingestion.domain.edition import Edition
 
 CONFIG_FILE_VARIABLE = "INGESTION_CONFIG_FILE"
 _COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+DEFAULT_WORKERS = 2
+DEFAULT_DATABASE_POOL_SIZE = 4
 
 
 class InvalidConfigError(ValueError):
@@ -18,10 +20,13 @@ class InvalidConfigError(ValueError):
 
 @dataclass(frozen=True)
 class IngestionConfig:
-    """The commit of the StatsBomb Open Data the service reads, and the Editions it ingests."""
+    """The commit of the StatsBomb Open Data the service reads, the Editions it ingests, how many workers ingest
+    the Ingestion Batches in each replica and how many connections to Postgres each replica keeps at most."""
 
     open_data_commit: str
     editions: tuple[Edition, ...]
+    workers: int = DEFAULT_WORKERS
+    database_pool_size: int = DEFAULT_DATABASE_POOL_SIZE
 
 
 def load_config() -> IngestionConfig:
@@ -34,7 +39,8 @@ def load_config() -> IngestionConfig:
 
 def parse_config(text: str) -> IngestionConfig:
     """Parse the TOML configuration; raise InvalidConfigError if ``open_data_commit`` is not a full lowercase commit
-    SHA, or if an Edition is malformed or listed twice."""
+    SHA, if an Edition is malformed or listed twice, or unless ``workers`` is at least 1 and below
+    ``database_pool_size``, each an integer, ``2`` and ``4`` when left out."""
     try:
         document = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -47,7 +53,21 @@ def parse_config(text: str) -> IngestionConfig:
     if repeated:
         listed = ", ".join(f"competition {e.competition} season {e.season}" for e in repeated)
         raise InvalidConfigError(f"editions lists more than once: {listed}")
-    return IngestionConfig(commit, editions)
+    workers = _integer(document, "workers", DEFAULT_WORKERS)
+    pool_size = _integer(document, "database_pool_size", DEFAULT_DATABASE_POOL_SIZE)
+    if not 1 <= workers < pool_size:
+        raise InvalidConfigError(
+            f"workers must be at least 1 and below database_pool_size, got workers {workers}"
+            f" and database_pool_size {pool_size}"
+        )
+    return IngestionConfig(commit, editions, workers, pool_size)
+
+
+def _integer(document: dict[str, object], key: str, default: int) -> int:
+    value = document.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise InvalidConfigError(f"{key} must be an integer, got {value!r}")
+    return value
 
 
 def _edition(entry: object) -> Edition:

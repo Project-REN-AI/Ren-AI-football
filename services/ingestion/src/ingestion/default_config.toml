@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 open_data_commit = "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
+workers = 2
+database_pool_size = 4
 
 [[editions]]
 competition = 2

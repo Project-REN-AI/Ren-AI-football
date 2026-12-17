@@ -10,8 +10,8 @@ COPY services/ingestion/src/ src/
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8000
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8000 MANAGEMENT_PORT=8001
 COPY --from=build /app/.venv /app/.venv
 USER nobody
-EXPOSE 8000
+EXPOSE 8000 8001
 CMD ["python", "-m", "ingestion"]

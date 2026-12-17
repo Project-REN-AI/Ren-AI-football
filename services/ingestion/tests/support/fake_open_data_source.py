@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import json
+from collections.abc import Sequence
+
+from ingestion.domain.edition import Edition
+from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileMissingError, OpenDataUnavailableError
+
+
+class FakeOpenDataSource:
+    """In-memory OpenDataSource serving the files put in it, by commit; ``available`` False fails every read."""
+
+    def __init__(self, *, available: bool = True) -> None:
+        self._files: dict[tuple[str, OpenDataFile], bytes] = {}
+        self.available = available
+
+    def put(self, commit: str, file: OpenDataFile, content: bytes) -> None:
+        self._files[commit, file] = content
+
+    def put_matches(self, commit: str, competition: int, season: int, matches: Sequence[int]) -> None:
+        listed = [{"match_id": match, "competition": {"competition_id": competition}} for match in matches]
+        self.put(commit, OpenDataFile.matches(Edition(competition, season)), json.dumps(listed).encode())
+
+    def read(self, commit: str, file: OpenDataFile) -> bytes:
+        if not self.available:
+            raise OpenDataUnavailableError(f"The fake Open Data is unavailable for {file}.")
+        if (commit, file) not in self._files:
+            raise OpenDataFileMissingError(commit, file)
+        return self._files[commit, file]

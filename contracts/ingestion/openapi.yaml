@@ -5,9 +5,11 @@ info:
   version: 0.1.0
   description: >-
     Read API of the ingestion of the StatsBomb Open Data: the Ingestion Batches, one per StatsBomb Match
-    and commit of the Open Data. Served only on the internal network: the Compose file publishes no port
-    of the service, because the StatsBomb Public Data User Agreement forbids providing the data to third
-    parties. Every error is a Problem (contracts/problem/schema.json), identified by its ProblemCode.
+    and commit of the Open Data. The operations tagged management, the planning of the Ingestion Batches,
+    are served only on the management port of the service. Served only on the internal network: the
+    Compose file publishes no port of the service, because the StatsBomb Public Data User Agreement forbids
+    providing the data to third parties. Every error is a Problem (contracts/problem/schema.json),
+    identified by its ProblemCode.
   license:
     name: PolyForm-Noncommercial-1.0.0
     identifier: PolyForm-Noncommercial-1.0.0
@@ -122,6 +124,78 @@ paths:
                     instance: /batches/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
         "500":
           $ref: "#/components/responses/InternalError"
+  /plans:
+    post:
+      operationId: planIngestionBatches
+      tags: [management]
+      summary: >-
+        Plans the Ingestion Batches of one edition, or of every edition the service ingests without
+        competition and season. Served only on the management port.
+      description: >-
+        Reads the matches of each edition from the StatsBomb Open Data at the commit the configuration
+        names and keeps one PENDING Ingestion Batch per Match and commit. A Match that already has an
+        Ingestion Batch at that commit gets no new one, so planning again at the same commit changes
+        nothing; planning at a new commit keeps the batches of the new commit. Answers once the batches
+        are kept.
+      parameters:
+        - name: competition
+          in: query
+          required: false
+          description: Id in StatsBomb of the Competition of the edition to plan; requires season.
+          schema:
+            $ref: "#/components/schemas/StatsBombId"
+        - name: season
+          in: query
+          required: false
+          description: Id in StatsBomb of the Season of the edition to plan; requires competition.
+          schema:
+            $ref: "#/components/schemas/StatsBombId"
+      responses:
+        "202":
+          description: What the planning kept, edition by edition, in the order of the configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Planning"
+              examples:
+                oneEdition:
+                  value:
+                    commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                    created: 62
+                    existing: 2
+                    editions:
+                      - competition: 43
+                        season: 106
+                        created: 62
+                        existing: 2
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "422":
+          description: "The service does not ingest the edition: ingestion.unknown-edition. No batch is kept."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                unknownEdition:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/ingestion.unknown-edition.md
+                    title: Unknown Edition
+                    status: 422
+                    detail: The service does not ingest competition 11 season 90.
+                    code: ingestion.unknown-edition
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /plans
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: >-
+            The Open Data did not serve the matches of an edition, even after the retries:
+            common.dependency-unavailable. The batches of the editions planned before stay kept.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   parameters:
     offset:
@@ -235,3 +309,45 @@ components:
           type: integer
           minimum: 0
           description: How many Ingestion Batches the whole listing keeps.
+    EditionPlan:
+      type: object
+      description: What the planning kept for one edition.
+      required: [competition, season, created, existing]
+      additionalProperties: false
+      properties:
+        competition:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id of the Competition in StatsBomb.
+        season:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id of the Season in StatsBomb.
+        created:
+          type: integer
+          minimum: 0
+          description: How many Ingestion Batches the planning kept for Matches without one at the commit.
+        existing:
+          type: integer
+          minimum: 0
+          description: How many Matches of the edition already had an Ingestion Batch at the commit.
+    Planning:
+      type: object
+      description: What one planning kept at the commit of the Open Data the configuration names.
+      required: [commit, created, existing, editions]
+      additionalProperties: false
+      properties:
+        commit:
+          type: string
+          pattern: "^[0-9a-f]{40}$"
+          description: The commit of the StatsBomb Open Data the planning read.
+        created:
+          type: integer
+          minimum: 0
+          description: How many Ingestion Batches the planning kept, over every edition.
+        existing:
+          type: integer
+          minimum: 0
+          description: How many Matches already had an Ingestion Batch at the commit, over every edition.
+        editions:
+          type: array
+          items:
+            $ref: "#/components/schemas/EditionPlan"

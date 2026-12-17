@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 from support.app import ingestion_app
+from support.service import ServiceUnderTest
 
 pytest_plugins = ["pytester", "support.seed"]
 
@@ -62,3 +63,8 @@ def _resource_category(directories: tuple[str, ...]) -> str:
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(ingestion_app())
+
+
+@pytest.fixture
+def ingestion_service() -> ServiceUnderTest:
+    return ServiceUnderTest()

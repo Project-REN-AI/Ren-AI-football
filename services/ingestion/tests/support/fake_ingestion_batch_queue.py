@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Iterable
-from uuid import UUID
+from collections.abc import Iterable, Sequence
+from uuid import NAMESPACE_URL, UUID, uuid5
 
+from ingestion.domain.edition import Edition
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchNotFoundError
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchPage
 
@@ -24,6 +25,14 @@ class FakeIngestionBatchQueue:
             key=lambda batch: (batch.match, str(batch.id)),
         )
         return IngestionBatchPage(kept[offset : offset + limit], len(kept))
+
+    def plan(self, edition: Edition, commit: str, matches: Sequence[int]) -> int:
+        planned = {(batch.match, batch.commit) for batch in self._batches.values()}
+        new = [match for match in dict.fromkeys(matches) if (match, commit) not in planned]
+        for match in new:
+            batch = IngestionBatch.planned(uuid5(NAMESPACE_URL, f"{match}@{commit}"), match, edition, commit)
+            self._batches[batch.id] = batch
+        return len(new)
 
     def ready(self) -> bool:
         return self.reachable

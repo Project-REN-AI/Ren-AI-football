@@ -52,3 +52,6 @@ codes:
   - code: ingestion.batch-not-found
     status: 404
     title: Ingestion Batch Not Found
+  - code: ingestion.unknown-edition
+    status: 422
+    title: Unknown Edition

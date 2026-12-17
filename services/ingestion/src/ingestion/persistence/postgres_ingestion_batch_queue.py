@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+from collections.abc import Sequence
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg import sql
@@ -11,6 +12,12 @@ from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, Ingesti
 
 _COLUMNS = sql.SQL("id, match, competition, season, commit, state, attempts, reason, next_attempt_at")
 _READY_TIMEOUT_SECONDS = 2
+_PLAN = (
+    "INSERT INTO ingestion_batches (id, match, competition, season, commit, state, attempts)"
+    " SELECT planned.id, planned.match, %s, %s, %s, 'PENDING', 0"
+    " FROM unnest(%s::uuid[], %s::bigint[]) AS planned(id, match)"
+    " ON CONFLICT (match, commit) DO NOTHING"
+)
 
 
 class PostgresIngestionBatchQueue:
@@ -40,6 +47,15 @@ class PostgresIngestionBatchQueue:
             rows = connection.execute(page.format(_COLUMNS, where), [*params, offset, limit]).fetchall()
             [(total,)] = connection.execute(count.format(where), params).fetchall()
         return IngestionBatchPage([_batch(row) for row in rows], total)
+
+    def plan(self, edition: Edition, commit: str, matches: Sequence[int]) -> int:
+        distinct = list(dict.fromkeys(matches))
+        with psycopg.connect(self._conninfo) as connection:
+            planned = connection.execute(
+                _PLAN,
+                (edition.competition, edition.season, commit, [uuid4() for _ in distinct], distinct),
+            )
+            return planned.rowcount
 
     def ready(self) -> bool:
         """Whether the database answers a query within a few seconds."""

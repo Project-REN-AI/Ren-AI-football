@@ -14,6 +14,7 @@ from starlette import status
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ingestion.domain.edition_planning import UNKNOWN_EDITION
 from ingestion.domain.error import DomainError, ProblemCode
 from ingestion.domain.ingestion_batch import BATCH_NOT_FOUND
 
@@ -43,6 +44,7 @@ _REGISTERED_PROBLEMS = {
     _METHOD_NOT_ALLOWED: _RegisteredProblem(405, "Method Not Allowed"),
     _DEPENDENCY_UNAVAILABLE: _RegisteredProblem(503, "Dependency Unavailable"),
     BATCH_NOT_FOUND: _RegisteredProblem(404, "Ingestion Batch Not Found"),
+    UNKNOWN_EDITION: _RegisteredProblem(422, "Unknown Edition"),
 }
 
 

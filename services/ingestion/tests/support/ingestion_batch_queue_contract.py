@@ -7,7 +7,7 @@ import pytest
 
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchNotFoundError, IngestionBatchState
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue
-from support.ingestion_batches import EURO_2024, NEXT_COMMIT, WORLD_CUP_2022, ingestion_batch
+from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_2022, ingestion_batch
 
 QueueHolding = Callable[[list[IngestionBatch]], IngestionBatchQueue]
 EVERY_BATCH = IngestionBatchFilter()
@@ -90,3 +90,46 @@ class IngestionBatchQueueContract:
         page = queue.list(batch_filter, offset=0, limit=50)
 
         assert ([batch.match for batch in page.items], page.total) == (matches, len(matches))
+
+    def test_planning_keeps_a_pending_batch_without_attempts_per_match(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([])
+
+        created = queue.plan(WORLD_CUP_2022, COMMIT, [20, 10])
+
+        page = queue.list(EVERY_BATCH, offset=0, limit=50)
+        assert created == 2
+        assert [
+            (b.match, b.edition, b.commit, b.state, b.attempts, b.reason, b.next_attempt_at) for b in page.items
+        ] == [
+            (10, WORLD_CUP_2022, COMMIT, IngestionBatchState.PENDING, 0, None, None),
+            (20, WORLD_CUP_2022, COMMIT, IngestionBatchState.PENDING, 0, None, None),
+        ]
+        assert queue.get(page.items[0].id) == page.items[0]
+
+    def test_planning_keeps_no_second_batch_of_a_match_at_the_same_commit(self, queue_holding: QueueHolding) -> None:
+        ingested = ingestion_batch(1, match=10, state=IngestionBatchState.INGESTED, attempts=1)
+        queue = queue_holding([ingested])
+
+        created = queue.plan(WORLD_CUP_2022, COMMIT, [10, 20, 20])
+
+        page = queue.list(EVERY_BATCH, offset=0, limit=50)
+        assert created == 1
+        assert [(batch.match, batch.state) for batch in page.items] == [
+            (10, IngestionBatchState.INGESTED),
+            (20, IngestionBatchState.PENDING),
+        ]
+        assert queue.get(ingested.id) == ingested
+
+    def test_planning_at_a_new_commit_keeps_a_batch_per_match_and_commit(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1, match=10)])
+
+        created = queue.plan(WORLD_CUP_2022, NEXT_COMMIT, [10])
+
+        page = queue.list(EVERY_BATCH, offset=0, limit=50)
+        assert created == 1
+        assert sorted((batch.match, batch.commit) for batch in page.items) == [(10, COMMIT), (10, NEXT_COMMIT)]
+
+    def test_planning_no_match_keeps_nothing(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([])
+
+        assert (queue.plan(EURO_2024, COMMIT, []), queue.list(EVERY_BATCH, offset=0, limit=50).total) == (0, 0)

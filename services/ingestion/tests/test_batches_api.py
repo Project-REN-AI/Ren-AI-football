@@ -138,7 +138,7 @@ def test_the_contract_examples_are_valid() -> None:
     examples: list[tuple[str, Any]] = []
     for operation in operations:
         for status, response in operation["responses"].items():
-            for media in response.get("content", {}).values():
+            for media in _resolved(response).get("content", {}).values():
                 schema = media["schema"]["$ref"].rsplit("/", 1)[-1]
                 examples += [(f"{status} {schema}", example["value"]) for example in media.get("examples", {}).values()]
 
@@ -146,3 +146,10 @@ def test_the_contract_examples_are_valid() -> None:
     assert [(name, ingestion_api_violations(name.split()[1], value)) for name, value in examples] == [
         (name, []) for name, _ in examples
     ]
+
+
+def _resolved(response: dict[str, Any]) -> dict[str, Any]:
+    if "$ref" not in response:
+        return response
+    resolved: dict[str, Any] = INGESTION_API["components"]["responses"][response["$ref"].rsplit("/", 1)[-1]]
+    return resolved

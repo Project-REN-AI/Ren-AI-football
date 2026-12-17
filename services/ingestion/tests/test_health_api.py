@@ -7,6 +7,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from support.app import ingestion_app
 from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
+from support.fake_raw_object_store import FakeRawObjectStore
+from support.fake_raw_record_store import FakeRawRecordStore
 
 from ingestion.telemetry import configure_telemetry
 
@@ -90,18 +92,32 @@ def test_otel_excluded_urls_still_apply_alongside_the_health_checks(
     assert exported_spans.get_finished_spans() == ()
 
 
-def test_is_ready_while_every_readiness_check_is() -> None:
-    checks = [FakeIngestionBatchQueue(reachable=True), FakeIngestionBatchQueue(reachable=True)]
+def test_is_ready_while_the_batch_queue_and_the_raw_record_store_answer() -> None:
+    client = TestClient(ingestion_app(batches=FakeIngestionBatchQueue(), raw_records=FakeRawRecordStore()))
 
-    assert TestClient(ingestion_app(readiness_checks=checks)).get("/readyz").status_code == 200
+    assert client.get("/readyz").status_code == 200
 
 
-def test_is_not_ready_but_still_live_while_a_readiness_check_fails() -> None:
-    client = TestClient(
-        ingestion_app(readiness_checks=[FakeIngestionBatchQueue(), FakeIngestionBatchQueue(reachable=False)])
-    )
+@pytest.mark.parametrize(
+    ("batches", "raw_records"),
+    [
+        (FakeIngestionBatchQueue(reachable=False), FakeRawRecordStore()),
+        (FakeIngestionBatchQueue(), FakeRawRecordStore(reachable=False)),
+    ],
+    ids=["batch queue down", "raw record store down"],
+)
+def test_is_not_ready_but_still_live_while_a_database_does_not_answer(
+    batches: FakeIngestionBatchQueue, raw_records: FakeRawRecordStore
+) -> None:
+    client = TestClient(ingestion_app(batches=batches, raw_records=raw_records))
 
     readiness = client.get("/readyz")
 
     assert (readiness.status_code, client.get("/livez").status_code) == (503, 200)
     assert readiness.json()["code"] == "common.dependency-unavailable"
+
+
+def test_stays_ready_while_the_object_store_does_not_answer() -> None:
+    client = TestClient(ingestion_app(raw_objects=FakeRawObjectStore(available=False)))
+
+    assert client.get("/readyz").status_code == 200

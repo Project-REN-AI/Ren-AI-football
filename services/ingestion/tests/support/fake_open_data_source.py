@@ -16,9 +16,19 @@ class FakeOpenDataSource:
     def put(self, commit: str, file: OpenDataFile, content: bytes) -> None:
         self._files[commit, file] = content
 
+    def put_competitions(self, commit: str, editions: Sequence[Edition]) -> None:
+        """Serve, at ``commit``, the competitions file listing ``editions``."""
+        listed = [{"competition_id": edition.competition, "season_id": edition.season} for edition in editions]
+        self.put(commit, OpenDataFile.competitions(), json.dumps(listed).encode())
+
     def put_matches(self, commit: str, competition: int, season: int, matches: Sequence[int]) -> None:
+        """Serve, at ``commit``, the matches file of the Edition listing ``matches``, and the competitions file
+        listing every Edition whose matches it serves there."""
+        edition = Edition(competition, season)
         listed = [{"match_id": match, "competition": {"competition_id": competition}} for match in matches]
-        self.put(commit, OpenDataFile.matches(Edition(competition, season)), json.dumps(listed).encode())
+        self.put(commit, OpenDataFile.matches(edition), json.dumps(listed).encode())
+        served = {file.edition for (at, file) in self._files if at == commit and file.edition is not None}
+        self.put_competitions(commit, sorted(served, key=lambda e: (e.competition, e.season)))
 
     def read(self, commit: str, file: OpenDataFile) -> bytes:
         if not self.available:

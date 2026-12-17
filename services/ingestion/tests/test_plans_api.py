@@ -7,7 +7,9 @@ from support.app import ingestion_app, ingestion_management_app
 from support.contract import INGESTION_API, ingestion_api_violations
 from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
 from support.fake_open_data_source import FakeOpenDataSource
-from support.ingestion_batches import COMMIT, EURO_2024, WORLD_CUP_2022
+from support.fake_raw_object_store import FakeRawObjectStore
+from support.fake_raw_record_store import FakeRawRecordStore
+from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_2022
 
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter
 from ingestion.domain.open_data_source import OpenDataFile
@@ -114,8 +116,13 @@ def test_an_edition_needs_both_competition_and_season(
 
 @pytest.mark.parametrize(
     "params",
-    [{"competition": -1, "season": 106}, {"competition": 43, "season": "world-cup"}],
-    ids=["negative competition", "season as text"],
+    [
+        {"competition": -1, "season": 106},
+        {"competition": 43, "season": "world-cup"},
+        {"competition": 2**63, "season": 106},
+        {"competition": 43, "season": 2**63},
+    ],
+    ids=["negative competition", "season as text", "competition past 64 bits", "season past 64 bits"],
 )
 def test_refuses_an_id_that_is_not_a_statsbomb_id(management: TestClient, params: dict[str, Any]) -> None:
     response = management.post("/plans", params=params)
@@ -139,6 +146,7 @@ def test_an_unavailable_open_data_answers_503(batches: FakeIngestionBatchQueue) 
 
 def test_a_malformed_matches_file_answers_500_without_its_cause(batches: FakeIngestionBatchQueue) -> None:
     open_data = FakeOpenDataSource()
+    open_data.put_competitions(COMMIT, [WORLD_CUP_2022])
     open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), b'{"secret": "x"}')
     management = TestClient(
         ingestion_management_app(open_data, batches, editions=[WORLD_CUP_2022]), raise_server_exceptions=False
@@ -161,3 +169,83 @@ def test_the_read_api_does_not_plan(client: TestClient) -> None:
 
 def test_the_contract_serves_planning_only_on_the_management_port() -> None:
     assert INGESTION_API["paths"]["/plans"]["post"]["tags"] == ["management"]
+
+
+def test_planning_keeps_the_competitions_and_the_matches_read_as_raw_records(
+    open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue
+) -> None:
+    records, objects = FakeRawRecordStore(), FakeRawObjectStore()
+    management = TestClient(
+        ingestion_management_app(
+            open_data, batches, editions=[WORLD_CUP_2022, EURO_2024], raw_records=records, raw_objects=objects
+        )
+    )
+    api = TestClient(ingestion_app(batches=batches, raw_records=records, raw_objects=objects))
+
+    management.post("/plans", params={"competition": 43, "season": 106})
+
+    page = api.get("/raw-records").json()
+    assert ingestion_api_violations("RawRecordPage", page) == []
+    assert [
+        (item["source"], item["kind"], item.get("competition"), item.get("season"), item["latest"]["version"])
+        for item in page["items"]
+    ] == [("statsbomb", "competitions", None, None, 1), ("statsbomb", "matches", 43, 106, 1)]
+    assert [item["latest"]["commit"] for item in page["items"]] == [COMMIT, COMMIT]
+    contents = [api.get(f"/raw-records/{item['id']}/versions/1/content").content for item in page["items"]]
+    assert contents == [
+        open_data.read(COMMIT, OpenDataFile.competitions()),
+        open_data.read(COMMIT, OpenDataFile.matches(WORLD_CUP_2022)),
+    ]
+
+
+def test_replanning_the_same_files_keeps_no_new_version(
+    open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue
+) -> None:
+    records = FakeRawRecordStore()
+    management = TestClient(
+        ingestion_management_app(open_data, batches, editions=[WORLD_CUP_2022, EURO_2024], raw_records=records)
+    )
+    api = TestClient(ingestion_app(batches=batches, raw_records=records))
+
+    management.post("/plans")
+    management.post("/plans")
+
+    page = api.get("/raw-records").json()
+    assert [(item["kind"], item["latest"]["version"]) for item in page["items"]] == [
+        ("competitions", 1),
+        ("matches", 1),
+        ("matches", 1),
+    ]
+    assert [api.get(f"/raw-records/{item['id']}/versions").json()["total"] for item in page["items"]] == [1, 1, 1]
+
+
+def test_a_changed_matches_file_at_a_new_commit_keeps_a_second_version(batches: FakeIngestionBatchQueue) -> None:
+    open_data, records = FakeOpenDataSource(), FakeRawRecordStore()
+    open_data.put_matches(COMMIT, 43, 106, [3857256])
+    open_data.put_matches(NEXT_COMMIT, 43, 106, [3857256, 3869685])
+    api = TestClient(ingestion_app(batches=batches, raw_records=records))
+    for commit in (COMMIT, NEXT_COMMIT):
+        TestClient(
+            ingestion_management_app(open_data, batches, commit=commit, editions=[WORLD_CUP_2022], raw_records=records)
+        ).post("/plans")
+
+    [matches] = api.get("/raw-records", params={"kind": "matches"}).json()["items"]
+
+    versions = api.get(f"/raw-records/{matches['id']}/versions").json()
+    assert [(item["version"], item["commit"]) for item in versions["items"]] == [(1, COMMIT), (2, NEXT_COMMIT)]
+
+
+def test_an_unavailable_object_store_answers_503_keeping_no_batch(
+    open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue
+) -> None:
+    management = TestClient(
+        ingestion_management_app(
+            open_data, batches, editions=[WORLD_CUP_2022], raw_objects=FakeRawObjectStore(available=False)
+        )
+    )
+
+    response = management.post("/plans")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "common.dependency-unavailable"
+    assert batches.list(IngestionBatchFilter(), 0, 50).total == 0

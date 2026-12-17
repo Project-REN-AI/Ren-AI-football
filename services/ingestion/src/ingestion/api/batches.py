@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Path, Query
 from pydantic import PlainSerializer
 
-from ingestion.api.models import CamelModel
+from ingestion.api.models import INT64_MAX, CamelModel
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue
 
@@ -59,10 +59,10 @@ def batches_router(batches: IngestionBatchQueue) -> APIRouter:
 
     @router.get("/batches", response_model_exclude_none=True)
     def list_batches(
-        competition: Annotated[int | None, Query(ge=0)] = None,
-        season: Annotated[int | None, Query(ge=0)] = None,
+        competition: Annotated[int | None, Query(ge=0, le=INT64_MAX)] = None,
+        season: Annotated[int | None, Query(ge=0, le=INT64_MAX)] = None,
         state: IngestionBatchState | None = None,
-        offset: Annotated[int, Query(ge=0)] = 0,
+        offset: Annotated[int, Query(ge=0, le=INT64_MAX)] = 0,
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     ) -> IngestionBatchPageResponse:
         page = batches.list(IngestionBatchFilter(competition, season, state), offset, limit)

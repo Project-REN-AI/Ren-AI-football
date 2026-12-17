@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
   "fastapi>=0.165",
   "httpx2>=2.18.1",
+  "minio>=7.2",
   "opentelemetry-api>=1.45.3",
   "opentelemetry-exporter-otlp-proto-http>=1.45.3",
   "opentelemetry-instrumentation-fastapi>=0.66b3",
@@ -13,6 +14,7 @@ dependencies = [
   "opentelemetry-instrumentation-system-metrics>=0.66b3",
   "opentelemetry-sdk>=1.45.3",
   "psycopg[binary]>=3.3.9",
+  "pymongo>=4.15",
   "uvicorn>=0.55",
 ]
 
@@ -29,7 +31,7 @@ dev = [
   "pytest-xdist>=3.8",
   "pyyaml>=6.0.4",
   "ruff>=0.17",
-  "testcontainers[postgres]>=4.15.0",
+  "testcontainers[minio,mongodb,postgres]>=4.15.0",
   "types-jsonschema>=4.26.0.20261006",
   "types-pyyaml>=6.0.12.20261122",
 ]
@@ -108,10 +110,10 @@ forbidden_modules = ["opentelemetry", "ingestion.telemetry"]
 name = "domain does not import its adapters or the database driver"
 type = "forbidden"
 source_modules = ["ingestion.domain"]
-forbidden_modules = ["ingestion.persistence", "ingestion.config", "psycopg"]
+forbidden_modules = ["ingestion.persistence", "ingestion.config", "psycopg", "pymongo", "minio"]
 
 [[tool.importlinter.contracts]]
 name = "api does not import the database adapters or the database driver"
 type = "forbidden"
 source_modules = ["ingestion.api"]
-forbidden_modules = ["ingestion.persistence", "psycopg"]
+forbidden_modules = ["ingestion.persistence", "psycopg", "pymongo", "minio"]

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from ingestion.domain.edition import Edition
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
 
 
@@ -30,3 +32,8 @@ class IngestionBatchQueue(Protocol):
     def list(self, batch_filter: IngestionBatchFilter, offset: int, limit: int) -> IngestionBatchPage:
         """Return at most ``limit`` of the Ingestion Batches that ``batch_filter`` keeps, ordered by StatsBomb Match
         and then by id, after skipping ``offset`` of them, with how many it keeps in all."""
+
+    def plan(self, edition: Edition, commit: str, matches: Sequence[int]) -> int:
+        """Keep a new PENDING Ingestion Batch of ``edition`` at ``commit``, without attempts, for each of ``matches``
+        that has none at ``commit`` yet, all at once or none, and return how many it kept. A Match has at most one
+        Ingestion Batch per commit."""

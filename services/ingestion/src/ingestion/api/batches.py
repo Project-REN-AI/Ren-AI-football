@@ -4,9 +4,9 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query
-from pydantic import BaseModel, ConfigDict, PlainSerializer
-from pydantic.alias_generators import to_camel
+from pydantic import PlainSerializer
 
+from ingestion.api.models import CamelModel
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue
 
@@ -19,11 +19,7 @@ Instant = Annotated[
 ]
 
 
-class _CamelModel(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
-
-
-class IngestionBatchResponse(_CamelModel):
+class IngestionBatchResponse(CamelModel):
     id: UUID
     match: int
     competition: int
@@ -49,7 +45,7 @@ class IngestionBatchResponse(_CamelModel):
         )
 
 
-class IngestionBatchPageResponse(_CamelModel):
+class IngestionBatchPageResponse(CamelModel):
     items: list[IngestionBatchResponse]
     offset: int
     limit: int

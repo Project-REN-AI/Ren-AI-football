@@ -10,7 +10,9 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from ingestion.api.access_log import AccessLogMiddleware
 from ingestion.api.batches import batches_router
+from ingestion.api.plans import plans_router
 from ingestion.api.problem import DependencyUnavailableError, document_problems, install_problem_handlers
+from ingestion.domain.edition_planning import EditionPlanning
 from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue
 from ingestion.telemetry import Telemetry
 
@@ -44,11 +46,23 @@ def create_app(
         telemetry.shutdown()
 
     app = FastAPI(title=telemetry.service_name, lifespan=lifespan)
-    app.add_middleware(AccessLogMiddleware, excluded_paths=HEALTH_PATHS)
-    install_problem_handlers(app)
     app.get(LIVENESS_PATH)(read_liveness)
     app.get(READINESS_PATH)(read_readiness)
     app.include_router(batches_router(batches))
+    return _instrumented(app, telemetry)
+
+
+def create_management_app(telemetry: Telemetry, planning: EditionPlanning) -> FastAPI:
+    """Compose the HTTP application of the management port, which plans the Ingestion Batches with ``planning``,
+    exporting through ``telemetry`` and leaving its shutdown to the application of ``create_app``."""
+    app = FastAPI(title=f"{telemetry.service_name} management")
+    app.include_router(plans_router(planning))
+    return _instrumented(app, telemetry)
+
+
+def _instrumented(app: FastAPI, telemetry: Telemetry) -> FastAPI:
+    app.add_middleware(AccessLogMiddleware, excluded_paths=HEALTH_PATHS)
+    install_problem_handlers(app)
     document_problems(app)
     FastAPIInstrumentor.instrument_app(
         app,

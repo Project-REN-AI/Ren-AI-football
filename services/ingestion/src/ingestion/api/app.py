@@ -12,8 +12,12 @@ from ingestion.api.access_log import AccessLogMiddleware
 from ingestion.api.batches import batches_router
 from ingestion.api.plans import plans_router
 from ingestion.api.problem import DependencyUnavailableError, document_problems, install_problem_handlers
+from ingestion.api.raw_records import raw_records_router
 from ingestion.domain.edition_planning import EditionPlanning
 from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue
+from ingestion.domain.raw_object_store import RawObjectStore
+from ingestion.domain.raw_record_keeping import RawRecordKeeping
+from ingestion.domain.raw_record_store import RawRecordStore
 from ingestion.telemetry import Telemetry
 
 LIVENESS_PATH = "/livez"
@@ -26,14 +30,28 @@ class ReadinessCheck(Protocol):
         """Whether the dependency answers now."""
 
 
-def create_app(
-    telemetry: Telemetry, batches: IngestionBatchQueue, readiness_checks: Sequence[ReadinessCheck] = ()
-) -> FastAPI:
-    """Compose the HTTP application over ``batches``, exporting through ``telemetry``.
+class CheckedIngestionBatchQueue(IngestionBatchQueue, ReadinessCheck, Protocol):
+    """An IngestionBatchQueue that says whether its database answers."""
 
-    ``/livez`` always answers ``200``; ``/readyz`` answers ``200`` while every one of ``readiness_checks`` is ready
-    and ``503`` otherwise. Both stay out of the traces, the route metrics and the access log.
+
+class CheckedRawRecordStore(RawRecordStore, ReadinessCheck, Protocol):
+    """A RawRecordStore that says whether its database answers."""
+
+
+def create_app(
+    telemetry: Telemetry,
+    batches: CheckedIngestionBatchQueue,
+    raw_records: CheckedRawRecordStore,
+    raw_objects: RawObjectStore,
+) -> FastAPI:
+    """Compose the HTTP application over ``batches``, ``raw_records`` and ``raw_objects``, exporting through
+    ``telemetry``.
+
+    ``/livez`` always answers ``200``; ``/readyz`` answers ``200`` while ``batches`` and ``raw_records`` are ready
+    and ``503`` otherwise, whatever ``raw_objects`` does. Both stay out of the traces, the route metrics and the
+    access log.
     """
+    readiness_checks: Sequence[ReadinessCheck] = (batches, raw_records)
 
     def read_readiness() -> Response:
         if not all(check.ready() for check in readiness_checks):
@@ -49,6 +67,7 @@ def create_app(
     app.get(LIVENESS_PATH)(read_liveness)
     app.get(READINESS_PATH)(read_readiness)
     app.include_router(batches_router(batches))
+    app.include_router(raw_records_router(raw_records, RawRecordKeeping(raw_objects, raw_records)))
     return _instrumented(app, telemetry)
 
 

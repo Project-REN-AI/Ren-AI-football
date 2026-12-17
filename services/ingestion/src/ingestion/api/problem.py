@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from ingestion.domain.edition_planning import UNKNOWN_EDITION
 from ingestion.domain.error import DomainError, ProblemCode
 from ingestion.domain.ingestion_batch import BATCH_NOT_FOUND
+from ingestion.domain.raw_record import RAW_RECORD_NOT_FOUND
 
 _PROBLEM_TYPE_BASE = "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/"
 _PROBLEM_MEDIA_TYPE = "application/problem+json"
@@ -45,6 +46,7 @@ _REGISTERED_PROBLEMS = {
     _DEPENDENCY_UNAVAILABLE: _RegisteredProblem(503, "Dependency Unavailable"),
     BATCH_NOT_FOUND: _RegisteredProblem(404, "Ingestion Batch Not Found"),
     UNKNOWN_EDITION: _RegisteredProblem(422, "Unknown Edition"),
+    RAW_RECORD_NOT_FOUND: _RegisteredProblem(404, "Raw Record Not Found"),
 }
 
 

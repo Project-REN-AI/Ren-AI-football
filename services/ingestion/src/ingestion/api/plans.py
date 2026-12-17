@@ -4,11 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 from fastapi.exceptions import RequestValidationError
 
-from ingestion.api.models import CamelModel
+from ingestion.api.models import INT64_MAX, CamelModel
 from ingestion.api.problem import DependencyUnavailableError
 from ingestion.domain.edition import Edition
 from ingestion.domain.edition_planning import EditionPlan, EditionPlanning, Planning
 from ingestion.domain.open_data_source import OpenDataUnavailableError
+from ingestion.domain.raw_object_store import RawObjectUnavailableError
 
 
 class EditionPlanResponse(CamelModel):
@@ -50,12 +51,12 @@ def plans_router(planning: EditionPlanning) -> APIRouter:
 
     @router.post("/plans", status_code=status.HTTP_202_ACCEPTED)
     def plan(
-        competition: Annotated[int | None, Query(ge=0)] = None,
-        season: Annotated[int | None, Query(ge=0)] = None,
+        competition: Annotated[int | None, Query(ge=0, le=INT64_MAX)] = None,
+        season: Annotated[int | None, Query(ge=0, le=INT64_MAX)] = None,
     ) -> PlanningResponse:
         try:
             return PlanningResponse.of(planning.plan(_edition(competition, season)))
-        except OpenDataUnavailableError as error:
+        except (OpenDataUnavailableError, RawObjectUnavailableError) as error:
             raise DependencyUnavailableError(str(error)) from error
 
     return router

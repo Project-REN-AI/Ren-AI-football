@@ -2,6 +2,8 @@
 import pytest
 from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
 from support.fake_open_data_source import FakeOpenDataSource
+from support.fake_raw_object_store import FakeRawObjectStore
+from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_2022
 
 from ingestion.domain.edition import Edition
@@ -15,6 +17,8 @@ from ingestion.domain.edition_planning import (
 from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter
 from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileMissingError, OpenDataUnavailableError
+from ingestion.domain.raw_record_keeping import RawRecordKeeping
+from ingestion.domain.raw_record_store import RawRecordFilter
 
 EDITIONS = (WORLD_CUP_2022, EURO_2024)
 NOT_INGESTED = Edition(competition=11, season=90)
@@ -34,7 +38,9 @@ def batches() -> FakeIngestionBatchQueue:
 
 
 def planning(open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue, commit: str = COMMIT) -> EditionPlanning:
-    return EditionPlanning(commit, EDITIONS, open_data, batches)
+    return EditionPlanning(
+        commit, EDITIONS, open_data, batches, RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore())
+    )
 
 
 def every_batch(batches: FakeIngestionBatchQueue) -> list[IngestionBatch]:
@@ -148,9 +154,65 @@ def test_refuses_a_malformed_matches_file_keeping_no_batch(
     batches: FakeIngestionBatchQueue, content: bytes, message: str
 ) -> None:
     open_data = FakeOpenDataSource()
+    open_data.put_competitions(COMMIT, [WORLD_CUP_2022])
     open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), content)
 
     with pytest.raises(MalformedMatchesFileError, match=message):
         planning(open_data, batches).plan(WORLD_CUP_2022)
 
+    assert every_batch(batches) == []
+
+
+def test_planning_keeps_the_competitions_and_the_matches_files_as_read(open_data: FakeOpenDataSource) -> None:
+    records, objects = FakeRawRecordStore(), FakeRawObjectStore()
+    keeping = RawRecordKeeping(objects, records)
+
+    EditionPlanning(COMMIT, EDITIONS, open_data, FakeIngestionBatchQueue(), keeping).plan(EURO_2024)
+
+    kept = records.list(RawRecordFilter(), offset=0, limit=50).items
+    assert [(record.key.file, record.latest.number, record.latest.commit) for record in kept] == [
+        (OpenDataFile.competitions(), 1, COMMIT),
+        (OpenDataFile.matches(EURO_2024), 1, COMMIT),
+    ]
+    assert [keeping.content(record.id, 1) for record in kept] == [
+        open_data.read(COMMIT, OpenDataFile.competitions()),
+        open_data.read(COMMIT, OpenDataFile.matches(EURO_2024)),
+    ]
+
+
+def test_a_malformed_matches_file_is_kept_as_read(batches: FakeIngestionBatchQueue) -> None:
+    open_data, records = FakeOpenDataSource(), FakeRawRecordStore()
+    open_data.put_competitions(COMMIT, [WORLD_CUP_2022])
+    open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), b"[{")
+    keeping = RawRecordKeeping(FakeRawObjectStore(), records)
+
+    with pytest.raises(MalformedMatchesFileError):
+        EditionPlanning(COMMIT, EDITIONS, open_data, batches, keeping).plan(WORLD_CUP_2022)
+
+    assert [record.key.file for record in records.list(RawRecordFilter(), offset=0, limit=50).items] == [
+        OpenDataFile.competitions(),
+        OpenDataFile.matches(WORLD_CUP_2022),
+    ]
+
+
+def test_an_edition_the_service_does_not_ingest_keeps_no_raw_record(
+    open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue
+) -> None:
+    records = FakeRawRecordStore()
+    keeping = RawRecordKeeping(FakeRawObjectStore(), records)
+
+    with pytest.raises(UnknownEditionError):
+        EditionPlanning(COMMIT, EDITIONS, open_data, batches, keeping).plan(NOT_INGESTED)
+
+    assert records.list(RawRecordFilter(), offset=0, limit=50).total == 0
+
+
+def test_a_missing_competitions_file_stops_the_planning_before_any_batch(batches: FakeIngestionBatchQueue) -> None:
+    open_data = FakeOpenDataSource()
+    open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), b'[{"match_id": 1}]')
+
+    with pytest.raises(OpenDataFileMissingError) as missing:
+        planning(open_data, batches).plan(WORLD_CUP_2022)
+
+    assert missing.value.file == OpenDataFile.competitions()
     assert every_batch(batches) == []

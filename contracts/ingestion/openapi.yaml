@@ -5,7 +5,8 @@ info:
   version: 0.1.0
   description: >-
     Read API of the ingestion of the StatsBomb Open Data: the Ingestion Batches, one per StatsBomb Match
-    and commit of the Open Data. The operations tagged management, the planning of the Ingestion Batches,
+    and commit of the Open Data, and the Raw Records, each file of the Open Data kept exactly as it came,
+    with a version per distinct content. The operations tagged management, the planning of the Ingestion Batches,
     are served only on the management port of the service. Served only on the internal network: the
     Compose file publishes no port of the service, because the StatsBomb Public Data User Agreement forbids
     providing the data to third parties. Every error is a Problem (contracts/problem/schema.json),
@@ -124,6 +125,107 @@ paths:
                     instance: /batches/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
         "500":
           $ref: "#/components/responses/InternalError"
+  /raw-records:
+    get:
+      operationId: listRawRecords
+      summary: Lists the Raw Records with their latest version, a page at a time.
+      parameters:
+        - name: match
+          in: query
+          required: false
+          description: Keeps only the Raw Records of the files of the StatsBomb Match with this id.
+          schema:
+            $ref: "#/components/schemas/StatsBombId"
+        - name: kind
+          in: query
+          required: false
+          description: Keeps only the Raw Records of this kind.
+          schema:
+            $ref: "#/components/schemas/RawRecordKind"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: >-
+            The page of Raw Records the filters keep, by kind, StatsBomb Competition, Season and Match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RawRecordPage"
+              examples:
+                ofAMatch:
+                  value:
+                    items:
+                      - id: 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b
+                        source: statsbomb
+                        kind: events
+                        match: 3857256
+                        latest:
+                          version: 2
+                          commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                          sha256: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+                          size: 3482210
+                    offset: 0
+                    limit: 50
+                    total: 1
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /raw-records/{id}/versions:
+    get:
+      operationId: listRawRecordVersions
+      summary: Lists the versions of one Raw Record, from the first, a page at a time.
+      parameters:
+        - $ref: "#/components/parameters/rawRecordId"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of versions of the Raw Record, by number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RawRecordVersionPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/RawRecordNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /raw-records/{id}/versions/{version}/content:
+    get:
+      operationId: getRawRecordContent
+      summary: Returns the content of one version of a Raw Record, byte for byte as the Open Data served it.
+      parameters:
+        - $ref: "#/components/parameters/rawRecordId"
+        - name: version
+          in: path
+          required: true
+          description: Number of the version, from 1.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 9223372036854775807
+      responses:
+        "200":
+          description: The file of the Open Data, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RawRecordContent"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/RawRecordNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: "The object store did not serve the content: common.dependency-unavailable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /plans:
     post:
       operationId: planIngestionBatches
@@ -132,8 +234,9 @@ paths:
         Plans the Ingestion Batches of one edition, or of every edition the service ingests without
         competition and season. Served only on the management port.
       description: >-
-        Reads the matches of each edition from the StatsBomb Open Data at the commit the configuration
-        names and keeps one PENDING Ingestion Batch per Match and commit. A Match that already has an
+        Reads the competitions and the matches of each edition from the StatsBomb Open Data at the commit
+        the configuration names, keeps both files as Raw Records, and keeps one PENDING Ingestion Batch per
+        Match and commit. A Match that already has an
         Ingestion Batch at that commit gets no new one, so planning again at the same commit changes
         nothing; planning at a new commit keeps the batches of the new commit. Answers once the batches
         are kept.
@@ -190,8 +293,9 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           description: >-
-            The Open Data did not serve the matches of an edition, even after the retries:
-            common.dependency-unavailable. The batches of the editions planned before stay kept.
+            The Open Data did not serve the competitions or the matches of an edition, even after the
+            retries, or the object store did not keep them: common.dependency-unavailable. The batches and
+            the Raw Records of the editions planned before stay kept.
           content:
             application/problem+json:
               schema:
@@ -206,6 +310,7 @@ components:
       schema:
         type: integer
         minimum: 0
+        maximum: 9223372036854775807
         default: 0
     limit:
       name: limit
@@ -217,7 +322,30 @@ components:
         minimum: 1
         maximum: 200
         default: 50
+    rawRecordId:
+      name: id
+      in: path
+      required: true
+      description: Id of the Raw Record, a UUID.
+      schema:
+        $ref: "#/components/schemas/Id"
   responses:
+    RawRecordNotFound:
+      description: "No Raw Record has the id, or it has no such version: ingestion.raw-record-not-found."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            notFound:
+              value:
+                type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/ingestion.raw-record-not-found.md
+                title: Raw Record Not Found
+                status: 404
+                detail: No Raw Record has the id 6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c.
+                code: ingestion.raw-record-not-found
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                instance: /raw-records/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c/versions
     InvalidRequest:
       description: >-
         A parameter is of the wrong type or outside its range: common.invalid-request, with one
@@ -241,6 +369,7 @@ components:
     StatsBombId:
       type: integer
       minimum: 0
+      maximum: 9223372036854775807
       description: Id that StatsBomb gives the entity in the Open Data.
     Instant:
       type: string
@@ -351,3 +480,102 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EditionPlan"
+    RawRecordKind:
+      type: string
+      enum: [competitions, matches, events, lineups, three-sixty]
+      description: >-
+        The file of the Open Data the Raw Record keeps: the competitions, the matches of an edition, or the
+        events, the lineups or the 360 frames of a Match.
+    Sha256:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: The SHA-256 of the content, in lowercase hex.
+    RawRecordContent:
+      description: A file of the Open Data byte for byte as it was served, a JSON document of any shape.
+    RawRecordVersion:
+      type: object
+      description: One content of a Raw Record. A new version exists only when the content changes.
+      required: [version, commit, sha256, size]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the version, from 1.
+        commit:
+          type: string
+          pattern: "^[0-9a-f]{40}$"
+          description: The commit of the StatsBomb Open Data the content first came from.
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          minimum: 0
+          description: Size of the content, in bytes.
+    RawRecord:
+      type: object
+      description: >-
+        A file of the Source kept exactly as it came, identified by its Source, its kind and its ids in the
+        Source: none for competitions, competition and season for matches, match for the files of a Match.
+      required: [id, source, kind, latest]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        source:
+          type: string
+          enum: [statsbomb]
+          description: The Source the file came from.
+        kind:
+          $ref: "#/components/schemas/RawRecordKind"
+        competition:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id in StatsBomb of the Competition whose matches the file lists. Only for matches.
+        season:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id in StatsBomb of the Season whose matches the file lists. Only for matches.
+        match:
+          $ref: "#/components/schemas/StatsBombId"
+          description: Id in StatsBomb of the Match of the file. Only for events, lineups and three-sixty.
+        latest:
+          $ref: "#/components/schemas/RawRecordVersion"
+    RawRecordPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RawRecord"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Raw Records the whole listing keeps.
+    RawRecordVersionPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RawRecordVersion"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many versions the Raw Record has.

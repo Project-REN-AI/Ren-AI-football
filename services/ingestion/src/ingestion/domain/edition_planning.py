@@ -7,6 +7,7 @@ from ingestion.domain.edition import Edition
 from ingestion.domain.error import DomainError, ProblemCode
 from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue
 from ingestion.domain.open_data_source import OpenDataFile, OpenDataSource
+from ingestion.domain.raw_record_keeping import RawRecordKeeping
 
 UNKNOWN_EDITION = ProblemCode("ingestion.unknown-edition")
 
@@ -50,32 +51,46 @@ class Planning:
 
 class EditionPlanning:
     """Plans the Ingestion Batches of the ``editions`` the service ingests, one per Match of the Edition at the Open
-    Data ``commit``, reading the matches of each Edition from ``source`` and keeping the batches in ``batches``."""
+    Data ``commit``, reading the competitions and the matches of each Edition from ``source``, keeping them as Raw
+    Records with ``raw_records`` and keeping the batches in ``batches``."""
 
     def __init__(
-        self, commit: str, editions: Sequence[Edition], source: OpenDataSource, batches: IngestionBatchQueue
+        self,
+        commit: str,
+        editions: Sequence[Edition],
+        source: OpenDataSource,
+        batches: IngestionBatchQueue,
+        raw_records: RawRecordKeeping,
     ) -> None:
         self._commit = commit
         self._editions = tuple(editions)
         self._source = source
         self._batches = batches
+        self._raw_records = raw_records
 
     def plan(self, edition: Edition | None = None) -> Planning:
         """Plan ``edition``, or every Edition the service ingests when it is ``None``. Planning again at the same
-        commit creates no Ingestion Batch for a Match that already has one there.
+        commit creates no Ingestion Batch for a Match that already has one there. The competitions file and the
+        matches file of each Edition planned are kept as Raw Records, as read, before the batches.
 
         Raise UnknownEditionError if the service does not ingest ``edition``, before reading anything; let
-        OpenDataFileMissingError, OpenDataUnavailableError and MalformedMatchesFileError through, keeping the
-        batches of the Editions planned before."""
+        OpenDataFileMissingError, OpenDataUnavailableError, RawObjectUnavailableError and MalformedMatchesFileError
+        through, keeping the batches and the Raw Records of the Editions planned before."""
         if edition is not None and edition not in self._editions:
             raise UnknownEditionError(edition)
         editions = self._editions if edition is None else (edition,)
+        self._read_and_keep(OpenDataFile.competitions())
         return Planning(self._commit, tuple(self._plan_edition(planned) for planned in editions))
 
     def _plan_edition(self, edition: Edition) -> EditionPlan:
-        matches = _match_ids(self._source.read(self._commit, OpenDataFile.matches(edition)))
+        matches = _match_ids(self._read_and_keep(OpenDataFile.matches(edition)))
         created = self._batches.plan(edition, self._commit, matches)
         return EditionPlan(edition, created, len(matches) - created)
+
+    def _read_and_keep(self, file: OpenDataFile) -> bytes:
+        content = self._source.read(self._commit, file)
+        self._raw_records.keep(file, self._commit, content)
+        return content
 
 
 def _match_ids(content: bytes) -> list[int]:

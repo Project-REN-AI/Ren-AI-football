@@ -50,3 +50,39 @@ Feature: Match link
       | Chile  | Yugoslavia     | 1962-06-16T14:30:00Z |
       | Brazil | Czechoslovakia | 1962-06-17T14:30:00Z |
     And the season 1962 of the competition "WC" has only the teams "Brazil, Chile, Czechoslovakia, Yugoslavia"
+
+  @pending @issue-290
+  Scenario: links the Team that StatsBomb names otherwise through the alias of the configuration
+    Given football-data.org also serves these matches of the competition "WC":
+      | home           | away     | starts at            |
+      | Korea Republic | Portugal | 2022-12-02T15:00:00Z |
+    And the catalog synced the competition "WC"
+    And the catalog aliases the StatsBomb team "South Korea" to the team "Korea Republic"
+    And the ingestion keeps the matches of the StatsBomb edition 43 106:
+      | match   | home        | away     | date       | kick off     |
+      | 3857258 | South Korea | Portugal | 2022-12-02 | 16:00:00.000 |
+      | 3857259 | Ghana       | Uruguay  | 2022-12-02 | 16:00:00.000 |
+    When the ingestion tells, in order, that the batch of each of the StatsBomb matches "3857258, 3857259" was ingested
+    Then the season 2022 of the competition "WC" lists only these matches between the teams "Ghana, Korea Republic, Portugal, South Korea, Uruguay":
+      | home           | away     | starts at            |
+      | Korea Republic | Portugal | 2022-12-02T15:00:00Z |
+      | Ghana          | Uruguay  | 2022-12-02T16:00:00Z |
+    And the season 2022 of the competition "WC" has no team "South Korea"
+
+  @pending @issue-290
+  Scenario: neither creates nor links the Match that two Matches of the catalog could be
+    Given football-data.org also serves these matches of the competition "WC":
+      | home    | away    | starts at            |
+      | England | Senegal | 2022-12-04T19:00:00Z |
+      | England | Senegal | 2022-12-04T21:00:00Z |
+    And the catalog synced the competition "WC"
+    And the ingestion keeps the matches of the StatsBomb edition 43 106:
+      | match   | home    | away       | date       | kick off     |
+      | 3869519 | England | Senegal    | 2022-12-04 | 20:00:00.000 |
+      | 3857264 | Japan   | Costa Rica | 2022-11-27 | 11:00:00.000 |
+    When the ingestion tells, in order, that the batch of each of the StatsBomb matches "3869519, 3857264" was ingested
+    Then the season 2022 of the competition "WC" lists only these matches between the teams "Costa Rica, England, Japan, Senegal":
+      | home    | away       | starts at            |
+      | Japan   | Costa Rica | 2022-11-27T11:00:00Z |
+      | England | Senegal    | 2022-12-04T19:00:00Z |
+      | England | Senegal    | 2022-12-04T21:00:00Z |

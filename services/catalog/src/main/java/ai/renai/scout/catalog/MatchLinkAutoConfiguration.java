@@ -63,6 +63,7 @@ public class MatchLinkAutoConfiguration {
         clock,
         changes,
         properties.mappedSeasons(),
+        properties.aliases(),
         pause,
         properties.retry().initialBackoff());
   }

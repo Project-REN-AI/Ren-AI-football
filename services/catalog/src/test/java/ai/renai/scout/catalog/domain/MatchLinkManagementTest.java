@@ -70,6 +70,7 @@ class MatchLinkManagementTest {
           clock,
           changes,
           Map.of(EDITION_2022, new MappedSeason(WC, 2022)),
+          TeamAliases.none(),
           new FakePause(clock),
           Duration.ofSeconds(1));
   private final MatchLinkManagement management = new MatchLinkManagement(links, linking);

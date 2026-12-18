@@ -8,8 +8,8 @@ info:
     of each Season, the Players, the Squad of each Team in a Season and the Squads of each Player,
     identified by their Ren Football id.
     No External Reference of a Data Provider leaves the public operations. The operations tagged management,
-    the Catalog Sync and the purge of a Data Provider, are served only on the management port of the
-    service, which the Compose file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
+    the Catalog Sync, the purge of a Data Provider and the Match Links, are served only on the management
+    port of the service, which the Compose file does not publish. Every error is a Problem (contracts/problem/schema.json), identified by
     its ProblemCode.
   license:
     name: PolyForm-Noncommercial-1.0.0
@@ -621,6 +621,76 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "500":
           $ref: "#/components/responses/InternalError"
+  /match-links:
+    get:
+      operationId: listMatchLinks
+      tags: [management]
+      summary: Lists the Match Links in force, a page at a time. Served only on the management port.
+      description: >-
+        One Match Link per Match, the one in force: the one linked last. The Match Link linked last
+        comes first, then the one with the greatest id.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Only the Match Links in this state.
+          schema:
+            $ref: "#/components/schemas/MatchLinkState"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The page of Match Links in force.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchLinkPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /match-links/{provider}/{match}:
+    get:
+      operationId: getMatchLink
+      tags: [management]
+      summary: Returns the Match Link in force of one Match. Served only on the management port.
+      parameters:
+        - $ref: "#/components/parameters/provider"
+        - $ref: "#/components/parameters/match"
+      responses:
+        "200":
+          description: The Match Link in force of the Match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchLink"
+        "404":
+          $ref: "#/components/responses/MatchLinkNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /match-links/{provider}/{match}/relinking:
+    post:
+      operationId: relinkMatch
+      tags: [management]
+      summary: Links one Match again from its current Raw Records.
+      description: >-
+        Replays the Ingestion Batch of the Match Link in force of the Match, reading its Raw Records
+        as the ingestion keeps them now, such as after a new alias of a Team. The new Match Link is
+        then the one in force. Served only on the management port.
+      parameters:
+        - $ref: "#/components/parameters/provider"
+        - $ref: "#/components/parameters/match"
+      responses:
+        "200":
+          description: The new Match Link of the Match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchLink"
+        "404":
+          $ref: "#/components/responses/MatchLinkNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     id:
@@ -649,6 +719,22 @@ components:
         minimum: 1
         maximum: 200
         default: 50
+    provider:
+      name: provider
+      in: path
+      required: true
+      description: The Data Provider of the Match, as the service names it, such as statsbomb.
+      schema:
+        type: string
+        minLength: 1
+    match:
+      name: match
+      in: path
+      required: true
+      description: The id the Data Provider gives the Match, such as 3869685.
+      schema:
+        type: string
+        minLength: 1
   responses:
     InvalidRequest:
       description: >-
@@ -692,6 +778,12 @@ components:
                 instance: /seasons/6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c
     CatalogSyncNotFound:
       description: "No Catalog Sync has the id, or none has started yet: catalog.sync-not-found."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MatchLinkNotFound:
+      description: "The Match has no Match Link: catalog.match-link-not-found."
       content:
         application/problem+json:
           schema:
@@ -1194,3 +1286,119 @@ components:
       else:
         not:
           required: [failure]
+    MatchLinkState:
+      type: string
+      enum: [LINKED, CREATED, UNLINKED, FAILED]
+      description: >-
+        LINKED to a Match the catalog had, CREATED a Match the catalog lacked, UNLINKED because the
+        catalog cannot tell which entity the Raw Records describe, or FAILED because the Raw Records
+        could not describe the Match.
+    LinkedEntity:
+      type: object
+      required: [entity, id]
+      additionalProperties: false
+      properties:
+        entity:
+          type: string
+          enum: [COMPETITION, SEASON, MATCH, TEAM, PLAYER]
+        id:
+          $ref: "#/components/schemas/Id"
+    MatchLink:
+      type: object
+      description: >-
+        How the catalog linked the Match of one Ingestion Batch it consumed. The Match Link linked
+        last of a Match is the one in force.
+      required: [id, batch, match, edition, lineups, state, linked, created, linkedAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        batch:
+          type: string
+          format: uuid
+          description: Id of the Ingestion Batch.
+        match:
+          type: object
+          required: [dataProvider, id]
+          additionalProperties: false
+          properties:
+            dataProvider:
+              type: string
+              minLength: 1
+            id:
+              type: string
+              minLength: 1
+              description: The id the Data Provider gives the Match.
+        edition:
+          type: object
+          description: The edition of the Match, by the ids the Data Provider gives them.
+          required: [competition, season]
+          additionalProperties: false
+          properties:
+            competition:
+              type: string
+              minLength: 1
+            season:
+              type: string
+              minLength: 1
+        lineups:
+          type: object
+          description: The version of the lineups Raw Record the Ingestion Batch kept.
+          required: [rawRecord, version]
+          additionalProperties: false
+          properties:
+            rawRecord:
+              type: string
+              format: uuid
+            version:
+              type: integer
+              minimum: 1
+        state:
+          $ref: "#/components/schemas/MatchLinkState"
+        reason:
+          type: string
+          pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*: "
+          description: >-
+            Why the Match Link is UNLINKED or FAILED, a kebab-case code and its detail, such as
+            ambiguous-team: 2 teams of the season are named Argentina; only when it is.
+        linked:
+          type: array
+          description: The entities of the catalog it linked.
+          items:
+            $ref: "#/components/schemas/LinkedEntity"
+        created:
+          type: array
+          description: The entities of the catalog it created.
+          items:
+            $ref: "#/components/schemas/LinkedEntity"
+        linkedAt:
+          $ref: "#/components/schemas/Instant"
+      if:
+        properties:
+          state:
+            enum: [UNLINKED, FAILED]
+      then:
+        required: [reason]
+      else:
+        not:
+          required: [reason]
+    MatchLinkPage:
+      type: object
+      required: [items, offset, limit, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MatchLink"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+          description: How many Match Links in force the whole listing has.

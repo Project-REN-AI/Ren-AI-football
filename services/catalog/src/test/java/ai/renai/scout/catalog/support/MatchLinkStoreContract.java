@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.support;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ai.renai.scout.catalog.domain.CatalogChanged;
 import ai.renai.scout.catalog.domain.ExternalReference;
+import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.LinkedEntity;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
+import ai.renai.scout.catalog.domain.Page;
+import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.RawRecordVersion;
+import ai.renai.scout.catalog.domain.SourceEdition;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -25,16 +32,28 @@ public abstract class MatchLinkStoreContract {
   private static final UUID FIRST_ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
   private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a3");
+  private static final UUID FOURTH_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a4");
   private static final UUID BATCH = UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
-  private static final ExternalReference FINAL = new ExternalReference("statsbomb", "3869685");
-  private static final ExternalReference THIRD_PLACE =
-      new ExternalReference("statsbomb", "3869684");
+  private static final String STATSBOMB = "statsbomb";
+  private static final SourceEdition WORLD_CUP_2022 =
+      new SourceEdition(
+          new ExternalReference(STATSBOMB, "43"), new ExternalReference(STATSBOMB, "106"));
+  private static final ExternalReference FINAL = new ExternalReference(STATSBOMB, "3869685");
+  private static final ExternalReference THIRD_PLACE = new ExternalReference(STATSBOMB, "3869684");
+  private static final ExternalReference SEMI_FINAL = new ExternalReference(STATSBOMB, "3869519");
+  private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
   private static final Instant LINKED_AT = Instant.parse("2026-12-18T10:15:30.123456Z");
   private static final MatchLink CREATED =
       new MatchLink(
           FIRST_ID,
-          BATCH,
-          FINAL,
+          new IngestionBatchIngested(
+              UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e50"),
+              FINAL,
+              new SourceEdition(
+                  new ExternalReference(STATSBOMB, "55"), new ExternalReference(STATSBOMB, "282")),
+              new RawRecordVersion(
+                  UUID.fromString("3f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b"),
+                  new BigInteger("18446744073709551617"))),
           MatchLinkState.CREATED,
           null,
           List.of(
@@ -122,12 +141,102 @@ public abstract class MatchLinkStoreContract {
     assertThat(store.current(FINAL)).contains(unlinked);
   }
 
+  @Test
+  void withoutLinksNoneIsInForce() {
+    assertThat(newMatchLinkStore().current(Optional.empty(), FIRST_PAGE))
+        .isEqualTo(new Page<MatchLink>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void listsTheLinkInForceOfEachMatchTheOneLinkedLastFirst() {
+    MatchLinkStore store = newMatchLinkStore();
+    MatchLink thirdPlace =
+        link(SECOND_ID, THIRD_PLACE, MatchLinkState.LINKED, null, LINKED_AT.plusSeconds(60));
+    MatchLink relinked =
+        link(THIRD_ID, FINAL, MatchLinkState.LINKED, null, LINKED_AT.plusSeconds(120));
+    store.save(CREATED);
+    store.save(thirdPlace);
+    store.save(relinked);
+
+    assertThat(store.current(Optional.empty(), FIRST_PAGE))
+        .isEqualTo(new Page<>(List.of(relinked, thirdPlace), FIRST_PAGE, 2));
+  }
+
+  @Test
+  void listsTheLinksInForceOfTheSameInstantByGreatestIdFirst() {
+    MatchLinkStore store = newMatchLinkStore();
+    MatchLink lesser = link(SECOND_ID, THIRD_PLACE, MatchLinkState.LINKED, null, LINKED_AT);
+    MatchLink greater = link(THIRD_ID, SEMI_FINAL, MatchLinkState.LINKED, null, LINKED_AT);
+    store.save(lesser);
+    store.save(greater);
+
+    assertThat(store.current(Optional.empty(), FIRST_PAGE).items())
+        .containsExactly(greater, lesser);
+  }
+
+  @Test
+  void listsOnlyTheLinksInForceInTheStateAskedFor() {
+    MatchLinkStore store = newMatchLinkStore();
+    String reason = "unreachable: the ingestion did not answer";
+    MatchLink failedThirdPlace =
+        link(SECOND_ID, THIRD_PLACE, MatchLinkState.FAILED, reason, LINKED_AT);
+    MatchLink failedBeforeTheFinal =
+        link(THIRD_ID, FINAL, MatchLinkState.FAILED, reason, LINKED_AT.minusSeconds(60));
+    store.save(failedThirdPlace);
+    store.save(failedBeforeTheFinal);
+    store.save(CREATED);
+
+    assertThat(
+            List.of(
+                store.current(Optional.of(MatchLinkState.FAILED), FIRST_PAGE),
+                store.current(Optional.of(MatchLinkState.CREATED), FIRST_PAGE),
+                store.current(Optional.of(MatchLinkState.UNLINKED), FIRST_PAGE)))
+        .containsExactly(
+            new Page<>(List.of(failedThirdPlace), FIRST_PAGE, 1),
+            new Page<>(List.of(CREATED), FIRST_PAGE, 1),
+            new Page<MatchLink>(List.of(), FIRST_PAGE, 0));
+  }
+
+  @Test
+  void pagesTheLinksInForceCountingThemAll() {
+    MatchLinkStore store = newMatchLinkStore();
+    MatchLink first = link(SECOND_ID, THIRD_PLACE, MatchLinkState.LINKED, null, LINKED_AT);
+    MatchLink second =
+        link(THIRD_ID, SEMI_FINAL, MatchLinkState.LINKED, null, LINKED_AT.minusSeconds(60));
+    MatchLink third =
+        link(
+            FOURTH_ID,
+            new ExternalReference(STATSBOMB, "3869520"),
+            MatchLinkState.LINKED,
+            null,
+            LINKED_AT.minusSeconds(120));
+    store.save(first);
+    store.save(second);
+    store.save(third);
+    PageRequest middle = new PageRequest(1, 1);
+
+    assertThat(store.current(Optional.empty(), middle))
+        .isEqualTo(new Page<>(List.of(second), middle, 3));
+  }
+
   private static MatchLink link(
       UUID id,
       ExternalReference match,
       MatchLinkState state,
       @Nullable String reason,
       Instant linkedAt) {
-    return new MatchLink(id, BATCH, match, state, reason, List.of(), List.of(), linkedAt);
+    return new MatchLink(
+        id,
+        new IngestionBatchIngested(
+            BATCH,
+            match,
+            WORLD_CUP_2022,
+            new RawRecordVersion(
+                UUID.nameUUIDFromBytes(match.id().getBytes(UTF_8)), BigInteger.ONE)),
+        state,
+        reason,
+        List.of(),
+        List.of(),
+        linkedAt);
   }
 }

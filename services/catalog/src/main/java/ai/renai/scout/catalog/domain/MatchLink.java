@@ -8,15 +8,14 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The Match Link of one Ingestion Batch the catalog consumed, identified by the Ren Football {@code
- * id}: the {@code batch}, the {@code match} by its reference in the Data Provider of the batch, the
- * {@link MatchLinkState}, the {@code reason} of a link that is {@code UNLINKED} or {@code FAILED},
- * the entities it {@code linked} and those it {@code created}, and the instant it was {@code
- * linkedAt}. The latest Match Link of a match is the one in force.
+ * id}: the {@code batch} as it was told, the {@link MatchLinkState}, the {@code reason} of a link
+ * that is {@code UNLINKED} or {@code FAILED}, the entities it {@code linked} and those it {@code
+ * created}, and the instant it was {@code linkedAt}. The latest Match Link of a match is the one in
+ * force.
  */
 public record MatchLink(
     UUID id,
-    UUID batch,
-    ExternalReference match,
+    IngestionBatchIngested batch,
     MatchLinkState state,
     @Nullable String reason,
     List<LinkedEntity> linked,
@@ -39,5 +38,10 @@ public record MatchLink(
     }
     linked = List.copyOf(linked);
     created = List.copyOf(created);
+  }
+
+  /** Returns the reference of the match of the batch in its Data Provider. */
+  public ExternalReference match() {
+    return batch.match();
   }
 }

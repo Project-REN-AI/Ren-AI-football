@@ -15,4 +15,11 @@ public interface MatchLinkStore {
    * has none.
    */
   Optional<MatchLink> current(ExternalReference match);
+
+  /**
+   * Returns the page that {@code page} asks for of the links in force, one per match as {@link
+   * #current(ExternalReference)} chooses it, only those in {@code state} when it is present: the
+   * one linked last first, then by greatest id, out of the total of such links.
+   */
+  Page<MatchLink> current(Optional<MatchLinkState> state, PageRequest page);
 }

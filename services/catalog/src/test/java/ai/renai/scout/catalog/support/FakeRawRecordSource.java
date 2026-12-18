@@ -13,17 +13,24 @@ import java.util.Optional;
 
 /**
  * In-memory {@link RawRecordSource} that serves the matches a test keeps, by their edition and
- * reference, and fails with {@code match-not-in-edition} for any other.
+ * reference, and fails with {@code match-not-in-edition} for any other. The test can break it for
+ * good or for the next few reads, as an ingestion that is down or answers outside the contract.
  */
 public final class FakeRawRecordSource implements RawRecordSource {
 
   private final Map<Key, RawMatch> matches = new HashMap<>();
   private Optional<RawRecordFailure> failure = Optional.empty();
+  private Optional<RawRecordFailure> transientFailure = Optional.empty();
+  private int transientFailures;
 
   @Override
   public synchronized RawMatch match(IngestionBatchIngested batch) {
     if (failure.isPresent()) {
       throw failure.get();
+    }
+    if (transientFailures > 0 && transientFailure.isPresent()) {
+      transientFailures--;
+      throw transientFailure.get();
     }
     RawMatch match = matches.get(new Key(batch.edition(), batch.match()));
     if (match == null) {
@@ -44,10 +51,18 @@ public final class FakeRawRecordSource implements RawRecordSource {
     this.failure = Optional.of(failure);
   }
 
-  /** Forgets every match and the failure, as a new source. */
+  /** Makes the next {@code reads} reads fail with {@code failure}, and later ones read again. */
+  public synchronized void failNext(int reads, RawRecordFailure failure) {
+    this.transientFailure = Optional.of(failure);
+    this.transientFailures = reads;
+  }
+
+  /** Forgets every match and every failure, as a new source. */
   public synchronized void clear() {
     matches.clear();
     failure = Optional.empty();
+    transientFailure = Optional.empty();
+    transientFailures = 0;
   }
 
   private record Key(SourceEdition edition, ExternalReference match) {}

@@ -18,6 +18,7 @@ const MESSAGES = new Map(
     "catalog.team-not-found": "Não encontramos esse Time.",
     "catalog.player-not-found": "Não encontramos esse Jogador.",
     "catalog.match-not-found": "Não encontramos essa Partida.",
+    "catalog.match-link-not-found": "Essa Partida ainda não tem Ligação de Partida.",
     "catalog.sync-not-found": "Não encontramos essa Sincronização do Catálogo.",
     "catalog.sync-in-progress": "Já há uma Sincronização do Catálogo rodando. Acompanhe o desfecho dela.",
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",

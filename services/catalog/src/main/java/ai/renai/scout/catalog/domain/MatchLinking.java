@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -25,10 +26,13 @@ import java.util.function.Supplier;
  * SquadMembership} of the player in that team and season takes the shirt number and position of the
  * match. Linking the same batch again leaves the catalog as it was. It never takes the {@link
  * CatalogLock}, and each change it commits is told, after the commit, as {@link CatalogChanged}.
+ * Reading the Raw Records is tried up to three times, waiting between tries for a backoff that
+ * doubles each time.
  */
 public final class MatchLinking {
 
   private static final int ENTITIES_PER_READ = 200;
+  private static final int READ_ATTEMPTS = 3;
   private static final ZoneOffset WESTERNMOST = ZoneOffset.ofHours(-12);
   private static final ZoneOffset EASTERNMOST = ZoneOffset.ofHours(14);
 
@@ -40,13 +44,16 @@ public final class MatchLinking {
   private final Clock clock;
   private final CatalogChangedHandler changeHandler;
   private final Map<SourceEdition, MappedSeason> editions;
+  private final Pause pause;
+  private final Duration initialBackoff;
 
   /**
    * Creates the linking that reads each match from {@code source} into the catalog kept in {@code
    * store}, finds in {@code syncs} the competition of each code that {@code editions} maps an
    * edition to, keeps each link in {@code links}, draws the ids of new entities and links from
-   * {@code ids}, dates the links and the names of new teams by {@code clock} and hands each {@link
-   * CatalogChanged} to {@code changeHandler}.
+   * {@code ids}, dates the links and the names of new teams by {@code clock}, hands each {@link
+   * CatalogChanged} to {@code changeHandler} and waits through {@code pause} before trying to read
+   * the Raw Records again, first for {@code initialBackoff}.
    */
   public MatchLinking(
       CatalogStore store,
@@ -56,7 +63,9 @@ public final class MatchLinking {
       IdGenerator ids,
       Clock clock,
       CatalogChangedHandler changeHandler,
-      Map<SourceEdition, MappedSeason> editions) {
+      Map<SourceEdition, MappedSeason> editions,
+      Pause pause,
+      Duration initialBackoff) {
     this.store = store;
     this.syncs = syncs;
     this.links = links;
@@ -65,6 +74,8 @@ public final class MatchLinking {
     this.clock = clock;
     this.changeHandler = changeHandler;
     this.editions = Map.copyOf(editions);
+    this.pause = pause;
+    this.initialBackoff = initialBackoff;
   }
 
   /**
@@ -73,20 +84,21 @@ public final class MatchLinking {
    * catalog had it, {@code UNLINKED} with the reason, changing nothing, when the edition is not
    * mapped, the mapped competition is not in the catalog, or two or more seasons, teams or matches
    * could be the one, and {@code FAILED} with the reason, changing nothing, when {@code source}
-   * cannot describe the match.
+   * cannot describe the match in any of the three tries or the thread is interrupted while it waits
+   * to try again, whose interrupt flag it then sets again.
    */
   public MatchLink link(IngestionBatchIngested batch) {
-    Instant now = clock.now();
     RawMatch raw;
     try {
-      raw = source.match(batch);
+      raw = read(batch);
     } catch (RawRecordFailure failure) {
-      MatchLink failed =
-          unresolved(
-              batch, MatchLinkState.FAILED, failure.failure() + ": " + failure.getMessage(), now);
-      links.save(failed);
-      return failed;
+      return failed(batch, failure.failure() + ": " + failure.getMessage());
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return failed(
+          batch, "interrupted: the linking was interrupted before reading the raw records again");
     }
+    Instant now = clock.now();
     List<CatalogChanged> changes = new ArrayList<>();
     MatchLink kept =
         store.atomically(() -> {
@@ -104,10 +116,28 @@ public final class MatchLinking {
     return kept;
   }
 
+  private RawMatch read(IngestionBatchIngested batch) throws InterruptedException {
+    Duration backoff = initialBackoff;
+    for (int attempt = 1; attempt < READ_ATTEMPTS; attempt++) {
+      try {
+        return source.match(batch);
+      } catch (RawRecordFailure failure) {
+        pause.pause(backoff);
+        backoff = backoff.multipliedBy(2);
+      }
+    }
+    return source.match(batch);
+  }
+
+  private MatchLink failed(IngestionBatchIngested batch, String reason) {
+    MatchLink failed = unresolved(batch, MatchLinkState.FAILED, reason, clock.now());
+    links.save(failed);
+    return failed;
+  }
+
   private MatchLink unresolved(
       IngestionBatchIngested batch, MatchLinkState state, String reason, Instant now) {
-    return new MatchLink(
-        ids.next(), batch.batch(), batch.match(), state, reason, List.of(), List.of(), now);
+    return new MatchLink(ids.next(), batch, state, reason, List.of(), List.of(), now);
   }
 
   private static <T> Optional<T> single(List<T> candidates, Supplier<UnlinkedMatch> ambiguity) {
@@ -191,8 +221,7 @@ public final class MatchLinking {
               });
       recordSquad(raw.homeSquad(), homeTeam, linkedSeason);
       recordSquad(raw.awaySquad(), awayTeam, linkedSeason);
-      return new MatchLink(
-          ids.next(), batch.batch(), batch.match(), state, null, linked, created, now);
+      return new MatchLink(ids.next(), batch, state, null, linked, created, now);
     }
 
     private Optional<Season> seasonStartingIn(

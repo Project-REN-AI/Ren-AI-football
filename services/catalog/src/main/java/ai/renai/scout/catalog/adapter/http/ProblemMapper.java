@@ -6,6 +6,7 @@ import ai.renai.scout.catalog.domain.CatalogSyncNotFoundError;
 import ai.renai.scout.catalog.domain.CompetitionNotFoundError;
 import ai.renai.scout.catalog.domain.DataProviderUnavailableError;
 import ai.renai.scout.catalog.domain.DomainError;
+import ai.renai.scout.catalog.domain.MatchLinkNotFoundError;
 import ai.renai.scout.catalog.domain.MatchNotFoundError;
 import ai.renai.scout.catalog.domain.PlayerNotFoundError;
 import ai.renai.scout.catalog.domain.ProblemCode;
@@ -107,6 +108,9 @@ public class ProblemMapper extends ResponseEntityExceptionHandler {
           Map.entry(
               MatchNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Not Found")),
+          Map.entry(
+              MatchLinkNotFoundError.CODE,
+              new RegisteredProblem(HttpStatus.NOT_FOUND, "Match Link Not Found")),
           Map.entry(
               CatalogSyncNotFoundError.CODE,
               new RegisteredProblem(HttpStatus.NOT_FOUND, "Catalog Sync Not Found")),

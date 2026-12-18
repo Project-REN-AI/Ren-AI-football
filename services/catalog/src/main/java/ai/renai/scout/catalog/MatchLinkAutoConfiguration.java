@@ -10,8 +10,10 @@ import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSyncStore;
 import ai.renai.scout.catalog.domain.Clock;
 import ai.renai.scout.catalog.domain.IdGenerator;
+import ai.renai.scout.catalog.domain.MatchLinkManagement;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
 import ai.renai.scout.catalog.domain.MatchLinking;
+import ai.renai.scout.catalog.domain.Pause;
 import ai.renai.scout.catalog.domain.RawRecordSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -26,7 +28,8 @@ import org.springframework.context.annotation.Bean;
  * {@link CatalogStore}, a {@link CatalogSyncStore} and a {@link MatchLinkStore}, including those
  * {@link CatalogPortsAutoConfiguration} declares: the Raw Records come from the read API of the
  * ingestion, unless the context already has a {@link RawRecordSource}, and the Ingestion Batches
- * from Kafka, once the service has its bootstrap servers.
+ * from Kafka, once the service has its bootstrap servers. The management port serves the links
+ * through {@link MatchLinkManagement}.
  */
 @AutoConfiguration(after = CatalogPortsAutoConfiguration.class)
 @ConditionalOnProperty("ingestion.api.base-url")
@@ -49,9 +52,24 @@ public class MatchLinkAutoConfiguration {
       IdGenerator ids,
       Clock clock,
       CatalogChangedHandler changes,
+      Pause pause,
       MatchLinkProperties properties) {
     return new MatchLinking(
-        store, syncs, links, source, ids, clock, changes, properties.mappedSeasons());
+        store,
+        syncs,
+        links,
+        source,
+        ids,
+        clock,
+        changes,
+        properties.mappedSeasons(),
+        pause,
+        properties.retry().initialBackoff());
+  }
+
+  @Bean
+  MatchLinkManagement matchLinkManagement(MatchLinkStore links, MatchLinking linking) {
+    return new MatchLinkManagement(links, linking);
   }
 
   @Bean

@@ -14,8 +14,10 @@ import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import ai.renai.scout.catalog.support.FakeMatchLinkStore;
+import ai.renai.scout.catalog.support.FakePause;
 import ai.renai.scout.catalog.support.FakeRawRecordSource;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -39,6 +41,7 @@ class MatchLinkingTest {
   private static final String LIONEL_MESSI = "Lionel Messi";
   private static final PageRequest ALL = new PageRequest(0, 200);
   private static final Instant NOW = Instant.parse("2026-12-18T10:00:00Z");
+  private static final Duration INITIAL_BACKOFF = Duration.ofSeconds(1);
   private static final UUID BATCH_ID = UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
   private static final RawRecordVersion LINEUPS =
       new RawRecordVersion(UUID.fromString("3f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b"), BigInteger.ONE);
@@ -87,6 +90,9 @@ class MatchLinkingTest {
   private final FakeMatchLinkStore links = new FakeMatchLinkStore();
   private final FakeRawRecordSource source = new FakeRawRecordSource();
   private final FakeIdGenerator ids = new FakeIdGenerator();
+  private final FakePause pause = new FakePause(clock);
+  private final RawRecordFailure unreachable =
+      new RawRecordFailure("unreachable", "the ingestion did not answer");
   private final FakeCatalogCache cache = new FakeCatalogCache(clock);
   private final CatalogChangedHandler changes = new CatalogChangedHandler(cache);
   private final CompetitionCatalog catalog =
@@ -102,7 +108,9 @@ class MatchLinkingTest {
           changes,
           Map.of(
               EDITION_2022, new MappedSeason(WC, 2022),
-              EDITION_2018, new MappedSeason(WC, 2018)));
+              EDITION_2018, new MappedSeason(WC, 2018)),
+          pause,
+          INITIAL_BACKOFF);
 
   @Test
   void linksTheMatchTheCatalogHasInsteadOfCreatingAnother() {
@@ -123,8 +131,7 @@ class MatchLinkingTest {
         .containsExactly(
             new MatchLink(
                 link.id(),
-                BATCH_ID,
-                FINAL,
+                batchOf(EDITION_2022, FINAL),
                 MatchLinkState.LINKED,
                 null,
                 List.of(
@@ -288,7 +295,9 @@ class MatchLinkingTest {
             changes,
             Map.of(
                 edition2003, new MappedSeason(WC, 2003),
-                edition2004, new MappedSeason(WC, 2004)));
+                edition2004, new MappedSeason(WC, 2004)),
+            pause,
+            INITIAL_BACKOFF);
     ExternalReference final2004 = statsBombReference("18236");
     ExternalReference final2005 = statsBombReference("18237");
     LocalDate final2004Date = LocalDate.parse("2004-05-26");
@@ -434,6 +443,66 @@ class MatchLinkingTest {
   }
 
   @Test
+  void readsTheRawRecordsAgainAfterBackingOffAndLinksTheMatchOnceTheyAnswer() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+    source.failNext(2, unreachable);
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(List.of(link.state(), link.linkedAt(), links.current(FINAL)))
+        .containsExactly(MatchLinkState.LINKED, NOW.plusSeconds(1 + 2), Optional.of(link));
+  }
+
+  @Test
+  void recordsFailedAfterTheThirdFailedReadAndLinksTheNextBatch() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, THIRD_PLACE, RAW_THIRD_PLACE);
+    source.failNext(3, unreachable);
+
+    MatchLink failed = linking.link(batchOf(EDITION_2022, FINAL));
+    MatchLink next = linking.link(batchOf(EDITION_2022, THIRD_PLACE));
+
+    assertThat(
+            List.of(
+                failed.state(),
+                String.valueOf(failed.reason()),
+                failed.linkedAt(),
+                next.state(),
+                links.current(FINAL),
+                links.current(THIRD_PLACE)))
+        .containsExactly(
+            MatchLinkState.FAILED,
+            "unreachable: the ingestion did not answer",
+            NOW.plusSeconds(1 + 2),
+            MatchLinkState.CREATED,
+            Optional.of(failed),
+            Optional.of(next));
+  }
+
+  @Test
+  void recordsFailedWithoutReadingAgainWhenInterruptedWhileBackingOff() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+    source.failNext(1, unreachable);
+    List<Object> before = snapshot(worldCup);
+    Thread.currentThread().interrupt();
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                Thread.interrupted(),
+                link.state(),
+                code(link),
+                link.linkedAt(),
+                links.current(FINAL),
+                snapshot(worldCup)))
+        .containsExactly(
+            true, MatchLinkState.FAILED, "interrupted", NOW, Optional.of(link), before);
+  }
+
+  @Test
   void recordsFailedWithTheReasonWhenTheRawRecordsCannotDescribeTheMatch() {
     UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
     source.breakDown(
@@ -446,13 +515,12 @@ class MatchLinkingTest {
         .containsExactly(
             new MatchLink(
                 link.id(),
-                BATCH_ID,
-                FINAL,
+                batchOf(EDITION_2022, FINAL),
                 MatchLinkState.FAILED,
                 "missing-field: a match of the matches file lacks kick_off",
                 List.of(),
                 List.of(),
-                NOW),
+                NOW.plusSeconds(1 + 2)),
             Optional.of(link),
             before);
   }

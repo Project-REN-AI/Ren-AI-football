@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog;
 
 import ai.renai.scout.catalog.adapter.clock.SystemClock;
+import ai.renai.scout.catalog.adapter.clock.ThreadPause;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataOrgDataProvider;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataProperties;
 import ai.renai.scout.catalog.adapter.footballdata.FootballDataQuotaProperties;
@@ -24,6 +25,7 @@ import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.IdGenerator;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
+import ai.renai.scout.catalog.domain.Pause;
 import ai.renai.scout.catalog.domain.TokenBucket;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.security.SecureRandom;
@@ -67,6 +69,12 @@ public class CatalogPortsAutoConfiguration {
   @ConditionalOnMissingBean
   Clock clock() {
     return new SystemClock();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  Pause pause() {
+    return new ThreadPause();
   }
 
   @Bean

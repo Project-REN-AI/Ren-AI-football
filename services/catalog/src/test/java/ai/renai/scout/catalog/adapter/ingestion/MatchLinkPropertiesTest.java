@@ -7,11 +7,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.MappedSeason;
 import ai.renai.scout.catalog.domain.SourceEdition;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class MatchLinkPropertiesTest {
+
+  private static final MatchLinkProperties.Retry RETRY =
+      new MatchLinkProperties.Retry(Duration.ofSeconds(1));
 
   @Test
   void mapsEachStatsBombEditionToTheSeasonOfItsCompetitionCode() {
@@ -19,7 +23,8 @@ class MatchLinkPropertiesTest {
         new MatchLinkProperties(
             List.of(
                 new MatchLinkProperties.Edition(43, 106, "WC", 2022),
-                new MatchLinkProperties.Edition(11, 27, "PD", 2015)));
+                new MatchLinkProperties.Edition(11, 27, "PD", 2015)),
+            RETRY);
 
     assertThat(properties.mappedSeasons())
         .isEqualTo(
@@ -34,9 +39,16 @@ class MatchLinkPropertiesTest {
         new MatchLinkProperties(
             List.of(
                 new MatchLinkProperties.Edition(43, 106, "WC", 2022),
-                new MatchLinkProperties.Edition(43, 106, "WC", 2023)));
+                new MatchLinkProperties.Edition(43, 106, "WC", 2023)),
+            RETRY);
 
     assertThatThrownBy(properties::mappedSeasons).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void refusesRetryWhoseFirstWaitIsNotPositive() {
+    assertThatThrownBy(() -> new MatchLinkProperties.Retry(Duration.ZERO))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private static SourceEdition edition(String competition, String season) {

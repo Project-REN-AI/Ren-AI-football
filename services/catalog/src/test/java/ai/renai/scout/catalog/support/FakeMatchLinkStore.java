@@ -3,7 +3,10 @@ package ai.renai.scout.catalog.support;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.MatchLink;
+import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
+import ai.renai.scout.catalog.domain.Page;
+import ai.renai.scout.catalog.domain.PageRequest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BinaryOperator;
+import java.util.stream.Collectors;
 
 /** In-memory {@link MatchLinkStore}. */
 public final class FakeMatchLinkStore implements MatchLinkStore {
@@ -30,6 +35,22 @@ public final class FakeMatchLinkStore implements MatchLinkStore {
     return byId.values().stream()
         .filter(link -> link.match().equals(match))
         .max(BY_LINKED_AT_THEN_ID);
+  }
+
+  @Override
+  public synchronized Page<MatchLink> current(Optional<MatchLinkState> state, PageRequest page) {
+    List<MatchLink> inForce =
+        byId.values().stream()
+            .collect(
+                Collectors.toMap(
+                    MatchLink::match, link -> link, BinaryOperator.maxBy(BY_LINKED_AT_THEN_ID)))
+            .values()
+            .stream()
+            .filter(link -> state.map(wanted -> wanted == link.state()).orElse(true))
+            .sorted(BY_LINKED_AT_THEN_ID.reversed())
+            .toList();
+    return new Page<>(
+        inForce.stream().skip(page.offset()).limit(page.limit()).toList(), page, inForce.size());
   }
 
   /** Returns every link saved, in the order they were first saved. */

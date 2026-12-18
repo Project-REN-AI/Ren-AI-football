@@ -17,6 +17,7 @@ from ingestion.domain.ingestion_batch import (
     IngestionBatch,
     IngestionBatchIngested,
     IngestionBatchNotFoundError,
+    IngestionBatchNotReopenableError,
     IngestionBatchState,
 )
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchPage, OutboxEvent, Publish, Work
@@ -38,6 +39,10 @@ _NEXT_DUE = sql.SQL(
     " WHERE state = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= %s)"
     " ORDER BY match, id LIMIT 1 FOR UPDATE SKIP LOCKED"
 ).format(_COLUMNS)
+_HOLD = sql.SQL("SELECT {} FROM ingestion_batches WHERE id = %s FOR UPDATE").format(_COLUMNS)
+_REOPENING_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '100ms'"
+_COMMITTED_STATE = "SELECT state FROM ingestion_batches WHERE id = %s"
+_HOLD_IN_STATE = sql.SQL("SELECT {} FROM ingestion_batches WHERE state = %s ORDER BY id FOR UPDATE").format(_COLUMNS)
 _KEEP_WORKED = "UPDATE ingestion_batches SET state = %s, attempts = %s, reason = %s, next_attempt_at = %s WHERE id = %s"
 _KEEP_EVENT = "INSERT INTO outbox (batch_id, event, trace_context) VALUES (%s, %s, %s)"
 _OUTBOX_LOCK_KEY = 0x6F7574626F78
@@ -114,9 +119,7 @@ class PostgresIngestionBatchQueue:
             with self._tracer.start_as_current_span(WORK_SPAN, attributes=attributes):
                 result = work(held)
                 worked = result.batch if isinstance(result, IngestionBatchIngested) else result
-                connection.execute(
-                    _KEEP_WORKED, (worked.state.value, worked.attempts, worked.reason, worked.next_attempt_at, held.id)
-                )
+                connection.execute(_KEEP_WORKED, _kept(worked))
                 if isinstance(result, IngestionBatchIngested):
                     trace_context: dict[str, str] = {}
                     _TRACE_CONTEXT.inject(trace_context)
@@ -143,6 +146,24 @@ class PostgresIngestionBatchQueue:
             [(pending,)] = connection.execute("SELECT count(*) FROM outbox WHERE published_at IS NULL").fetchall()
         return int(pending)
 
+    def reopen(self, batch_id: UUID) -> IngestionBatch:
+        with self._pool.connection() as connection:
+            row = _hold_for_reopening(connection, batch_id)
+            if row is None:
+                raise IngestionBatchNotFoundError(batch_id)
+            reopened = _batch(row).reopen()
+            connection.execute(_KEEP_WORKED, _kept(reopened))
+        return reopened
+
+    def reopen_all(self, state: IngestionBatchState) -> int:
+        if not state.reopenable:
+            raise IngestionBatchNotReopenableError(state)
+        with self._pool.connection() as connection:
+            reopened = [_batch(row).reopen() for row in _hold_in_state(connection, state)]
+            with connection.cursor() as cursor:
+                cursor.executemany(_KEEP_WORKED, [_kept(batch) for batch in reopened])
+        return len(reopened)
+
     def ready(self) -> bool:
         """Whether the database answers a query within a few seconds."""
         try:
@@ -154,6 +175,33 @@ class PostgresIngestionBatchQueue:
 
     def close(self) -> None:
         self._pool.close()
+
+
+def _hold_for_reopening(connection: psycopg.Connection[Any], batch_id: UUID) -> tuple[Any, ...] | None:
+    while True:
+        connection.execute(_REOPENING_LOCK_TIMEOUT)
+        try:
+            row: tuple[Any, ...] | None = connection.execute(_HOLD, (batch_id,)).fetchone()
+            return row
+        except psycopg.errors.LockNotAvailable:
+            connection.rollback()
+        committed = connection.execute(_COMMITTED_STATE, (batch_id,)).fetchone()
+        if committed is not None and not IngestionBatchState(committed[0]).reopenable:
+            raise IngestionBatchNotReopenableError(IngestionBatchState(committed[0]), batch_id)
+
+
+def _hold_in_state(connection: psycopg.Connection[Any], state: IngestionBatchState) -> list[tuple[Any, ...]]:
+    while True:
+        connection.execute(_REOPENING_LOCK_TIMEOUT)
+        try:
+            rows: list[tuple[Any, ...]] = connection.execute(_HOLD_IN_STATE, (state.value,)).fetchall()
+            return rows
+        except psycopg.errors.LockNotAvailable:
+            connection.rollback()
+
+
+def _kept(batch: IngestionBatch) -> tuple[object, ...]:
+    return batch.state.value, batch.attempts, batch.reason, batch.next_attempt_at, batch.id
 
 
 def _filter_columns(batch_filter: IngestionBatchFilter) -> list[tuple[str, object]]:

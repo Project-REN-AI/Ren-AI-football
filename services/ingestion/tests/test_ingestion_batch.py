@@ -7,8 +7,10 @@ import pytest
 from support.ingestion_batches import COMMIT, RAW_RECORDS, WORLD_CUP_2022, ingestion_batch
 
 from ingestion.domain.ingestion_batch import (
+    BATCH_NOT_REOPENABLE,
     IngestionBatch,
     IngestionBatchIngested,
+    IngestionBatchNotReopenableError,
     IngestionBatchState,
     IngestionBatchTransitionError,
 )
@@ -136,3 +138,25 @@ def test_only_a_pending_batch_moves_on(
 ) -> None:
     with pytest.raises(IngestionBatchTransitionError, match=f"An Ingestion Batch {state.value} cannot"):
         transition(ingestion_batch(1, state=state, attempts=3))
+
+
+@pytest.mark.parametrize("state", [IngestionBatchState.FAILED, IngestionBatchState.REJECTED])
+def test_reopening_a_failed_or_rejected_batch_makes_it_pending_afresh(state: IngestionBatchState) -> None:
+    closed = ingestion_batch(1, state=state, attempts=3, reason="events answered 503")
+
+    assert closed.reopen() == ingestion_batch(1)
+
+
+@pytest.mark.parametrize("batch", [PENDING, PENDING.ingest(RAW_RECORDS).batch], ids=["pending", "ingested"])
+def test_only_a_failed_or_rejected_batch_reopens(batch: IngestionBatch) -> None:
+    with pytest.raises(IngestionBatchNotReopenableError, match=str(batch.id)) as refused:
+        batch.reopen()
+
+    assert (refused.value.code, refused.value.state) == (BATCH_NOT_REOPENABLE, batch.state)
+
+
+def test_a_state_neither_failed_nor_rejected_names_no_batch_when_refused() -> None:
+    refused = IngestionBatchNotReopenableError(IngestionBatchState.INGESTED)
+
+    assert (refused.code, refused.state) == (BATCH_NOT_REOPENABLE, IngestionBatchState.INGESTED)
+    assert "INGESTED" in refused.detail

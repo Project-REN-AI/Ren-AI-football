@@ -36,14 +36,15 @@ def main() -> None:
     variables name, create the indexes of the MongoDB database ``MONGODB_URL`` names, keep the bytes of the Raw
     Records in the ``MINIO_BUCKET`` bucket (``raw-records`` when unset) of the MinIO at ``MINIO_ENDPOINT`` with
     ``MINIO_ACCESS_KEY`` and ``MINIO_SECRET_KEY``, and serve, on ``HOST`` (``127.0.0.1`` when unset), the read API
-    on ``PORT`` (``8000`` when unset) and the management API on ``MANAGEMENT_PORT`` (``8001`` when unset), reading
-    the Open Data from ``OPEN_DATA_URL`` (``raw.githubusercontent.com`` when unset) and writing only the service's
-    JSON log lines to stdout. While it serves, the ``workers`` of the configuration ingest the Ingestion Batches due,
-    over at most ``database_pool_size`` connections to Postgres shared with the APIs, and a relay publishes the events
-    of the outbox, over one more connection of its own, to the Kafka at ``KAFKA_BOOTSTRAP_SERVERS``
-    (``127.0.0.1:9092`` when unset), which neither readiness nor the APIs wait on; on
-    SIGTERM the server stops, each worker finishes the batch it holds and the relay the events it holds, whatever
-    SIGTERM follows, and the service exits with ``0``."""
+    on ``PORT`` (``8000`` when unset) and the management API, which plans and reopens the Ingestion Batches, on
+    ``MANAGEMENT_PORT`` (``8001`` when unset), reading the Open Data from ``OPEN_DATA_URL``
+    (``raw.githubusercontent.com`` when unset) and writing only the service's JSON log lines to stdout. While it
+    serves, the ``workers`` of the configuration ingest the Ingestion Batches due, over at most
+    ``database_pool_size`` connections to Postgres shared with the APIs, and a relay publishes the events of the
+    outbox, over one more connection of its own, to the Kafka at ``KAFKA_BOOTSTRAP_SERVERS`` (``127.0.0.1:9092``
+    when unset), which neither readiness nor the APIs wait on; on SIGTERM the server stops, each worker finishes
+    the batch it holds and the relay the events it holds, whatever SIGTERM follows, and the service exits with
+    ``0``."""
     telemetry = configure_telemetry()
     config = load_config()
     schemas = load_open_data_schemas()
@@ -78,7 +79,7 @@ def main() -> None:
     dispatcher = PortDispatcher(
         {
             public.getsockname()[1]: app,
-            management.getsockname()[1]: create_management_app(telemetry, planning),
+            management.getsockname()[1]: create_management_app(telemetry, planning, batches),
         },
         app,
     )

@@ -23,6 +23,7 @@ const MESSAGES = new Map(
     "catalog.unknown-competition": "Essa Competição não está entre as sincronizadas.",
     "catalog.unknown-data-provider": "Essa Fonte de Dados não é conhecida; nada foi expurgado.",
     "ingestion.batch-not-found": "Não encontramos esse Lote de Ingestão.",
+    "ingestion.batch-not-reopenable": "Só reabrimos um Lote de Ingestão que falhou ou foi rejeitado.",
     "ingestion.raw-record-not-found": "Não encontramos esse Dado Bruto nem essa versão dele.",
     "ingestion.unknown-edition": "Essa edição do StatsBomb não está entre as ingeridas; nenhum lote foi planejado.",
   }) as [ProblemCode, string][],

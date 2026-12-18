@@ -47,8 +47,8 @@ def ingestion_management_app(
     telemetry: Telemetry | None = None,
 ) -> FastAPI:
     """The management application planning the ``editions`` at the Open Data ``commit`` read from ``open_data`` into
-    ``batches``, keeping the files it reads in ``raw_records`` and ``raw_objects``, an empty Fake for each left out,
-    exporting through ``telemetry``, one configured from the ``OTEL_*`` variables when left out."""
+    ``batches`` and reopening them, keeping the files it reads in ``raw_records`` and ``raw_objects``, an empty Fake
+    for each left out, exporting through ``telemetry``, one configured from the ``OTEL_*`` variables when left out."""
     keeping = RawRecordKeeping(
         FakeRawObjectStore() if raw_objects is None else raw_objects,
         FakeRawRecordStore() if raw_records is None else raw_records,
@@ -57,4 +57,5 @@ def ingestion_management_app(
     return create_management_app(
         configure_telemetry() if telemetry is None else telemetry,
         EditionPlanning(commit, editions, open_data, batches, keeping),
+        batches,
     )

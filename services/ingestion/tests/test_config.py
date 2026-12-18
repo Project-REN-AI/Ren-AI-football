@@ -1,10 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from ingestion.config import CONFIG_FILE_VARIABLE, IngestionConfig, InvalidConfigError, load_config, parse_config
+from ingestion.config import (
+    CONFIG_FILE_VARIABLE,
+    REPOSITORY_SCHEMAS_DIRECTORY,
+    SCHEMAS_DIRECTORY_VARIABLE,
+    IngestionConfig,
+    InvalidConfigError,
+    load_config,
+    load_open_data_schemas,
+    parse_config,
+)
 from ingestion.domain.edition import Edition
+from ingestion.domain.open_data_source import OpenDataFileKind
 
 COMMIT = "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
 FOOTBALL_DATA_COMPETITIONS = {2, 7, 9, 11, 12, 16, 43, 55}
@@ -98,3 +110,41 @@ def test_refuses_workers_not_below_the_database_pool_size(lines: str, workers: i
 def test_refuses_a_worker_count_or_pool_size_that_is_not_an_integer(line: str) -> None:
     with pytest.raises(InvalidConfigError, match="must be an integer"):
         parse_config(f'open_data_commit = "{COMMIT}"\n{line}\n')
+
+
+@pytest.fixture
+def schemas_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for schema in REPOSITORY_SCHEMAS_DIRECTORY.glob("*.schema.json"):
+        shutil.copy(schema, tmp_path / schema.name)
+    monkeypatch.setenv(SCHEMAS_DIRECTORY_VARIABLE, str(tmp_path))
+    return tmp_path
+
+
+def test_loads_the_schemas_of_the_repository_when_no_directory_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(SCHEMAS_DIRECTORY_VARIABLE, "")
+
+    assert load_open_data_schemas().validate(OpenDataFileKind.EVENTS, b"[]").passed
+
+
+def test_loads_the_schemas_of_the_named_directory(schemas_directory: Path) -> None:
+    (schemas_directory / "events.schema.json").write_text('{"type": "object"}')
+
+    assert load_open_data_schemas().validate(OpenDataFileKind.EVENTS, b"{}").passed
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda directory: (directory / "lineups.schema.json").unlink(), "lineups.schema.json"),
+        (lambda directory: (directory / "matches.schema.json").write_text("{"), "Expecting property name"),
+        (lambda directory: (directory / "events.schema.json").write_text('{"type": "list"}'), "events files"),
+    ],
+    ids=["missing", "not JSON", "not a JSON Schema"],
+)
+def test_refuses_schemas_it_cannot_use(schemas_directory: Path, change: Callable[[Path], object], reason: str) -> None:
+    change(schemas_directory)
+
+    with pytest.raises(
+        InvalidConfigError, match=f"the Open Data schemas in {schemas_directory} are not usable: .*{reason}"
+    ):
+        load_open_data_schemas()

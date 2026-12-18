@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from ingestion.domain.error import DomainError, ProblemCode
+from ingestion.domain.open_data_schema import SchemaValidation
 from ingestion.domain.open_data_source import OpenDataFile
 
 RAW_RECORD_NOT_FOUND = ProblemCode("ingestion.raw-record-not-found")
@@ -40,12 +41,13 @@ class RawRecordKey:
 
 @dataclass(frozen=True)
 class RawRecordVersion:
-    """One content of a Raw Record: its ``number``, from 1, the commit of the Open Data it first came from, and
-    the object that keeps its bytes."""
+    """One content of a Raw Record: its ``number``, from 1, the commit of the Open Data it first came from, the
+    object that keeps its bytes and the verdict of the schema of its kind on them."""
 
     number: int
     commit: str
     object: RawObject
+    validation: SchemaValidation
 
 
 @dataclass(frozen=True)

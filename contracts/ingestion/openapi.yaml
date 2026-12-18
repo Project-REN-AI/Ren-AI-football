@@ -165,6 +165,8 @@ paths:
                           commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
                           sha256: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
                           size: 3482210
+                          validation:
+                            passed: true
                     offset: 0
                     limit: 50
                     total: 1
@@ -492,12 +494,40 @@ components:
       description: The SHA-256 of the content, in lowercase hex.
     RawRecordContent:
       description: A file of the Open Data byte for byte as it was served, a JSON document of any shape.
+    SchemaValidation:
+      type: object
+      description: >-
+        The verdict of the JSON Schema of its kind, in contracts/statsbomb-open-data, on the content. A content
+        outside its schema is kept all the same.
+      required: [passed]
+      additionalProperties: false
+      properties:
+        passed:
+          type: boolean
+          description: Whether the content passes the schema of its kind.
+        error:
+          type: string
+          minLength: 1
+          description: >-
+            The first error of the content, in document order, as the JSON Pointer of the value and why it breaks
+            the schema. Present only when the content does not pass.
+      if:
+        properties:
+          passed:
+            const: false
+      then:
+        required: [error]
+      else:
+        not:
+          required: [error]
     RawRecordVersion:
       type: object
       description: One content of a Raw Record. A new version exists only when the content changes.
-      required: [version, commit, sha256, size]
+      required: [version, commit, sha256, size, validation]
       additionalProperties: false
       properties:
+        validation:
+          $ref: "#/components/schemas/SchemaValidation"
         version:
           type: integer
           minimum: 1

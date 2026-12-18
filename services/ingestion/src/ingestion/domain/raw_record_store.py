@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from ingestion.domain.open_data_schema import SchemaValidation
 from ingestion.domain.open_data_source import OpenDataFileKind
 from ingestion.domain.raw_record import RawObject, RawRecord, RawRecordKey, RawRecordVersion
 
@@ -30,12 +31,14 @@ class RawRecordVersionPage:
 class RawRecordStore(Protocol):
     """Port that keeps the metadata of the Raw Records and of their versions."""
 
-    def keep(self, key: RawRecordKey, commit: str, kept: RawObject) -> RawRecordVersion:
-        """Keep ``kept`` as a version of the Raw Record of ``key``, read at ``commit``, and return that version.
+    def keep(self, key: RawRecordKey, commit: str, kept: RawObject, validation: SchemaValidation) -> RawRecordVersion:
+        """Keep ``kept`` as a version of the Raw Record of ``key``, read at ``commit`` and judged by ``validation``,
+        and return that version.
 
         A Raw Record with no version of the SHA-256 of ``kept`` gets a new one, numbered one past its last, which
         becomes its latest; one that already has it gets nothing new and the version it has is returned, with the
-        commit it first came from. Every earlier version stays kept."""
+        commit it first came from, judged now by ``validation``, the verdict of the schema it is held to now. Every
+        earlier version stays kept."""
 
     def list(self, record_filter: RawRecordFilter, offset: int, limit: int) -> RawRecordPage:
         """Return at most ``limit`` of the Raw Records that ``record_filter`` keeps, ordered by kind, competition,

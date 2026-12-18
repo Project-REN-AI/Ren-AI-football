@@ -18,16 +18,26 @@ _CONTENT_MEDIA_TYPE = "application/json"
 RawRecordId = Annotated[UUID, Path(alias="id")]
 
 
+class SchemaValidationResponse(CamelModel):
+    passed: bool
+    error: str | None = None
+
+
 class RawRecordVersionResponse(CamelModel):
     version: int
     commit: str
     sha256: str
     size: int
+    validation: SchemaValidationResponse
 
     @classmethod
     def of(cls, version: RawRecordVersion) -> "RawRecordVersionResponse":
         return cls(
-            version=version.number, commit=version.commit, sha256=version.object.sha256, size=version.object.size
+            version=version.number,
+            commit=version.commit,
+            sha256=version.object.sha256,
+            size=version.object.size,
+            validation=SchemaValidationResponse(passed=version.validation.passed, error=version.validation.error),
         )
 
 
@@ -86,7 +96,7 @@ def raw_records_router(records: RawRecordStore, keeping: RawRecordKeeping) -> AP
             items=[RawRecordResponse.of(record) for record in page.items], offset=offset, limit=limit, total=page.total
         )
 
-    @router.get("/raw-records/{id}/versions")
+    @router.get("/raw-records/{id}/versions", response_model_exclude_none=True)
     def list_raw_record_versions(
         record_id: RawRecordId,
         offset: Annotated[int, Query(ge=0, le=INT64_MAX)] = 0,

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+from dataclasses import replace
 from uuid import UUID
 
+from ingestion.domain.open_data_schema import SchemaValidation
 from ingestion.domain.raw_record import RawObject, RawRecord, RawRecordKey, RawRecordNotFoundError, RawRecordVersion
 from ingestion.domain.raw_record_store import RawRecordFilter, RawRecordPage, RawRecordVersionPage
 
@@ -13,13 +15,14 @@ class FakeRawRecordStore:
         self._versions: dict[UUID, list[RawRecordVersion]] = {}
         self.reachable = reachable
 
-    def keep(self, key: RawRecordKey, commit: str, kept: RawObject) -> RawRecordVersion:
+    def keep(self, key: RawRecordKey, commit: str, kept: RawObject, validation: SchemaValidation) -> RawRecordVersion:
         versions = self._versions.setdefault(key.id, [])
         self._keys[key.id] = key
-        for version in versions:
+        for index, version in enumerate(versions):
             if version.object.sha256 == kept.sha256:
-                return version
-        version = RawRecordVersion(len(versions) + 1, commit, kept)
+                versions[index] = replace(version, validation=validation)
+                return versions[index]
+        version = RawRecordVersion(len(versions) + 1, commit, kept, validation)
         versions.append(version)
         return version
 

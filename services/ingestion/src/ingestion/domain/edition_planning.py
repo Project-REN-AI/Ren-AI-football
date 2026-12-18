@@ -71,7 +71,8 @@ class EditionPlanning:
     def plan(self, edition: Edition | None = None) -> Planning:
         """Plan ``edition``, or every Edition the service ingests when it is ``None``. Planning again at the same
         commit creates no Ingestion Batch for a Match that already has one there. The competitions file and the
-        matches file of each Edition planned are kept as Raw Records, as read, before the batches.
+        matches file of each Edition planned are kept as Raw Records, as read, before the batches, whether they pass
+        the schema of their kind or not.
 
         Raise UnknownEditionError if the service does not ingest ``edition``, before reading anything; let
         OpenDataFileMissingError, OpenDataUnavailableError, RawObjectUnavailableError and MalformedMatchesFileError

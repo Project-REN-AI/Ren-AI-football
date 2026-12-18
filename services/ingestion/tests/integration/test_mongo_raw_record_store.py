@@ -14,6 +14,7 @@ from support.raw_record_store_contract import EVENTS, RawRecordStoreContract
 from support.raw_records import FIRST
 from testcontainers.community.mongodb import MongoDbContainer
 
+from ingestion.domain.open_data_schema import PASSED
 from ingestion.domain.raw_record import RawObject, RawRecordNotFoundError, RawRecordVersion
 from ingestion.domain.raw_record_store import RawRecordFilter
 from ingestion.persistence.mongo_raw_record_store import MongoRawRecordStore
@@ -66,7 +67,7 @@ def test_concurrent_keepings_number_every_new_content_once(mongodb: MongoDbConta
     contents = [RawObject.of(f"[{number}]".encode()) for number in range(8)]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        kept = list(pool.map(lambda content: store.keep(EVENTS, COMMIT, content), contents))
+        kept = list(pool.map(lambda content: store.keep(EVENTS, COMMIT, content, PASSED), contents))
 
     versions = store.versions(EVENTS.id, offset=0, limit=50).items
     assert sorted(version.number for version in kept) == list(range(1, 9))
@@ -78,9 +79,9 @@ def test_concurrent_keepings_of_the_same_content_keep_one_version(mongodb: Mongo
     store = store_in_new_database(mongodb)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        kept = set(pool.map(lambda _: store.keep(EVENTS, COMMIT, FIRST), range(8)))
+        kept = set(pool.map(lambda _: store.keep(EVENTS, COMMIT, FIRST, PASSED), range(8)))
 
-    assert kept == {RawRecordVersion(1, COMMIT, FIRST)}
+    assert kept == {RawRecordVersion(1, COMMIT, FIRST, PASSED)}
     assert store.versions(EVENTS.id, offset=0, limit=50).total == 1
 
 
@@ -94,17 +95,17 @@ def test_a_record_left_without_a_latest_version_stays_unlisted_until_kept_again(
         )
     unlisted = store.list(RawRecordFilter(), offset=0, limit=50)
 
-    store.keep(EVENTS, COMMIT, FIRST)
+    store.keep(EVENTS, COMMIT, FIRST, PASSED)
 
     assert (unlisted.items, unlisted.total) == ([], 0)
     assert [record.latest for record in store.list(RawRecordFilter(), offset=0, limit=50).items] == [
-        RawRecordVersion(1, COMMIT, FIRST)
+        RawRecordVersion(1, COMMIT, FIRST, PASSED)
     ]
 
 
 def test_the_largest_64_bit_integers_reach_the_database(mongodb: MongoDbContainer) -> None:
     store = store_in_new_database(mongodb)
-    store.keep(EVENTS, COMMIT, FIRST)
+    store.keep(EVENTS, COMMIT, FIRST, PASSED)
     largest = 2**63 - 1
 
     assert store.list(RawRecordFilter(match=largest), offset=0, limit=50).total == 0

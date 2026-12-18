@@ -15,6 +15,7 @@ from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, ingestion_batch
+from support.open_data_samples import SCHEMAS
 from support.polling import eventually
 
 from ingestion.adapters.clock import SystemClock
@@ -77,7 +78,7 @@ def duration_points(reader: InMemoryMetricReader) -> list[tuple[int, Attributes]
 
 
 def run_one_worker(metrics: IngestionMetrics, batches: FakeIngestionBatchQueue, open_data: FakeOpenDataSource) -> None:
-    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore())
+    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore(), SCHEMAS)
     ingestion = BatchIngestion(batches, MeteredOpenDataSource(open_data, metrics), keeping, SystemClock())
     workers = IngestionWorkers(ingestion, 1, metrics, idle_pause=PAUSE)
     workers.start()
@@ -128,7 +129,7 @@ def test_times_a_failed_attempt_by_the_type_of_its_error(reader: InMemoryMetricR
     batches = FakeIngestionBatchQueue([ingestion_batch(1, match=MATCH)])
     open_data = FakeOpenDataSource(available=False)
     metrics = metrics_over(reader, batches)
-    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore())
+    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore(), SCHEMAS)
     workers = IngestionWorkers(BatchIngestion(batches, open_data, keeping, SystemClock()), 1, metrics, PAUSE)
     workers.start()
     try:

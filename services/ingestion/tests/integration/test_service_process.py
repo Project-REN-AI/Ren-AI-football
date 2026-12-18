@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import json
 import os
 import socket
 import subprocess
@@ -15,7 +14,17 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from support.compose import compose_image
-from support.ingestion_batches import COMMIT
+from support.ingestion_batches import COMMIT, WORLD_CUP_2022
+from support.open_data_samples import (
+    BROKEN_EVENTS,
+    BROKEN_EVENTS_ERROR,
+    competitions,
+    encoded,
+    events,
+    lineups,
+    three_sixty,
+)
+from support.open_data_samples import matches as sample_matches
 from support.polling import eventually
 from support.wiremock import Reply, WireMock
 from testcontainers.community.minio import MinioContainer
@@ -261,16 +270,21 @@ def test_stops_being_ready_once_mongodb_stops_answering_but_not_once_minio_does(
     assert (ready_without_minio, live) == (200, 200)
 
 
-def serve_world_cup_matches(wiremock: WireMock, *, events_delay: timedelta = timedelta(0)) -> None:
-    """Serve the World Cup 2022 with two Matches at ``COMMIT``: the events and the lineups of both, the events after
-    ``events_delay``, and the 360 of the first only."""
+def serve_world_cup_matches(
+    wiremock: WireMock, *, events_delay: timedelta = timedelta(0), broken_events_of: int | None = None
+) -> None:
+    """Serve the World Cup 2022 with two Matches at ``COMMIT``, each file in the shape of its schema: the events and
+    the lineups of both, the events after ``events_delay``, and the 360 of the first only; the events of
+    ``broken_events_of`` break their schema."""
     wiremock.reset()
-    wiremock.answer(f"/{COMMIT}/data/competitions.json", Reply(body=b'[{"competition_id": 43, "season_id": 106}]'))
-    wiremock.answer(f"/{COMMIT}/data/matches/43/106.json", Reply(body=json.dumps(WORLD_CUP_MATCHES).encode()))
-    for match in [match["match_id"] for match in WORLD_CUP_MATCHES]:
-        wiremock.answer(f"/{COMMIT}/data/events/{match}.json", Reply(body=b'[{"type": "Pass"}]', delay=events_delay))
-        wiremock.answer(f"/{COMMIT}/data/lineups/{match}.json", Reply(body=b'[{"team_id": 1}]'))
-    wiremock.answer(f"/{COMMIT}/data/three-sixty/3857256.json", Reply(body=b'[{"freeze_frame": []}]'))
+    matches = [match["match_id"] for match in WORLD_CUP_MATCHES]
+    wiremock.answer(f"/{COMMIT}/data/competitions.json", Reply(body=encoded(competitions([WORLD_CUP_2022]))))
+    wiremock.answer(f"/{COMMIT}/data/matches/43/106.json", Reply(body=encoded(sample_matches(WORLD_CUP_2022, matches))))
+    for match in matches:
+        match_events = BROKEN_EVENTS if match == broken_events_of else encoded(events(match))
+        wiremock.answer(f"/{COMMIT}/data/events/{match}.json", Reply(body=match_events, delay=events_delay))
+        wiremock.answer(f"/{COMMIT}/data/lineups/{match}.json", Reply(body=encoded(lineups(match))))
+    wiremock.answer(f"/{COMMIT}/data/three-sixty/3857256.json", Reply(body=encoded(three_sixty(3857256))))
 
 
 def worker_config(tmp_path: Path, workers: int) -> Path:
@@ -323,6 +337,38 @@ def test_the_workers_ingest_the_planned_batches_into_raw_records(
         ("matches", None, 1),
         ("three-sixty", 3857256, 1),
     ]
+
+
+def test_a_file_outside_its_schema_is_kept_and_rejects_the_batch_of_its_match(
+    postgres: PostgresContainer, stores: Stores, wiremock: WireMock, tmp_path: Path
+) -> None:
+    serve_world_cup_matches(wiremock, broken_events_of=3869685)
+    port, management_port = free_port(), free_port()
+    environment = service_environment(postgres, stores, port, management_port) | {
+        CONFIG_FILE_VARIABLE: str(worker_config(tmp_path, 2)),
+        "OPEN_DATA_URL": wiremock.base_url,
+    }
+    with subprocess.Popen([sys.executable, "-m", "ingestion"], env=environment, stdout=subprocess.DEVNULL) as service:
+        try:
+            eventually(lambda: answers(f"http://127.0.0.1:{port}/readyz"), within=WITHIN, every=EVERY)
+            httpx2.post(f"http://127.0.0.1:{management_port}/plans").raise_for_status()
+            eventually(
+                lambda: batch_states(port) == [(3857256, "INGESTED"), (3869685, "REJECTED")], within=WITHIN, every=EVERY
+            )
+            batches = httpx2.get(f"http://127.0.0.1:{port}/batches").json()["items"]
+            [broken] = httpx2.get(
+                f"http://127.0.0.1:{port}/raw-records", params={"match": 3869685, "kind": "events"}
+            ).json()["items"]
+            content = httpx2.get(f"http://127.0.0.1:{port}/raw-records/{broken['id']}/versions/1/content").content
+        finally:
+            service.terminate()
+
+    assert [batch.get("reason") for batch in batches] == [
+        None,
+        f"The events file of the Match 3869685 breaks its schema at {BROKEN_EVENTS_ERROR}",
+    ]
+    assert broken["latest"]["validation"] == {"passed": False, "error": BROKEN_EVENTS_ERROR}
+    assert content == BROKEN_EVENTS
 
 
 def test_a_batch_held_by_a_killed_service_is_ingested_once_by_the_next(

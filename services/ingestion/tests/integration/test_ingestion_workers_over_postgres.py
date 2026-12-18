@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import itertools
-import json
 import threading
 from collections.abc import Iterator
 from datetime import timedelta
@@ -14,6 +13,7 @@ from support.compose import compose_image
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, WORLD_CUP_2022
+from support.open_data_samples import MATCH_FILES, SCHEMAS, encoded, matches
 from support.polling import eventually
 from testcontainers.community.postgres import PostgresContainer
 
@@ -52,19 +52,24 @@ def database(postgres: PostgresContainer) -> str:
 
 
 class CountingOpenData:
-    """OpenDataSource serving every file of a Match with new bytes on every read, and no 360 for odd Matches, so
-    that a file read twice would keep a second version."""
+    """OpenDataSource serving every file of a Match in the shape of its schema, with new bytes on every read, and no
+    360 for odd Matches, so that a file read twice would keep a second version; the matches file of an Edition lists
+    no Match and stays the same."""
 
     def __init__(self) -> None:
         self._reads = itertools.count(1)
         self._lock = threading.Lock()
 
     def read(self, commit: str, file: OpenDataFile) -> bytes:
+        if file.edition is not None:
+            return encoded(matches(file.edition, []))
         if file.kind is OpenDataFileKind.THREE_SIXTY and (file.match or 0) % 2:
             raise OpenDataFileMissingError(commit, file)
         with self._lock:
             read = next(self._reads)
-        return json.dumps({"kind": file.kind.value, "match": file.match, "read": read}).encode()
+        document = MATCH_FILES[file.kind](file.match or 0)
+        document[0]["read"] = read
+        return encoded(document)
 
 
 class BlockingOpenData(CountingOpenData):
@@ -95,7 +100,7 @@ class Replica:
     ) -> None:
         self.batches = PostgresIngestionBatchQueue(conninfo, pool_size=count + 1)
         metrics = IngestionMetrics(configure_telemetry().meter_provider, self.batches)
-        ingestion = BatchIngestion(self.batches, open_data, RawRecordKeeping(objects, records), SystemClock())
+        ingestion = BatchIngestion(self.batches, open_data, RawRecordKeeping(objects, records, SCHEMAS), SystemClock())
         self.workers = IngestionWorkers(ingestion, count, metrics, idle_pause=PAUSE)
 
     def close(self) -> None:
@@ -138,7 +143,7 @@ def test_two_replicas_ingest_every_batch_once(database: str, replicas: list[Repl
         replica.workers.start()
 
     eventually(lambda: ingested(replicas[0].batches) == len(MATCHES), within=WITHIN, every=PAUSE)
-    assert records.list(RawRecordFilter(), 0, 0).total == 2 * len(MATCHES) + len(MATCHES) // 2
+    assert records.list(RawRecordFilter(), 0, 0).total == 2 * len(MATCHES) + len(MATCHES) // 2 + 1
     assert set(versions_per_record(records)) == {1}
 
 
@@ -165,4 +170,4 @@ def test_a_batch_whose_worker_died_is_ingested_by_another(database: str, replica
     finally:
         blocked.release.set()
 
-    assert kept == [1, 1, 1]
+    assert kept == [1, 1, 1, 1]

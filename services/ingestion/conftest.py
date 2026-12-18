@@ -13,10 +13,12 @@ UNIT = "unit"
 INTEGRATION = "integration"
 ARCHITECTURE = "architecture"
 ACCEPTANCE = "acceptance"
+SMOKE = "smoke"
 CATEGORIES = {
     UNIT: "runs in process, without Docker or network (C1)",
     INTEGRATION: "needs Docker through Testcontainers; lives under an integration directory (C2)",
     ARCHITECTURE: "checks a structural rule of the code; lives under an architecture directory (C2)",
+    SMOKE: "reads a real third-party service over the network; lives under a smoke directory (C4, nightly)",
     ACCEPTANCE: "Gherkin scenario under acceptance/, also unit or integration by its directory",
 }
 PENDING = "pending"
@@ -57,6 +59,8 @@ def _resource_category(directories: tuple[str, ...]) -> str:
         return INTEGRATION
     if ARCHITECTURE in directories:
         return ARCHITECTURE
+    if SMOKE in directories:
+        return SMOKE
     return UNIT
 
 

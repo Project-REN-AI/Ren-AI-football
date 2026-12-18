@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/statsbomb-open-data/events.schema.json",
+  "title": "StatsBomb Open Data events",
+  "description": "data/events/<match_id>.json of the StatsBomb Open Data: the events of one Match, in order. The fields of each event type are left open.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "id",
+      "index",
+      "period",
+      "timestamp",
+      "minute",
+      "second",
+      "type",
+      "possession",
+      "possession_team",
+      "play_pattern",
+      "team"
+    ],
+    "properties": {
+      "id": { "$ref": "#/$defs/uuid" },
+      "index": { "type": "integer", "minimum": 1 },
+      "period": { "type": "integer", "minimum": 1, "maximum": 5 },
+      "timestamp": { "type": "string", "pattern": "^\\d{2}:\\d{2}:\\d{2}\\.\\d{3}$" },
+      "minute": { "type": "integer", "minimum": 0 },
+      "second": { "type": "integer", "minimum": 0, "maximum": 59 },
+      "type": { "$ref": "#/$defs/named" },
+      "possession": { "type": "integer", "minimum": 1 },
+      "possession_team": { "$ref": "#/$defs/named" },
+      "play_pattern": { "$ref": "#/$defs/named" },
+      "team": { "$ref": "#/$defs/named" },
+      "player": { "$ref": "#/$defs/named" },
+      "position": { "$ref": "#/$defs/named" },
+      "location": { "$ref": "#/$defs/point" },
+      "duration": { "type": "number", "minimum": 0 },
+      "under_pressure": { "type": "boolean" },
+      "off_camera": { "type": "boolean" },
+      "out": { "type": "boolean" },
+      "counterpress": { "type": "boolean" },
+      "related_events": { "type": "array", "items": { "$ref": "#/$defs/uuid" } }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "named": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "point": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}

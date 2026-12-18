@@ -10,6 +10,7 @@ from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, ingestion_batch
+from support.open_data_samples import SCHEMAS
 from support.polling import eventually
 
 from ingestion.adapters.clock import SystemClock
@@ -39,7 +40,7 @@ class Workers:
         self.records = FakeRawRecordStore()
         self.reader = InMemoryMetricReader()
         self.metrics = IngestionMetrics(configure_telemetry([self.reader]).meter_provider, self.batches)
-        keeping = RawRecordKeeping(FakeRawObjectStore(), self.records)
+        keeping = RawRecordKeeping(FakeRawObjectStore(), self.records, SCHEMAS)
         self.ingestion = BatchIngestion(self.batches, self.open_data, keeping, SystemClock())
         self.workers = IngestionWorkers(self.ingestion, 2, self.metrics, idle_pause=PAUSE)
 
@@ -75,7 +76,7 @@ def test_the_workers_ingest_every_pending_batch(workers: Workers) -> None:
 
     eventually(lambda: workers.in_state(IngestionBatchState.INGESTED) == len(MATCHES), within=WITHIN, every=PAUSE)
 
-    assert workers.records.list(RawRecordFilter(), 0, 0).total == 2 * len(MATCHES) + len(MATCHES) // 2
+    assert workers.records.list(RawRecordFilter(), 0, 0).total == 2 * len(MATCHES) + len(MATCHES) // 2 + 1
 
 
 def test_the_workers_keep_going_while_the_open_data_is_unavailable(workers: Workers) -> None:

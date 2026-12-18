@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/statsbomb-open-data/three-sixty.schema.json",
+  "title": "StatsBomb Open Data 360 frames",
+  "description": "data/three-sixty/<match_id>.json of the StatsBomb Open Data: the 360 frame of each event of one Match that has one.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["event_uuid", "visible_area", "freeze_frame"],
+    "properties": {
+      "event_uuid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "visible_area": { "type": "array", "items": { "type": "number" } },
+      "freeze_frame": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["teammate", "actor", "keeper", "location"],
+          "properties": {
+            "teammate": { "type": "boolean" },
+            "actor": { "type": "boolean" },
+            "keeper": { "type": "boolean" },
+            "location": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          }
+        }
+      }
+    }
+  }
+}

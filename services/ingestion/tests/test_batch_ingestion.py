@@ -8,11 +8,13 @@ from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
 from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
-from support.ingestion_batches import COMMIT, NEXT_COMMIT, ingestion_batch
+from support.ingestion_batches import COMMIT, NEXT_COMMIT, WORLD_CUP_2022, ingestion_batch
+from support.open_data_samples import BROKEN_EVENTS, BROKEN_EVENTS_ERROR, SCHEMAS
 from support.raw_records import match_file
 
 from ingestion.domain.batch_ingestion import BatchIngestion
 from ingestion.domain.ingestion_batch import IngestionBatchState
+from ingestion.domain.open_data_schema import PASSED, OpenDataSchemas
 from ingestion.domain.open_data_source import (
     OpenDataFile,
     OpenDataFileKind,
@@ -38,18 +40,28 @@ class Ingestion:
         open_data: FakeOpenDataSource | None = None,
         objects: FakeRawObjectStore | None = None,
         records: FakeRawRecordStore | None = None,
+        schemas: OpenDataSchemas = SCHEMAS,
     ) -> None:
         self.batches = batches
         self.open_data = FakeOpenDataSource() if open_data is None else open_data
         self.objects = FakeRawObjectStore() if objects is None else objects
         self.records = FakeRawRecordStore() if records is None else records
-        self.keeping = RawRecordKeeping(self.objects, self.records)
+        self.keeping = RawRecordKeeping(self.objects, self.records, schemas)
         self.clock = FakeClock(NOW)
         self.ingestion = BatchIngestion(self.batches, self.open_data, self.keeping, self.clock)
 
     def kept(self) -> list[tuple[OpenDataFileKind, int | None, RawRecordVersion]]:
+        """The kind, the Match and the latest version of each Raw Record of a Match kept."""
         page = self.records.list(RawRecordFilter(), 0, 50)
-        return [(record.key.file.kind, record.key.file.match, record.latest) for record in page.items]
+        return [
+            (record.key.file.kind, record.key.file.match, record.latest)
+            for record in page.items
+            if record.key.file.match is not None
+        ]
+
+    def matches_file(self) -> RawRecordVersion:
+        [record] = self.records.list(RawRecordFilter(kind=OpenDataFileKind.MATCHES), 0, 50).items
+        return record.latest
 
     def content(self, kind: OpenDataFileKind, match: int) -> bytes:
         return self.keeping.content(match_file(kind, match).id, 1)
@@ -76,6 +88,108 @@ def test_keeps_the_files_of_the_match_as_raw_records_and_the_batch_ingested() ->
     assert [ingestion.content(kind, MATCH) for kind in MATCH_FILE_KINDS] == [
         served(ingestion.open_data, kind, MATCH) for kind in MATCH_FILE_KINDS
     ]
+
+
+def test_keeps_every_file_of_the_match_passed_by_its_schema() -> None:
+    ingestion = Ingestion(FakeIngestionBatchQueue([ingestion_batch(1, match=MATCH)]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+
+    ingestion.ingestion.ingest_next()
+
+    assert {version.validation.passed for _, _, version in ingestion.kept()} == {True}
+
+
+def test_rejects_the_batch_of_a_file_outside_its_schema_and_keeps_every_file() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    ingestion.open_data.put_match_file(COMMIT, "events", MATCH, BROKEN_EVENTS)
+
+    worked = ingestion.ingestion.ingest_next()
+
+    reason = f"The events file of the Match {MATCH} breaks its schema at {BROKEN_EVENTS_ERROR}"
+    assert worked == batch.reject(reason)
+    assert ingestion.batches.get(batch.id) == batch.reject(reason)
+    assert sorted((kind, version.validation.passed) for kind, _, version in ingestion.kept()) == [
+        (OpenDataFileKind.EVENTS, False),
+        (OpenDataFileKind.LINEUPS, True),
+        (OpenDataFileKind.THREE_SIXTY, True),
+    ]
+    assert ingestion.content(OpenDataFileKind.EVENTS, MATCH) == BROKEN_EVENTS
+
+
+def test_rejects_the_batch_for_the_first_file_outside_its_schema() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    ingestion.open_data.put_match_file(COMMIT, "lineups", MATCH, b'[{"team_id": 1}]')
+    ingestion.open_data.put_match_file(COMMIT, "three-sixty", MATCH, b"{}")
+
+    worked = ingestion.ingestion.ingest_next()
+
+    assert worked is not None
+    assert (worked.state, worked.reason) == (
+        IngestionBatchState.REJECTED,
+        f"The lineups file of the Match {MATCH} breaks its schema at /0: 'team_name' is a required property",
+    )
+
+
+def test_judges_a_file_kept_before_by_the_schema_of_now() -> None:
+    objects, records = FakeRawObjectStore(), FakeRawRecordStore()
+    RawRecordKeeping(objects, records, SCHEMAS).keep(
+        OpenDataFile.of_match(OpenDataFileKind.EVENTS, MATCH), COMMIT, BROKEN_EVENTS
+    )
+    batch = ingestion_batch(1, match=MATCH)
+    lenient = OpenDataSchemas({kind: {} for kind in OpenDataFileKind})
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]), objects=objects, records=records, schemas=lenient)
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    ingestion.open_data.put_match_file(COMMIT, "events", MATCH, BROKEN_EVENTS)
+
+    worked = ingestion.ingestion.ingest_next()
+
+    assert worked == batch.ingest()
+    assert {version.validation.passed for _, _, version in ingestion.kept()} == {True}
+
+
+def test_keeps_the_matches_file_the_batch_came_from() -> None:
+    ingestion = Ingestion(FakeIngestionBatchQueue([ingestion_batch(1, match=MATCH)]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+
+    ingestion.ingestion.ingest_next()
+
+    assert (ingestion.matches_file().commit, ingestion.matches_file().validation) == (COMMIT, PASSED)
+
+
+def test_rejects_the_batch_of_a_matches_file_outside_its_schema() -> None:
+    batch = ingestion_batch(1, match=MATCH, edition=WORLD_CUP_2022)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    ingestion.open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), b'[{"match_id": 3857256}]')
+
+    worked = ingestion.ingestion.ingest_next()
+
+    assert worked == batch.reject(
+        "The matches file of competition 43 season 106 breaks its schema at /0: 'match_date' is a required property"
+    )
+    assert sorted((kind, version.validation.passed) for kind, _, version in ingestion.kept()) == [
+        (OpenDataFileKind.EVENTS, True),
+        (OpenDataFileKind.LINEUPS, True),
+        (OpenDataFileKind.THREE_SIXTY, True),
+    ]
+
+
+def test_rejects_the_batch_of_a_file_nested_past_the_recursion_limit_and_keeps_it() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    nested = b"[" * 100_000 + b"]" * 100_000
+    ingestion.open_data.put_match_file(COMMIT, "events", MATCH, nested)
+
+    worked = ingestion.ingestion.ingest_next()
+
+    assert worked is not None
+    assert worked.state is IngestionBatchState.REJECTED
+    assert ingestion.content(OpenDataFileKind.EVENTS, MATCH) == nested
 
 
 def test_reads_the_files_at_the_commit_of_the_batch() -> None:
@@ -158,5 +272,5 @@ def test_ingesting_again_after_a_lost_commit_keeps_no_second_version() -> None:
 
     assert worked == batch.ingest()
     assert redo.batches.get(batch.id).state is IngestionBatchState.INGESTED
-    assert records.list(RawRecordFilter(), 0, 50).total == 3
+    assert records.list(RawRecordFilter(), 0, 50).total == 4
     assert [records.versions(match_file(kind, MATCH).id, 0, 50).total for kind in MATCH_FILE_KINDS] == [1, 1, 1]

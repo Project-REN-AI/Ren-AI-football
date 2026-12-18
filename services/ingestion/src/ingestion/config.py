@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import json
 import os
 import re
 import tomllib
@@ -7,8 +8,12 @@ from importlib.resources import files
 from pathlib import Path
 
 from ingestion.domain.edition import Edition
+from ingestion.domain.open_data_schema import OpenDataSchemas
+from ingestion.domain.open_data_source import OpenDataFileKind
 
 CONFIG_FILE_VARIABLE = "INGESTION_CONFIG_FILE"
+SCHEMAS_DIRECTORY_VARIABLE = "OPEN_DATA_SCHEMAS_DIR"
+REPOSITORY_SCHEMAS_DIRECTORY = Path(__file__).resolve().parents[4] / "contracts" / "statsbomb-open-data"
 _COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 DEFAULT_WORKERS = 2
 DEFAULT_DATABASE_POOL_SIZE = 4
@@ -35,6 +40,20 @@ def load_config() -> IngestionConfig:
     if path:
         return parse_config(Path(path).read_text())
     return parse_config(files("ingestion").joinpath("default_config.toml").read_text())
+
+
+def load_open_data_schemas() -> OpenDataSchemas:
+    """Load the JSON Schema ``<kind>.schema.json`` of each kind of Open Data file from the directory that
+    ``OPEN_DATA_SCHEMAS_DIR`` names, or from ``contracts/statsbomb-open-data`` of the repository the service runs
+    from when it is unset or empty; raise InvalidConfigError if a schema is missing, is not JSON or is not a JSON
+    Schema."""
+    directory = Path(os.environ.get(SCHEMAS_DIRECTORY_VARIABLE) or REPOSITORY_SCHEMAS_DIRECTORY)
+    try:
+        return OpenDataSchemas(
+            {kind: json.loads((directory / f"{kind}.schema.json").read_text()) for kind in OpenDataFileKind}
+        )
+    except (OSError, ValueError) as error:
+        raise InvalidConfigError(f"the Open Data schemas in {directory} are not usable: {error}") from error
 
 
 def parse_config(text: str) -> IngestionConfig:

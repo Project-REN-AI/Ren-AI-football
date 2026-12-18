@@ -9,10 +9,11 @@ from support.contract import ingestion_api_violations
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, NEXT_COMMIT, WORLD_CUP_2022
+from support.open_data_samples import BROKEN_EVENTS_ERROR, SCHEMAS, encoded, lineups
 from support.raw_records import FIRST, FIRST_CONTENT, SECOND, SECOND_CONTENT
 
 from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileKind
-from ingestion.domain.raw_record import STATSBOMB, RawRecordKey
+from ingestion.domain.raw_record import STATSBOMB, RawObject, RawRecordKey
 from ingestion.domain.raw_record_keeping import RawRecordKeeping
 
 PROBLEM = "application/problem+json"
@@ -21,6 +22,10 @@ EVENTS = OpenDataFile.of_match(OpenDataFileKind.EVENTS, MATCH)
 EVENTS_ID = RawRecordKey(STATSBOMB, EVENTS).id
 LINEUPS = OpenDataFile.of_match(OpenDataFileKind.LINEUPS, MATCH)
 LINEUPS_ID = RawRecordKey(STATSBOMB, LINEUPS).id
+LINEUPS_CONTENT = encoded(lineups(MATCH))
+LINEUPS_OBJECT = RawObject.of(LINEUPS_CONTENT)
+PASSED = {"passed": True}
+BROKEN_EVENTS = {"passed": False, "error": BROKEN_EVENTS_ERROR}
 UNKNOWN = UUID("6f0c3b8a-2d4e-4f1a-9b7c-5e8d0a1f2b3c")
 
 
@@ -32,18 +37,18 @@ def objects() -> FakeRawObjectStore:
 @pytest.fixture
 def api(objects: FakeRawObjectStore) -> TestClient:
     records = FakeRawRecordStore()
-    keeping = RawRecordKeeping(objects, records)
+    keeping = RawRecordKeeping(objects, records, SCHEMAS)
     keeping.keep(OpenDataFile.competitions(), COMMIT, b"[]")
     keeping.keep(OpenDataFile.matches(WORLD_CUP_2022), COMMIT, b'[{"match_id": 3857256}]')
     keeping.keep(EVENTS, COMMIT, FIRST_CONTENT)
     keeping.keep(EVENTS, NEXT_COMMIT, SECOND_CONTENT)
-    keeping.keep(LINEUPS, COMMIT, FIRST_CONTENT)
+    keeping.keep(LINEUPS, COMMIT, LINEUPS_CONTENT)
     keeping.keep(OpenDataFile.of_match(OpenDataFileKind.EVENTS, 3869685), COMMIT, FIRST_CONTENT)
     return TestClient(ingestion_app(raw_records=records, raw_objects=objects))
 
 
-def version(number: int, commit: str, sha256: str, size: int) -> dict[str, Any]:
-    return {"version": number, "commit": commit, "sha256": sha256, "size": size}
+def version(number: int, commit: str, kept: RawObject, validation: dict[str, Any]) -> dict[str, Any]:
+    return {"version": number, "commit": commit, "sha256": kept.sha256, "size": kept.size, "validation": validation}
 
 
 def test_lists_the_raw_records_of_a_match_with_their_latest_version(api: TestClient) -> None:
@@ -58,14 +63,14 @@ def test_lists_the_raw_records_of_a_match_with_their_latest_version(api: TestCli
                 "source": "statsbomb",
                 "kind": "events",
                 "match": MATCH,
-                "latest": version(2, NEXT_COMMIT, SECOND.sha256, SECOND.size),
+                "latest": version(2, NEXT_COMMIT, SECOND, BROKEN_EVENTS),
             },
             {
                 "id": str(LINEUPS_ID),
                 "source": "statsbomb",
                 "kind": "lineups",
                 "match": MATCH,
-                "latest": version(1, COMMIT, FIRST.sha256, FIRST.size),
+                "latest": version(1, COMMIT, LINEUPS_OBJECT, PASSED),
             },
         ],
         "offset": 0,
@@ -104,8 +109,8 @@ def test_lists_the_versions_of_a_raw_record_from_the_first(api: TestClient) -> N
     assert ingestion_api_violations("RawRecordVersionPage", response.json()) == []
     assert response.json() == {
         "items": [
-            version(1, COMMIT, FIRST.sha256, FIRST.size),
-            version(2, NEXT_COMMIT, SECOND.sha256, SECOND.size),
+            version(1, COMMIT, FIRST, BROKEN_EVENTS),
+            version(2, NEXT_COMMIT, SECOND, BROKEN_EVENTS),
         ],
         "offset": 0,
         "limit": 50,

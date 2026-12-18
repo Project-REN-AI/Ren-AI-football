@@ -5,6 +5,7 @@ from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_2022
+from support.open_data_samples import SCHEMAS
 
 from ingestion.domain.edition import Edition
 from ingestion.domain.edition_planning import (
@@ -39,7 +40,7 @@ def batches() -> FakeIngestionBatchQueue:
 
 def planning(open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue, commit: str = COMMIT) -> EditionPlanning:
     return EditionPlanning(
-        commit, EDITIONS, open_data, batches, RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore())
+        commit, EDITIONS, open_data, batches, RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore(), SCHEMAS)
     )
 
 
@@ -165,7 +166,7 @@ def test_refuses_a_malformed_matches_file_keeping_no_batch(
 
 def test_planning_keeps_the_competitions_and_the_matches_files_as_read(open_data: FakeOpenDataSource) -> None:
     records, objects = FakeRawRecordStore(), FakeRawObjectStore()
-    keeping = RawRecordKeeping(objects, records)
+    keeping = RawRecordKeeping(objects, records, SCHEMAS)
 
     EditionPlanning(COMMIT, EDITIONS, open_data, FakeIngestionBatchQueue(), keeping).plan(EURO_2024)
 
@@ -184,7 +185,7 @@ def test_a_malformed_matches_file_is_kept_as_read(batches: FakeIngestionBatchQue
     open_data, records = FakeOpenDataSource(), FakeRawRecordStore()
     open_data.put_competitions(COMMIT, [WORLD_CUP_2022])
     open_data.put(COMMIT, OpenDataFile.matches(WORLD_CUP_2022), b"[{")
-    keeping = RawRecordKeeping(FakeRawObjectStore(), records)
+    keeping = RawRecordKeeping(FakeRawObjectStore(), records, SCHEMAS)
 
     with pytest.raises(MalformedMatchesFileError):
         EditionPlanning(COMMIT, EDITIONS, open_data, batches, keeping).plan(WORLD_CUP_2022)
@@ -199,7 +200,7 @@ def test_an_edition_the_service_does_not_ingest_keeps_no_raw_record(
     open_data: FakeOpenDataSource, batches: FakeIngestionBatchQueue
 ) -> None:
     records = FakeRawRecordStore()
-    keeping = RawRecordKeeping(FakeRawObjectStore(), records)
+    keeping = RawRecordKeeping(FakeRawObjectStore(), records, SCHEMAS)
 
     with pytest.raises(UnknownEditionError):
         EditionPlanning(COMMIT, EDITIONS, open_data, batches, keeping).plan(NOT_INGESTED)

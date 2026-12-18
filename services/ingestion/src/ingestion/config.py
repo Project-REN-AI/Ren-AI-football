@@ -26,7 +26,8 @@ class InvalidConfigError(ValueError):
 @dataclass(frozen=True)
 class IngestionConfig:
     """The commit of the StatsBomb Open Data the service reads, the Editions it ingests, how many workers ingest
-    the Ingestion Batches in each replica and how many connections to Postgres each replica keeps at most."""
+    the Ingestion Batches in each replica and how many connections to Postgres the workers and the APIs of each
+    replica share at most, besides the one the outbox relay keeps for itself."""
 
     open_data_commit: str
     editions: tuple[Edition, ...]

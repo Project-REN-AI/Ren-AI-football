@@ -12,12 +12,15 @@ from ingestion.adapters.clock import SystemClock
 from ingestion.adapters.http_open_data_source import OPEN_DATA_URL, HttpOpenDataSource
 from ingestion.adapters.ingestion_metrics import IngestionMetrics, MeteredOpenDataSource
 from ingestion.adapters.ingestion_workers import IngestionWorkers
+from ingestion.adapters.outbox_relay_loop import OutboxRelayLoop
 from ingestion.api.app import create_app, create_management_app
 from ingestion.api.ports import PortDispatcher
 from ingestion.config import load_config, load_open_data_schemas
 from ingestion.domain.batch_ingestion import BatchIngestion
 from ingestion.domain.edition_planning import EditionPlanning
+from ingestion.domain.outbox_relay import OutboxRelay
 from ingestion.domain.raw_record_keeping import RawRecordKeeping
+from ingestion.messaging.kafka_event_publisher import KafkaEventPublisher
 from ingestion.persistence.migrations import migrate
 from ingestion.persistence.minio_raw_object_store import MinioRawObjectStore
 from ingestion.persistence.mongo_raw_record_store import MongoRawRecordStore
@@ -36,8 +39,11 @@ def main() -> None:
     on ``PORT`` (``8000`` when unset) and the management API on ``MANAGEMENT_PORT`` (``8001`` when unset), reading
     the Open Data from ``OPEN_DATA_URL`` (``raw.githubusercontent.com`` when unset) and writing only the service's
     JSON log lines to stdout. While it serves, the ``workers`` of the configuration ingest the Ingestion Batches due,
-    over at most ``database_pool_size`` connections to Postgres; on SIGTERM the server stops, each worker finishes
-    the batch it holds, whatever SIGTERM follows, and the service exits with ``0``."""
+    over at most ``database_pool_size`` connections to Postgres shared with the APIs, and a relay publishes the events
+    of the outbox, over one more connection of its own, to the Kafka at ``KAFKA_BOOTSTRAP_SERVERS``
+    (``127.0.0.1:9092`` when unset), which neither readiness nor the APIs wait on; on
+    SIGTERM the server stops, each worker finishes the batch it holds and the relay the events it holds, whatever
+    SIGTERM follows, and the service exits with ``0``."""
     telemetry = configure_telemetry()
     config = load_config()
     schemas = load_open_data_schemas()
@@ -46,7 +52,9 @@ def main() -> None:
         "ingestion configured",
         extra={"open_data.commit": config.open_data_commit, "editions": len(config.editions), "migrations": applied},
     )
-    batches = PostgresIngestionBatchQueue(pool_size=config.database_pool_size)
+    batches = PostgresIngestionBatchQueue(
+        pool_size=config.database_pool_size, tracer_provider=telemetry.tracer_provider
+    )
     metrics = IngestionMetrics(telemetry.meter_provider, batches)
     raw_records = MongoRawRecordStore(os.environ["MONGODB_URL"])
     raw_records.create_indexes()
@@ -60,6 +68,9 @@ def main() -> None:
     keeping = RawRecordKeeping(raw_objects, raw_records, schemas)
     planning = EditionPlanning(config.open_data_commit, config.editions, source, batches, keeping)
     workers = IngestionWorkers(BatchIngestion(batches, source, keeping, SystemClock()), config.workers, metrics)
+    publisher = KafkaEventPublisher(os.environ.get("KAFKA_BOOTSTRAP_SERVERS") or "127.0.0.1:9092")
+    outbox = PostgresIngestionBatchQueue(pool_size=1, tracer_provider=telemetry.tracer_provider)
+    relay = OutboxRelayLoop(OutboxRelay(outbox, publisher))
     host = os.environ.get("HOST", "127.0.0.1")
     public = socket.create_server((host, int(os.environ.get("PORT", "8000"))))
     management = socket.create_server((host, int(os.environ.get("MANAGEMENT_PORT", "8001"))))
@@ -74,9 +85,13 @@ def main() -> None:
     try:
         signal.signal(signal.SIGTERM, _exit_after_the_server)
         workers.start()
+        relay.start()
         uvicorn.Server(uvicorn.Config(dispatcher, log_config=None, access_log=False)).run(sockets=[public, management])
     finally:
         workers.stop()
+        relay.stop()
+        publisher.close()
+        outbox.close()
         batches.close()
 
 

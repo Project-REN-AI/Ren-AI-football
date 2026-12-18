@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from opentelemetry.sdk.metrics.export import (
@@ -14,7 +14,7 @@ from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
 from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
-from support.ingestion_batches import COMMIT, ingestion_batch
+from support.ingestion_batches import COMMIT, RAW_RECORDS, ingestion_batch
 from support.open_data_samples import SCHEMAS
 from support.polling import eventually
 
@@ -34,6 +34,7 @@ from ingestion.domain.raw_record_keeping import RawRecordKeeping
 from ingestion.telemetry import configure_telemetry
 
 MATCH = 3857256
+NOW = datetime(2026, 12, 14, 18, 0, tzinfo=UTC)
 EVENTS = OpenDataFile.of_match(OpenDataFileKind.EVENTS, MATCH)
 THREE_SIXTY = OpenDataFile.of_match(OpenDataFileKind.THREE_SIXTY, MATCH)
 PAUSE = timedelta(milliseconds=10)
@@ -113,6 +114,18 @@ def test_counts_the_batches_in_each_state(reader: InMemoryMetricReader) -> None:
         (("ingestion.batch.state", "REJECTED"),): 0,
         (("ingestion.batch.state", "FAILED"),): 1,
     }
+
+
+def test_counts_the_events_of_the_outbox_not_published_yet(reader: InMemoryMetricReader) -> None:
+    batches = FakeIngestionBatchQueue([ingestion_batch(1), ingestion_batch(2)])
+    for _ in range(2):
+        batches.work_next(NOW, lambda batch: batch.ingest(RAW_RECORDS))
+    batches.publish_pending(1, lambda _events: None)
+
+    metrics_over(reader, batches)
+
+    assert metric(reader, "ingestion.outbox.pending").unit == "{event}"
+    assert number_points(reader, "ingestion.outbox.pending") == {(): 1}
 
 
 def test_times_a_batch_a_worker_ingested_by_its_state(reader: InMemoryMetricReader) -> None:

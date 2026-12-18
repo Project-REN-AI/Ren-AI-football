@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from ingestion.domain.edition import Edition
-from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
+from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchIngested, IngestionBatchState
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,20 @@ class IngestionBatchPage:
     total: int
 
 
+@dataclass(frozen=True)
+class OutboxEvent:
+    """An event kept in the outbox at ``position``, which grows in the order the events were kept, with the W3C
+    trace context current when it was kept."""
+
+    position: int
+    event: IngestionBatchIngested
+    trace_context: Mapping[str, str]
+
+
+Work = Callable[[IngestionBatch], IngestionBatch | IngestionBatchIngested]
+Publish = Callable[[Sequence[OutboxEvent]], None]
+
+
 class IngestionBatchQueue(Protocol):
     """Port that keeps the Ingestion Batches."""
 
@@ -39,11 +53,24 @@ class IngestionBatchQueue(Protocol):
         that has none at ``commit`` yet, all at once or none, and return how many it kept. A Match has at most one
         Ingestion Batch per commit."""
 
-    def work_next(self, now: datetime, work: Callable[[IngestionBatch], IngestionBatch]) -> IngestionBatch | None:
+    def work_next(self, now: datetime, work: Work) -> IngestionBatch | None:
         """Hold the next PENDING Ingestion Batch due at ``now``, with no ``next_attempt_at`` or one not after
         ``now``, that no other caller holds, by StatsBomb Match and then by id; pass it to ``work``, keep the batch
         ``work`` returns in its place, its state, attempts, reason and next attempt, all in one transaction, and
-        return it. Return ``None`` without calling ``work`` when no batch is due and free.
+        return it. When ``work`` returns an IngestionBatchIngested, keep its batch and, in the same transaction, the
+        event in the outbox with the W3C trace context current at the call. Return ``None`` without calling ``work``
+        when no batch is due and free.
 
-        If ``work`` raises, the batch stays as it was, it is freed and the error goes through. A holder that dies
-        frees the batch."""
+        If ``work`` raises, the batch stays as it was, nothing is kept in the outbox, the batch is freed and the error
+        goes through. A holder that dies frees the batch."""
+
+    def publish_pending(self, limit: int, publish: Publish) -> int:
+        """While no other caller holds the outbox, hold at most ``limit`` of the oldest events not published yet, in
+        the order they were kept, pass them to ``publish``, mark them published once it returns, all in one
+        transaction, and return how many. Return ``0`` without calling ``publish`` when no event is pending or
+        another caller holds the outbox.
+
+        If ``publish`` raises, no event is marked, the outbox is freed and the error goes through."""
+
+    def pending_events(self) -> int:
+        """Return how many events of the outbox are not published yet."""

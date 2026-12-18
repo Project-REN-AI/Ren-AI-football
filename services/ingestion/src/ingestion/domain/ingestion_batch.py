@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
 from ingestion.domain.edition import Edition
 from ingestion.domain.error import DomainError, ProblemCode
+from ingestion.domain.open_data_source import MATCH_FILE_KINDS, OpenDataFileKind
+from ingestion.domain.raw_record import RawRecordVersion
 
 BATCH_NOT_FOUND = ProblemCode("ingestion.batch-not-found")
+_REQUIRED_MATCH_FILE_KINDS = frozenset({OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS})
 
 
 class IngestionBatchState(StrEnum):
@@ -35,10 +40,12 @@ class IngestionBatch:
         """A new Ingestion Batch: PENDING, without attempts."""
         return cls(batch_id, match, edition, commit, IngestionBatchState.PENDING, attempts=0)
 
-    def ingest(self) -> "IngestionBatch":
-        """The batch once every file of the Match is kept: INGESTED, with no reason nor next attempt."""
+    def ingest(self, raw_records: Mapping[OpenDataFileKind, RawRecordVersion]) -> "IngestionBatchIngested":
+        """The event of the batch once every file of the Match is kept, each kind as the version in ``raw_records``:
+        the batch INGESTED, with no reason nor next attempt."""
         self._require_pending("be ingested")
-        return replace(self, state=IngestionBatchState.INGESTED, reason=None, next_attempt_at=None)
+        ingested = replace(self, state=IngestionBatchState.INGESTED, reason=None, next_attempt_at=None)
+        return IngestionBatchIngested(ingested, raw_records)
 
     def reject(self, reason: str) -> "IngestionBatch":
         """The batch once a file of the Match breaks its schema: REJECTED for ``reason``, with no next attempt."""
@@ -61,6 +68,23 @@ class IngestionBatch:
     def _require_pending(self, transition: str) -> None:
         if self.state is not IngestionBatchState.PENDING:
             raise IngestionBatchTransitionError(f"An Ingestion Batch {self.state} cannot {transition}.")
+
+
+@dataclass(frozen=True)
+class IngestionBatchIngested:
+    """Event: ``batch`` kept every file of its Match, each kind as the version in ``raw_records``, which holds the
+    events and the lineups and, when the Open Data has it, the 360, and no other kind."""
+
+    batch: IngestionBatch
+    raw_records: Mapping[OpenDataFileKind, RawRecordVersion] = field(hash=False)
+
+    def __post_init__(self) -> None:
+        kinds = set(self.raw_records)
+        if not _REQUIRED_MATCH_FILE_KINDS <= kinds <= MATCH_FILE_KINDS:
+            raise ValueError(
+                f"An Ingestion Batch is ingested with the events, the lineups and at most the 360, got {sorted(kinds)}"
+            )
+        object.__setattr__(self, "raw_records", MappingProxyType(dict(self.raw_records)))
 
 
 class IngestionBatchTransitionError(ValueError):

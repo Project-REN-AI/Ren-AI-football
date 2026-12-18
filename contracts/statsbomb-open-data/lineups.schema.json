@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/statsbomb-open-data/lineups.schema.json",
+  "title": "StatsBomb Open Data lineups",
+  "description": "data/lineups/<match_id>.json of the StatsBomb Open Data: the lineup of each team of one Match.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["team_id", "team_name", "lineup"],
+    "properties": {
+      "team_id": { "$ref": "#/$defs/statsBombId" },
+      "team_name": { "$ref": "#/$defs/text" },
+      "lineup": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["player_id", "player_name", "jersey_number", "cards", "positions"],
+          "properties": {
+            "player_id": { "$ref": "#/$defs/statsBombId" },
+            "player_name": { "$ref": "#/$defs/text" },
+            "player_nickname": { "type": ["string", "null"] },
+            "jersey_number": { "type": "integer", "minimum": 0 },
+            "country": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "$ref": "#/$defs/statsBombId" },
+                "name": { "$ref": "#/$defs/text" }
+              }
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["time", "card_type", "period"],
+                "properties": {
+                  "time": { "type": "string" },
+                  "card_type": { "$ref": "#/$defs/text" },
+                  "reason": { "type": "string" },
+                  "period": { "type": "integer", "minimum": 1 }
+                }
+              }
+            },
+            "positions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["position_id", "position", "from", "from_period", "start_reason"],
+                "properties": {
+                  "position_id": { "$ref": "#/$defs/statsBombId" },
+                  "position": { "$ref": "#/$defs/text" },
+                  "from": { "type": "string" },
+                  "to": { "type": ["string", "null"] },
+                  "from_period": { "type": "integer", "minimum": 1 },
+                  "to_period": { "type": ["integer", "null"], "minimum": 1 },
+                  "start_reason": { "type": "string" },
+                  "end_reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "statsBombId": { "type": "integer", "minimum": 0 },
+    "text": { "type": "string", "minLength": 1 }
+  }
+}

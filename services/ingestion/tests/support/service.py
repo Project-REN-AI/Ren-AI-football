@@ -1,15 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
+from ingestion.domain.batch_ingestion import BatchIngestion
 from ingestion.domain.edition import Edition
+from ingestion.domain.raw_record_keeping import RawRecordKeeping
 from support.app import ingestion_app, ingestion_management_app
+from support.clock import FakeClock
 from support.fake_ingestion_batch_queue import FakeIngestionBatchQueue
 from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT
+from support.open_data_samples import SCHEMAS
+
+NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
 
 class ServiceUnderTest:
@@ -24,6 +31,7 @@ class ServiceUnderTest:
         self._raw_objects = FakeRawObjectStore()
         self._commit = COMMIT
         self._editions: tuple[Edition, ...] = ()
+        self._clock = FakeClock(NOW)
 
     def configure(self, *, commit: str | None = None, editions: Sequence[tuple[int, int]] | None = None) -> None:
         if commit is not None:
@@ -47,3 +55,9 @@ class ServiceUnderTest:
                 raw_objects=self._raw_objects,
             )
         )
+
+    def work(self) -> None:
+        keeping = RawRecordKeeping(self._raw_objects, self._raw_records, SCHEMAS)
+        ingestion = BatchIngestion(self._batches, self.open_data, keeping, self._clock)
+        while ingestion.ingest_next() is not None:
+            pass

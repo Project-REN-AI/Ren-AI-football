@@ -16,6 +16,7 @@ from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT
+from support.open_data_samples import SCHEMAS
 
 
 def ingestion_app(
@@ -26,11 +27,12 @@ def ingestion_app(
 ) -> FastAPI:
     """The application over ``batches``, ``raw_records`` and ``raw_objects``, an empty Fake for each left out,
     exporting through ``telemetry``, one configured from the ``OTEL_*`` variables when left out."""
+    records = FakeRawRecordStore() if raw_records is None else raw_records
     return create_app(
         configure_telemetry() if telemetry is None else telemetry,
         FakeIngestionBatchQueue() if batches is None else batches,
-        FakeRawRecordStore() if raw_records is None else raw_records,
-        FakeRawObjectStore() if raw_objects is None else raw_objects,
+        records,
+        RawRecordKeeping(FakeRawObjectStore() if raw_objects is None else raw_objects, records, SCHEMAS),
     )
 
 
@@ -50,6 +52,7 @@ def ingestion_management_app(
     keeping = RawRecordKeeping(
         FakeRawObjectStore() if raw_objects is None else raw_objects,
         FakeRawRecordStore() if raw_records is None else raw_records,
+        SCHEMAS,
     )
     return create_management_app(
         configure_telemetry() if telemetry is None else telemetry,

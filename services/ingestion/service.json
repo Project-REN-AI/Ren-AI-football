@@ -1,1 +1,1 @@
-{ "language": "python", "dependsOn": ["contracts/problem", "contracts/ingestion"] }
+{ "language": "python", "dependsOn": ["contracts/problem", "contracts/ingestion", "contracts/statsbomb-open-data"] }

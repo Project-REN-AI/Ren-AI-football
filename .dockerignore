@@ -20,6 +20,7 @@ services/python-example/.*_cache/
 services/ingestion/.venv/
 services/ingestion/**/__pycache__/
 services/ingestion/.*_cache/
+!contracts/statsbomb-open-data/
 !services/java-example/
 services/java-example/target/
 !services/catalog/

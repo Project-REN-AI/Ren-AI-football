@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/statsbomb-open-data/competitions.schema.json",
+  "title": "StatsBomb Open Data competitions",
+  "description": "data/competitions.json of the StatsBomb Open Data: one entry per edition, a Competition in a Season.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "competition_id",
+      "season_id",
+      "country_name",
+      "competition_name",
+      "competition_gender",
+      "competition_youth",
+      "competition_international",
+      "season_name",
+      "match_updated",
+      "match_available"
+    ],
+    "properties": {
+      "competition_id": { "$ref": "#/$defs/statsBombId" },
+      "season_id": { "$ref": "#/$defs/statsBombId" },
+      "country_name": { "$ref": "#/$defs/text" },
+      "competition_name": { "$ref": "#/$defs/text" },
+      "competition_gender": { "$ref": "#/$defs/text" },
+      "competition_youth": { "type": "boolean" },
+      "competition_international": { "type": "boolean" },
+      "season_name": { "$ref": "#/$defs/text" },
+      "match_updated": { "$ref": "#/$defs/text" },
+      "match_updated_360": { "type": ["string", "null"] },
+      "match_available": { "$ref": "#/$defs/text" },
+      "match_available_360": { "type": ["string", "null"] }
+    }
+  },
+  "$defs": {
+    "statsBombId": { "type": "integer", "minimum": 0 },
+    "text": { "type": "string", "minLength": 1 }
+  }
+}

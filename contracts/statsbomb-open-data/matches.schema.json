@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/statsbomb-open-data/matches.schema.json",
+  "title": "StatsBomb Open Data matches",
+  "description": "data/matches/<competition_id>/<season_id>.json of the StatsBomb Open Data: the Matches of one edition.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "match_id",
+      "match_date",
+      "competition",
+      "season",
+      "home_team",
+      "away_team",
+      "home_score",
+      "away_score",
+      "match_status",
+      "last_updated",
+      "metadata",
+      "match_week",
+      "competition_stage"
+    ],
+    "properties": {
+      "match_id": { "$ref": "#/$defs/statsBombId" },
+      "match_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+      "kick_off": { "type": ["string", "null"], "pattern": "^\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$" },
+      "competition": {
+        "type": "object",
+        "required": ["competition_id", "competition_name", "country_name"],
+        "properties": {
+          "competition_id": { "$ref": "#/$defs/statsBombId" },
+          "competition_name": { "$ref": "#/$defs/text" },
+          "country_name": { "$ref": "#/$defs/text" }
+        }
+      },
+      "season": {
+        "type": "object",
+        "required": ["season_id", "season_name"],
+        "properties": {
+          "season_id": { "$ref": "#/$defs/statsBombId" },
+          "season_name": { "$ref": "#/$defs/text" }
+        }
+      },
+      "home_team": {
+        "type": "object",
+        "required": ["home_team_id", "home_team_name", "home_team_gender", "country"],
+        "properties": {
+          "home_team_id": { "$ref": "#/$defs/statsBombId" },
+          "home_team_name": { "$ref": "#/$defs/text" },
+          "home_team_gender": { "$ref": "#/$defs/text" },
+          "home_team_group": { "type": ["string", "null"] },
+          "country": { "$ref": "#/$defs/country" },
+          "managers": { "type": "array", "items": { "$ref": "#/$defs/manager" } }
+        }
+      },
+      "away_team": {
+        "type": "object",
+        "required": ["away_team_id", "away_team_name", "away_team_gender", "country"],
+        "properties": {
+          "away_team_id": { "$ref": "#/$defs/statsBombId" },
+          "away_team_name": { "$ref": "#/$defs/text" },
+          "away_team_gender": { "$ref": "#/$defs/text" },
+          "away_team_group": { "type": ["string", "null"] },
+          "country": { "$ref": "#/$defs/country" },
+          "managers": { "type": "array", "items": { "$ref": "#/$defs/manager" } }
+        }
+      },
+      "home_score": { "type": "integer", "minimum": 0 },
+      "away_score": { "type": "integer", "minimum": 0 },
+      "match_status": { "$ref": "#/$defs/text" },
+      "match_status_360": { "type": "string" },
+      "last_updated": { "$ref": "#/$defs/text" },
+      "last_updated_360": { "type": ["string", "null"] },
+      "metadata": {
+        "type": "object",
+        "properties": {
+          "data_version": { "type": "string" },
+          "shot_fidelity_version": { "type": "string" },
+          "xy_fidelity_version": { "type": "string" }
+        }
+      },
+      "match_week": { "type": "integer" },
+      "competition_stage": { "$ref": "#/$defs/named" },
+      "stadium": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/$defs/statsBombId" },
+          "name": { "$ref": "#/$defs/text" },
+          "country": { "$ref": "#/$defs/country" }
+        }
+      },
+      "referee": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/$defs/statsBombId" },
+          "name": { "$ref": "#/$defs/text" },
+          "country": { "$ref": "#/$defs/country" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "statsBombId": { "type": "integer", "minimum": 0 },
+    "text": { "type": "string", "minLength": 1 },
+    "named": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/statsBombId" },
+        "name": { "$ref": "#/$defs/text" }
+      }
+    },
+    "country": { "$ref": "#/$defs/named" },
+    "manager": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/statsBombId" },
+        "name": { "$ref": "#/$defs/text" },
+        "nickname": { "type": ["string", "null"] },
+        "dob": { "type": ["string", "null"] },
+        "country": { "$ref": "#/$defs/country" }
+      }
+    }
+  }
+}

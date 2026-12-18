@@ -10,14 +10,14 @@ Feature: Validating the Open Data files against their schemas
     And the Open Data at commit "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb" serves the files of the Matches 3857256 and 3869685
     And the service reads the Open Data at commit "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
 
-  @pending @issue-286
+  @issue-286
   Scenario: Files in the shape of their schemas ingest the batch
     Given the maintainer planned competition 43 season 106
     When the workers ingest the batches due
     Then the batch of the Match 3857256 is INGESTED
     And every Raw Record of the Match 3857256 passed its schema
 
-  @pending @issue-286
+  @issue-286
   Scenario: An events file outside its schema rejects the batch of its Match
     Given the Open Data at commit "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb" serves events of the Match 3857256 without an index
     And the maintainer planned competition 43 season 106

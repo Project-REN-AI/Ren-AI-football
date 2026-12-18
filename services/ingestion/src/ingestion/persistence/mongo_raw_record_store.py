@@ -3,10 +3,11 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
-from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from ingestion.domain.open_data_schema import SchemaValidation
 from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileKind
 from ingestion.domain.raw_record import RawObject, RawRecord, RawRecordKey, RawRecordNotFoundError, RawRecordVersion
 from ingestion.domain.raw_record_store import RawRecordFilter, RawRecordPage, RawRecordVersionPage
@@ -36,12 +37,12 @@ class MongoRawRecordStore:
         self._versions.create_index([("record", ASCENDING), ("sha256", ASCENDING)], unique=True)
         self._records.create_index(_RECORD_ORDER)
 
-    def keep(self, key: RawRecordKey, commit: str, kept: RawObject) -> RawRecordVersion:
+    def keep(self, key: RawRecordKey, commit: str, kept: RawObject, validation: SchemaValidation) -> RawRecordVersion:
         record = str(key.id)
-        version = self._keep_version(record, commit, kept)
+        version = self._keep_version(record, commit, kept, validation)
         self._records.update_one({"_id": record}, {"$setOnInsert": _key_document(key)}, upsert=True)
         self._records.update_one(
-            {"_id": record, "latest.number": {"$not": {"$gte": version.number}}},
+            {"_id": record, "latest.number": {"$not": {"$gt": version.number}}},
             {"$set": {"latest": _version_document(version)}},
         )
         return version
@@ -74,13 +75,19 @@ class MongoRawRecordStore:
             return False
         return True
 
-    def _keep_version(self, record: str, commit: str, kept: RawObject) -> RawRecordVersion:
+    def _keep_version(
+        self, record: str, commit: str, kept: RawObject, validation: SchemaValidation
+    ) -> RawRecordVersion:
         while True:
-            existing = self._versions.find_one({"record": record, "sha256": kept.sha256})
+            existing = self._versions.find_one_and_update(
+                {"record": record, "sha256": kept.sha256},
+                {"$set": {"validation": _validation_document(validation)}},
+                return_document=ReturnDocument.AFTER,
+            )
             if existing is not None:
                 return _version(existing)
             last = self._versions.find_one({"record": record}, sort=[("number", DESCENDING)])
-            version = RawRecordVersion(1 if last is None else last["number"] + 1, commit, kept)
+            version = RawRecordVersion(1 if last is None else last["number"] + 1, commit, kept, validation)
             try:
                 self._versions.insert_one({"record": record, **_version_document(version)})
             except DuplicateKeyError:
@@ -105,7 +112,12 @@ def _version_document(version: RawRecordVersion) -> dict[str, object]:
         "sha256": version.object.sha256,
         "size": version.object.size,
         "object": version.object.key,
+        "validation": _validation_document(version.validation),
     }
+
+
+def _validation_document(validation: SchemaValidation) -> dict[str, object]:
+    return {"passed": validation.passed, "error": validation.error}
 
 
 def _record_query(record_filter: RawRecordFilter) -> dict[str, object]:
@@ -124,5 +136,8 @@ def _record(document: Document) -> RawRecord:
 
 def _version(document: Document) -> RawRecordVersion:
     return RawRecordVersion(
-        document["number"], document["commit"], RawObject(document["object"], document["sha256"], document["size"])
+        document["number"],
+        document["commit"],
+        RawObject(document["object"], document["sha256"], document["size"]),
+        SchemaValidation(document["validation"]["error"]),
     )

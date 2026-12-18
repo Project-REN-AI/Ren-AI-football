@@ -24,7 +24,10 @@ class BatchIngestion:
     def ingest_next(self) -> IngestionBatch | None:
         """Hold the next Ingestion Batch due now that no other caller holds, keep the files of its Match as Raw
         Records and keep the batch INGESTED, and return it; return ``None`` when no batch is due and free. A Match
-        the Open Data has no 360 file for is ingested without it.
+        the Open Data has no 360 file for is ingested without it. A file outside the schema of its kind is kept all
+        the same, with every other file of the Match, and the batch is kept REJECTED for the first such file, in
+        the order matches file of the Edition the batch came from, events, lineups, 360, naming the file and its
+        first error.
 
         Let OpenDataFileMissingError of the events or the lineups, OpenDataUnavailableError and
         RawObjectUnavailableError through, leaving the batch as it was. Ingesting a batch again keeps no new version
@@ -32,13 +35,27 @@ class BatchIngestion:
         return self._batches.work_next(self._clock.now(), self._ingest)
 
     def _ingest(self, batch: IngestionBatch) -> IngestionBatch:
-        for kind in _MATCH_FILE_ORDER:
-            file = OpenDataFile.of_match(kind, batch.match)
+        rejection: str | None = None
+        files = (
+            OpenDataFile.matches(batch.edition),
+            *(OpenDataFile.of_match(kind, batch.match) for kind in _MATCH_FILE_ORDER),
+        )
+        for file in files:
             try:
                 content = self._source.read(batch.commit, file)
             except OpenDataFileMissingError:
-                if kind in _OPTIONAL_KINDS:
+                if file.kind in _OPTIONAL_KINDS:
                     continue
                 raise
-            self._raw_records.keep(file, batch.commit, content)
+            validation = self._raw_records.keep(file, batch.commit, content).validation
+            if rejection is None and validation.error is not None:
+                rejection = f"{_described(file, batch)} breaks its schema at {validation.error}"
+        if rejection is not None:
+            return batch.reject(rejection)
         return batch.ingest()
+
+
+def _described(file: OpenDataFile, batch: IngestionBatch) -> str:
+    if file.kind is OpenDataFileKind.MATCHES:
+        return f"The matches file of competition {batch.edition.competition} season {batch.edition.season}"
+    return f"The {file.kind} file of the Match {batch.match}"

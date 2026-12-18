@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.adapter.ingestion;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.MappedSeason;
 import ai.renai.scout.catalog.domain.SourceEdition;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,10 +13,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * The {@code match-link.*} configuration of the Match Link: the {@code editions} of the StatsBomb
- * Open Data it maps, each to the season of a competition of the catalog.
+ * Open Data it maps, each to the season of a competition of the catalog, and how it {@code retry}s
+ * reading the Raw Records.
  */
 @ConfigurationProperties("match-link")
-public record MatchLinkProperties(@DefaultValue List<Edition> editions) {
+public record MatchLinkProperties(@DefaultValue List<Edition> editions, @DefaultValue Retry retry) {
 
   /**
    * Returns the season each edition maps to.
@@ -37,6 +39,25 @@ public record MatchLinkProperties(@DefaultValue List<Edition> editions) {
 
   private static ExternalReference reference(long id) {
     return new ExternalReference(StatsBombMatches.DATA_PROVIDER, String.valueOf(id));
+  }
+
+  /**
+   * The first wait, {@code initialBackoff}, before reading the Raw Records of a batch again; each
+   * next one is twice as long.
+   */
+  public record Retry(@DefaultValue("PT1S") Duration initialBackoff) {
+
+    /**
+     * Accepts only a positive {@code initialBackoff}.
+     *
+     * @throws IllegalArgumentException if {@code initialBackoff} is not positive
+     */
+    public Retry {
+      if (!initialBackoff.isPositive()) {
+        throw new IllegalArgumentException(
+            "match-link.retry.initial-backoff must be positive, not " + initialBackoff);
+      }
+    }
   }
 
   /**

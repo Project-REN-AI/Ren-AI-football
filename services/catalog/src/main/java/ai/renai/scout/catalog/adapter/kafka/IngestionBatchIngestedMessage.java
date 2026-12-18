@@ -3,6 +3,7 @@ package ai.renai.scout.catalog.adapter.kafka;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
+import ai.renai.scout.catalog.domain.RawRecordVersion;
 import ai.renai.scout.catalog.domain.SourceEdition;
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
@@ -61,7 +62,14 @@ final class IngestionBatchIngestedMessage {
     return new IngestionBatchIngested(
         UUID.fromString(message.path("batch").stringValue()),
         reference(message, "match"),
-        new SourceEdition(reference(message, "competition"), reference(message, "season")));
+        new SourceEdition(reference(message, "competition"), reference(message, "season")),
+        rawRecordVersion(message.path("rawRecords").path("lineups")));
+  }
+
+  private static RawRecordVersion rawRecordVersion(JsonNode version) {
+    return new RawRecordVersion(
+        UUID.fromString(version.path("id").stringValue()),
+        version.path("version").bigIntegerValue());
   }
 
   private static ExternalReference reference(JsonNode message, String field) {

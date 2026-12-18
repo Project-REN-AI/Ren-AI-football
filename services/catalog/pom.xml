@@ -255,6 +255,13 @@
                     <include>ingestion-batch-ingested.schema.json</include>
                   </includes>
                 </resource>
+                <resource>
+                  <directory>../../contracts/statsbomb-open-data</directory>
+                  <targetPath>contracts/statsbomb-open-data</targetPath>
+                  <includes>
+                    <include>lineups.schema.json</include>
+                  </includes>
+                </resource>
               </resources>
             </configuration>
           </execution>

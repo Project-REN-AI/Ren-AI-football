@@ -4,6 +4,7 @@ package ai.renai.scout.catalog.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class CatalogValuesTest {
 
+  private static final String STATSBOMB = "statsbomb";
   private static final UUID ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
 
   @ParameterizedTest
@@ -176,5 +178,53 @@ class CatalogValuesTest {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> new PlayerSquadMembership(ID, teamName, season, shirtNumber, position))
         .withMessageContaining(message);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"' ', England, blank name", "Bukayo Saka, ' ', blank nationality"})
+  void providedPlayerRejectsBlankNameOrBlankNationality(
+      String name, String nationality, String message) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new ProvidedPlayer(new ExternalReference(STATSBOMB, "3468"), name, null, nationality))
+        .withMessage("player " + STATSBOMB + "/3468 has a " + message);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"-1, Winger, negative shirt number", "7, ' ', blank position"})
+  void providedSquadMembershipRejectsNegativeShirtNumberOrBlankPosition(
+      int shirtNumber, String position, String message) {
+    ProvidedPlayer player =
+        new ProvidedPlayer(new ExternalReference(STATSBOMB, "3468"), "Bukayo Saka", null, null);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new ProvidedSquadMembership(player, shirtNumber, position))
+        .withMessageContaining(message);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1"})
+  void rawRecordVersionRejectsVersionBelowOne(String version) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new RawRecordVersion(ID, new BigInteger(version)))
+        .withMessageContaining("version below 1");
+  }
+
+  @Test
+  void rawMatchKeepsItsSquadsWhenTheListsTheyCameFromChange() {
+    List<ProvidedSquadMembership> squad = new ArrayList<>();
+    ProvidedTeam team = new ProvidedTeam(new ExternalReference(STATSBOMB, "1"), "Arsenal");
+    LocalDate day = LocalDate.parse("2026-01-01");
+    RawMatch match =
+        new RawMatch(
+            day, Instant.parse("2026-01-01T15:00:00Z"), team, team, day, day, squad, squad);
+
+    squad.add(
+        new ProvidedSquadMembership(
+            new ProvidedPlayer(new ExternalReference(STATSBOMB, "3468"), "Bukayo Saka", null, null),
+            7,
+            null));
+
+    assertThat(List.of(match.homeSquad(), match.awaySquad())).containsOnly(List.of());
   }
 }

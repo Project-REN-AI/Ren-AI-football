@@ -46,7 +46,9 @@ final class StatsBombMatches {
         team(found.path("home_team"), "home"),
         team(found.path("away_team"), "away"),
         Collections.min(dates),
-        Collections.max(dates));
+        Collections.max(dates),
+        List.of(),
+        List.of());
   }
 
   private static ProvidedTeam team(JsonNode team, String side) {

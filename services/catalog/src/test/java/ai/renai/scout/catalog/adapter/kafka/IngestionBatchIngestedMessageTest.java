@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
+import ai.renai.scout.catalog.domain.RawRecordVersion;
 import ai.renai.scout.catalog.domain.SourceEdition;
 import ai.renai.scout.catalog.support.IngestionContract;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -59,7 +61,29 @@ class IngestionBatchIngestedMessageTest {
             new IngestionBatchIngested(
                 UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"),
                 statsBomb("3869685"),
-                new SourceEdition(statsBomb("43"), statsBomb("106"))));
+                new SourceEdition(statsBomb("43"), statsBomb("106")),
+                new RawRecordVersion(
+                    UUID.fromString("3f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b"), BigInteger.ONE)));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "7, 7",
+    "7.0, 7",
+    "3e0, 3",
+    "9223372036854775807, 9223372036854775807",
+    "9223372036854775808, 9223372036854775808",
+    "9223372036854775808.0, 9223372036854775808",
+    "1e19, 10000000000000000000",
+    "123456789012345678901234567890, 123456789012345678901234567890"
+  })
+  void translatesTheVersionOfTheLineupsExactly(String written, String expected) {
+    String value =
+        WITHOUT_THREE_SIXTY.replaceFirst("(\"lineups\": \\{[^}]*\"version\": )1", "$1" + written);
+    assertThat(IngestionBatchIngestedMessage.translate(value).lineups())
+        .isEqualTo(
+            new RawRecordVersion(
+                UUID.fromString("3f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b"), new BigInteger(expected)));
   }
 
   @Test

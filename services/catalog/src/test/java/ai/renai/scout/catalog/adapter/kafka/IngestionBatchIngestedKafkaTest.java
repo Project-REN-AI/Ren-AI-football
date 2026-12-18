@@ -136,7 +136,9 @@ class IngestionBatchIngestedKafkaTest {
             new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), "Croatia"),
             new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
             LocalDate.parse("2022-11-20"),
-            LocalDate.parse("2022-12-18")));
+            LocalDate.parse("2022-12-18"),
+            List.of(),
+            List.of()));
     List<String> violations = IngestionContract.eventViolations(EVENT);
 
     publish("3869683", "not json", "00-" + SKIPPED_TRACE_ID + "-00f067aa0ba902b7-01");

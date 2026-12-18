@@ -51,7 +51,15 @@ public class MatchLinkAutoConfiguration {
       CatalogChangedHandler changes,
       MatchLinkProperties properties) {
     return new MatchLinking(
-        store, syncs, links, source, ids, clock, changes, properties.mappedSeasons());
+        store,
+        syncs,
+        links,
+        source,
+        ids,
+        clock,
+        changes,
+        properties.mappedSeasons(),
+        properties.aliases());
   }
 
   @Bean

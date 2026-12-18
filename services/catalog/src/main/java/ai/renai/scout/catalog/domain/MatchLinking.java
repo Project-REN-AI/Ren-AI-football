@@ -15,13 +15,14 @@ import java.util.function.Supplier;
  * Links the Match of each Ingestion Batch the catalog consumes to the catalog, and keeps the {@link
  * MatchLink} of each batch. The {@link Season} is the one the configuration maps the edition of the
  * match to, among those that no other edition of its Data Provider is linked to; each {@link Team}
- * is the one of that season with the same {@link NormalizedTeamName}; the {@link Match} is the one
- * of that season between those teams on the local date of the match. What has no pair is created
- * with only the reference of the Data Provider of the batch, and what is found gets that reference
- * when neither it nor the reference is linked to another. With the match it records the squad of
- * each team: each {@link Player} is the one the reference of the Data Provider is linked to, given
- * the name the Data Provider gives it now and the date of birth and nationality it gives, keeping
- * what the catalog knows when it gives none, or a new player with that reference; each {@link
+ * is the one of that season with the same {@link NormalizedTeamName} or, when none has it, the one
+ * whose name is the target of that name in the {@link TeamAliases}; the {@link Match} is the one of
+ * that season between those teams on the local date of the match. What has no pair is created with
+ * only the reference of the Data Provider of the batch, and what is found gets that reference when
+ * neither it nor the reference is linked to another. With the match it records the squad of each
+ * team: each {@link Player} is the one the reference of the Data Provider is linked to, given the
+ * name the Data Provider gives it now and the date of birth and nationality it gives, keeping what
+ * the catalog knows when it gives none, or a new player with that reference; each {@link
  * SquadMembership} of the player in that team and season takes the shirt number and position of the
  * match. Linking the same batch again leaves the catalog as it was. It never takes the {@link
  * CatalogLock}, and each change it commits is told, after the commit, as {@link CatalogChanged}.
@@ -40,13 +41,15 @@ public final class MatchLinking {
   private final Clock clock;
   private final CatalogChangedHandler changeHandler;
   private final Map<SourceEdition, MappedSeason> editions;
+  private final TeamAliases aliases;
 
   /**
    * Creates the linking that reads each match from {@code source} into the catalog kept in {@code
    * store}, finds in {@code syncs} the competition of each code that {@code editions} maps an
-   * edition to, keeps each link in {@code links}, draws the ids of new entities and links from
-   * {@code ids}, dates the links and the names of new teams by {@code clock} and hands each {@link
-   * CatalogChanged} to {@code changeHandler}.
+   * edition to, pairs the teams whose names pair none through {@code aliases}, keeps each link in
+   * {@code links}, draws the ids of new entities and links from {@code ids}, dates the links and
+   * the names of new teams by {@code clock} and hands each {@link CatalogChanged} to {@code
+   * changeHandler}.
    */
   public MatchLinking(
       CatalogStore store,
@@ -56,7 +59,8 @@ public final class MatchLinking {
       IdGenerator ids,
       Clock clock,
       CatalogChangedHandler changeHandler,
-      Map<SourceEdition, MappedSeason> editions) {
+      Map<SourceEdition, MappedSeason> editions,
+      TeamAliases aliases) {
     this.store = store;
     this.syncs = syncs;
     this.links = links;
@@ -65,15 +69,17 @@ public final class MatchLinking {
     this.clock = clock;
     this.changeHandler = changeHandler;
     this.editions = Map.copyOf(editions);
+    this.aliases = aliases;
   }
 
   /**
    * Links the match of {@code batch} and returns its {@link MatchLink}, kept together with the
    * changes to the catalog: {@code CREATED} when the match was created, {@code LINKED} when the
    * catalog had it, {@code UNLINKED} with the reason, changing nothing, when the edition is not
-   * mapped, the mapped competition is not in the catalog, or two or more seasons, teams or matches
-   * could be the one, and {@code FAILED} with the reason, changing nothing, when {@code source}
-   * cannot describe the match.
+   * mapped, the mapped competition is not in the catalog, two or more seasons, teams or matches
+   * could be the one, or both teams of the match would be the same team of the season, counting a
+   * team the aliases name as the team they name, and {@code FAILED} with the reason, changing
+   * nothing, when {@code source} cannot describe the match.
    */
   public MatchLink link(IngestionBatchIngested batch) {
     Instant now = clock.now();
@@ -116,6 +122,12 @@ public final class MatchLinking {
       case 1 -> Optional.of(candidates.getFirst());
       default -> throw ambiguity.get();
     };
+  }
+
+  private static List<Team> named(NormalizedTeamName name, List<Team> teams) {
+    return teams.stream()
+        .filter(team -> NormalizedTeamName.of(team.currentName().name()).equals(name))
+        .toList();
   }
 
   private static <T> List<T> all(Function<PageRequest, Page<T>> read) {
@@ -170,6 +182,14 @@ public final class MatchLinking {
           season.map(found -> all(page -> store.teams(found.id(), page))).orElse(List.of());
       Optional<Team> home = team(raw.homeTeam(), seasonTeams);
       Optional<Team> away = team(raw.awayTeam(), seasonTeams);
+      if (landing(home, raw.homeTeam()).sameTeamAs(landing(away, raw.awayTeam()))) {
+        throw new UnlinkedMatch(
+            "same-team",
+            raw.homeTeam().name()
+                + " and "
+                + raw.awayTeam().name()
+                + " would both be the same team of the season");
+      }
       Optional<Match> match =
           store.matchReferencedBy(batch.match()).or(() -> pairedMatch(season, home, away));
 
@@ -193,6 +213,16 @@ public final class MatchLinking {
       recordSquad(raw.awaySquad(), awayTeam, linkedSeason);
       return new MatchLink(
           ids.next(), batch.batch(), batch.match(), state, null, linked, created, now);
+    }
+
+    private TeamLanding landing(Optional<Team> found, ProvidedTeam provided) {
+      return found
+          .<TeamLanding>map(
+              team -> new FoundTeam(team.id(), NormalizedTeamName.of(team.currentName().name())))
+          .orElseGet(() -> {
+            NormalizedTeamName name = NormalizedTeamName.of(provided.name());
+            return new NewTeam(aliases.targetOf(name).orElse(name));
+          });
     }
 
     private Optional<Season> seasonStartingIn(
@@ -225,17 +255,37 @@ public final class MatchLinking {
         return referenced;
       }
       NormalizedTeamName name = NormalizedTeamName.of(provided.name());
-      List<Team> named =
-          seasonTeams.stream()
-              .filter(team -> NormalizedTeamName.of(team.currentName().name()).equals(name))
-              .toList();
-      return single(
+      List<Team> named = named(name, seasonTeams);
+      Optional<Team> paired =
+          single(
               named,
               () ->
                   new UnlinkedMatch(
                       "ambiguous-team",
-                      named.size() + " teams of the season are named " + provided.name()))
-          .or(() -> referenced);
+                      named.size() + " teams of the season are named " + provided.name()));
+      if (paired.isEmpty()) {
+        paired = aliased(provided, name, seasonTeams);
+      }
+      return paired.or(() -> referenced);
+    }
+
+    private Optional<Team> aliased(
+        ProvidedTeam provided, NormalizedTeamName name, List<Team> seasonTeams) {
+      return aliases
+          .targetOf(name)
+          .flatMap(target -> {
+            List<Team> named = named(target, seasonTeams);
+            return single(
+                named,
+                () ->
+                    new UnlinkedMatch(
+                        "ambiguous-team",
+                        named.size()
+                            + " teams of the season are named "
+                            + target.value()
+                            + ", the alias of "
+                            + provided.name()));
+          });
     }
 
     private Optional<Match> pairedMatch(
@@ -385,6 +435,22 @@ public final class MatchLinking {
               .orElse(true);
     }
   }
+
+  private sealed interface TeamLanding permits FoundTeam, NewTeam {
+
+    NormalizedTeamName name();
+
+    default boolean sameTeamAs(TeamLanding other) {
+      if (this instanceof FoundTeam found && other instanceof FoundTeam otherFound) {
+        return found.id().equals(otherFound.id());
+      }
+      return name().equals(other.name());
+    }
+  }
+
+  private record FoundTeam(UUID id, NormalizedTeamName name) implements TeamLanding {}
+
+  private record NewTeam(NormalizedTeamName name) implements TeamLanding {}
 
   private static final class UnlinkedMatch extends RuntimeException {
 

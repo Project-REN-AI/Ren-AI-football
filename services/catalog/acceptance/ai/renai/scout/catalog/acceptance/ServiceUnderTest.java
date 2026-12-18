@@ -21,6 +21,9 @@ class ServiceUnderTest {
           new MappedEdition(43, 51, "WC", 1974),
           new MappedEdition(43, 270, "WC", 1962));
 
+  static final List<TeamAlias> TEAM_ALIASES =
+      List.of(new TeamAlias("South Korea", "Korea Republic"));
+
   @DynamicPropertySource
   static void connectToTheInfrastructure(DynamicPropertyRegistry properties) {
     Infrastructure infrastructure = Infrastructure.started();
@@ -42,8 +45,16 @@ class ServiceUnderTest {
       properties.add(prefix + "competition", edition::competition);
       properties.add(prefix + "year", edition::year);
     }
+    for (int i = 0; i < TEAM_ALIASES.size(); i++) {
+      TeamAlias alias = TEAM_ALIASES.get(i);
+      String prefix = "match-link.team-aliases[" + i + "].";
+      properties.add(prefix + "statsbomb", alias::statsBomb);
+      properties.add(prefix + "catalog", alias::catalog);
+    }
   }
 
   record MappedEdition(
       long statsBombCompetition, long statsBombSeason, String competition, int year) {}
+
+  record TeamAlias(String statsBomb, String catalog) {}
 }

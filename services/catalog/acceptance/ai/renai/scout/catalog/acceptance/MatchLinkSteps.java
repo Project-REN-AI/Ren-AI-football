@@ -47,6 +47,9 @@ class MatchLinkSteps {
   private static final String LIMIT = "?limit=200";
   private static final Map<String, String> NO_QUERY = Map.of();
   private static final Map<String, String> NO_HEADERS = Map.of();
+  private static final Map<String, String> FOOTBALL_DATA_KEY =
+      Map.of("X-Auth-Token", ServiceUnderTest.FOOTBALL_DATA_KEY);
+  private static final String STARTS_AT = "starts at";
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
@@ -56,6 +59,7 @@ class MatchLinkSteps {
   private final Map<String, String> competitionNames = new HashMap<>();
   private final ArrayNode matchesRecords = JSON.createArrayNode();
   private final Map<Long, String> batchEvents = new HashMap<>();
+  private final Map<String, ServedCompetition> servedCompetitions = new HashMap<>();
 
   @Before
   void forgetEveryStub() {
@@ -78,24 +82,24 @@ class MatchLinkSteps {
         .put("id", season)
         .put("startDate", startDate)
         .put("endDate", endDate);
-    Map<String, String> key = Map.of("X-Auth-Token", ServiceUnderTest.FOOTBALL_DATA_KEY);
-    stubs.answer("/v4/competitions/" + code, NO_QUERY, key, competition.toString());
-    ObjectNode matches = JSON.createObjectNode();
-    ObjectNode match =
-        matches
-            .putArray("matches")
-            .addObject()
-            .put("id", idOf(home + away + startsAt))
-            .put("utcDate", startsAt)
-            .put("status", "FINISHED");
-    match.putObject(SEASON).put("id", season);
-    match.putObject(HOME_TEAM).put("id", idOf(home)).put(NAME, home);
-    match.putObject(AWAY_TEAM).put("id", idOf(away)).put(NAME, away);
-    ObjectNode score = match.putObject("score").put("duration", "PENALTY_SHOOTOUT");
-    score.putObject("regularTime").put(HOME, 2).put(AWAY, 2);
-    score.putObject("extraTime").put(HOME, 1).put(AWAY, 1);
-    score.putObject("penalties").put(HOME, 4).put(AWAY, 2);
-    stubs.answer("/v4/competitions/" + code + "/matches", NO_QUERY, key, matches.toString());
+    ServedCompetition served = new ServedCompetition(season, JSON.createArrayNode());
+    servedCompetitions.put(code, served);
+    stubs.answer("/v4/competitions/" + code, NO_QUERY, FOOTBALL_DATA_KEY, competition.toString());
+    serveMatch(code, served, home, away, startsAt);
+  }
+
+  @Given("football-data.org also serves these matches of the competition {string}:")
+  void footballDataAlsoServesTheseMatches(String code, DataTable table) {
+    ServedCompetition served =
+        Objects.requireNonNull(servedCompetitions.get(code), "unknown competition " + code);
+    for (Map<String, String> row : table.asMaps()) {
+      serveMatch(
+          code,
+          served,
+          Objects.requireNonNull(row.get(HOME)),
+          Objects.requireNonNull(row.get(AWAY)),
+          Objects.requireNonNull(row.get(STARTS_AT)));
+    }
   }
 
   @Given("the catalog synced the competition {string}")
@@ -118,6 +122,12 @@ class MatchLinkSteps {
   void theCatalogMapsTheEdition(long competition, long season, int year, String code) {
     assertThat(ServiceUnderTest.EDITIONS)
         .contains(new ServiceUnderTest.MappedEdition(competition, season, code, year));
+  }
+
+  @Given("the catalog aliases the StatsBomb team {string} to the team {string}")
+  void theCatalogAliasesTheTeam(String statsBomb, String catalog) {
+    assertThat(ServiceUnderTest.TEAM_ALIASES)
+        .contains(new ServiceUnderTest.TeamAlias(statsBomb, catalog));
   }
 
   @Given("the ingestion keeps the matches of the StatsBomb edition {long} {long}:")
@@ -174,7 +184,7 @@ class MatchLinkSteps {
   void theSeasonListsOnlyTheseMatches(int year, String code, DataTable table) {
     List<List<String>> expected =
         table.asMaps().stream()
-            .map(row -> List.of(row.get(HOME), row.get(AWAY), row.get("starts at")))
+            .map(row -> List.of(row.get(HOME), row.get(AWAY), row.get(STARTS_AT)))
             .toList();
     eventually(() -> {
       List<List<String>> listed = new ArrayList<>();
@@ -210,6 +220,39 @@ class MatchLinkSteps {
   }
 
   @Then(
+      "the season {int} of the competition {string} lists only these matches between the teams"
+          + " {string}:")
+  void theSeasonListsOnlyTheseMatchesBetween(int year, String code, String teams, DataTable table) {
+    List<String> among = List.of(teams.split(",\\s*", -1));
+    List<List<String>> expected =
+        table.asMaps().stream()
+            .map(row -> List.of(row.get(HOME), row.get(AWAY), row.get(STARTS_AT)))
+            .toList();
+    eventually(() -> {
+      List<List<String>> listed = new ArrayList<>();
+      for (JsonNode match : itemsOf(getJson(port, matchesPath(year, code)))) {
+        String home = match.path(HOME_TEAM).path(NAME).asString();
+        String away = match.path(AWAY_TEAM).path(NAME).asString();
+        if (among.contains(home) && among.contains(away)) {
+          listed.add(List.of(home, away, match.path("startsAt").asString()));
+        }
+      }
+      assertThat(listed).isEqualTo(expected);
+    });
+  }
+
+  @Then("the season {int} of the competition {string} has no team {string}")
+  void theSeasonHasNoTeam(int year, String code, String team) {
+    eventually(() -> {
+      String season = seasonId(year, code);
+      assertThat(season).isNotEmpty();
+      assertThat(itemsOf(getJson(port, "/seasons/" + season + "/teams" + LIMIT)))
+          .extracting(listed -> listed.path(NAME).asString())
+          .doesNotContain(team);
+    });
+  }
+
+  @Then(
       "the page of the match {string} against {string} of the season {int} of the competition"
           + " {string} shows it {string}")
   void thePageOfTheMatchShowsIt(String home, String away, int year, String code, String status) {
@@ -232,6 +275,28 @@ class MatchLinkSteps {
                   body.path("status").asString()))
           .containsExactly(home, away, status);
     });
+  }
+
+  private void serveMatch(
+      String code, ServedCompetition served, String home, String away, String startsAt) {
+    ObjectNode match =
+        served
+            .matches()
+            .addObject()
+            .put("id", idOf(home + away + startsAt))
+            .put("utcDate", startsAt)
+            .put("status", "FINISHED");
+    match.putObject(SEASON).put("id", served.season());
+    match.putObject(HOME_TEAM).put("id", idOf(home)).put(NAME, home);
+    match.putObject(AWAY_TEAM).put("id", idOf(away)).put(NAME, away);
+    ObjectNode score = match.putObject("score").put("duration", "PENALTY_SHOOTOUT");
+    score.putObject("regularTime").put(HOME, 2).put(AWAY, 2);
+    score.putObject("extraTime").put(HOME, 1).put(AWAY, 1);
+    score.putObject("penalties").put(HOME, 4).put(AWAY, 2);
+    ObjectNode matches = JSON.createObjectNode();
+    matches.set("matches", served.matches());
+    stubs.answer(
+        "/v4/competitions/" + code + "/matches", NO_QUERY, FOOTBALL_DATA_KEY, matches.toString());
   }
 
   private String keptBatch(long match, long competition, long season, String home, String away) {
@@ -376,4 +441,6 @@ class MatchLinkSteps {
       throw new IllegalStateException("interrupted while reaching the catalog at " + path, e);
     }
   }
+
+  private record ServedCompetition(long season, ArrayNode matches) {}
 }

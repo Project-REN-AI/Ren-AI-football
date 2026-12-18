@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.catalog.domain;
+
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * Links the Match of each Ingestion Batch the catalog consumes to the catalog, and keeps the {@link
+ * MatchLink} of each batch. The {@link Season} is the one the configuration maps the edition of the
+ * match to, among those that no other edition of its Data Provider is linked to; each {@link Team}
+ * is the one of that season with the same {@link NormalizedTeamName}; the {@link Match} is the one
+ * of that season between those teams on the local date of the match. What has no pair is created
+ * with only the reference of the Data Provider of the batch, and what is found gets that reference
+ * when neither it nor the reference is linked to another. Linking the same batch again leaves the
+ * catalog as it was. It never takes the {@link CatalogLock}, and each change it commits is told,
+ * after the commit, as {@link CatalogChanged}.
+ */
+public final class MatchLinking {
+
+  private static final int ENTITIES_PER_READ = 200;
+  private static final ZoneOffset WESTERNMOST = ZoneOffset.ofHours(-12);
+  private static final ZoneOffset EASTERNMOST = ZoneOffset.ofHours(14);
+
+  private final CatalogStore store;
+  private final CatalogSyncStore syncs;
+  private final MatchLinkStore links;
+  private final RawRecordSource source;
+  private final IdGenerator ids;
+  private final Clock clock;
+  private final CatalogChangedHandler changeHandler;
+  private final Map<SourceEdition, MappedSeason> editions;
+
+  /**
+   * Creates the linking that reads each match from {@code source} into the catalog kept in {@code
+   * store}, finds in {@code syncs} the competition of each code that {@code editions} maps an
+   * edition to, keeps each link in {@code links}, draws the ids of new entities and links from
+   * {@code ids}, dates the links and the names of new teams by {@code clock} and hands each {@link
+   * CatalogChanged} to {@code changeHandler}.
+   */
+  public MatchLinking(
+      CatalogStore store,
+      CatalogSyncStore syncs,
+      MatchLinkStore links,
+      RawRecordSource source,
+      IdGenerator ids,
+      Clock clock,
+      CatalogChangedHandler changeHandler,
+      Map<SourceEdition, MappedSeason> editions) {
+    this.store = store;
+    this.syncs = syncs;
+    this.links = links;
+    this.source = source;
+    this.ids = ids;
+    this.clock = clock;
+    this.changeHandler = changeHandler;
+    this.editions = Map.copyOf(editions);
+  }
+
+  /**
+   * Links the match of {@code batch} and returns its {@link MatchLink}, kept together with the
+   * changes to the catalog: {@code CREATED} when the match was created, {@code LINKED} when the
+   * catalog had it, {@code UNLINKED} with the reason, changing nothing, when the edition is not
+   * mapped, the mapped competition is not in the catalog, or two or more seasons, teams or matches
+   * could be the one, and {@code FAILED} with the reason, changing nothing, when {@code source}
+   * cannot describe the match.
+   */
+  public MatchLink link(IngestionBatchIngested batch) {
+    Instant now = clock.now();
+    RawMatch raw;
+    try {
+      raw = source.match(batch);
+    } catch (RawRecordFailure failure) {
+      MatchLink failed =
+          unresolved(
+              batch, MatchLinkState.FAILED, failure.failure() + ": " + failure.getMessage(), now);
+      links.save(failed);
+      return failed;
+    }
+    List<CatalogChanged> changes = new ArrayList<>();
+    MatchLink kept =
+        store.atomically(() -> {
+          changes.clear();
+          MatchLink link;
+          try {
+            link = new Linking(batch, raw, now, changes).run();
+          } catch (UnlinkedMatch unlinked) {
+            link = unresolved(batch, MatchLinkState.UNLINKED, unlinked.reason(), now);
+          }
+          links.save(link);
+          return link;
+        });
+    changeHandler.handle(changes);
+    return kept;
+  }
+
+  private MatchLink unresolved(
+      IngestionBatchIngested batch, MatchLinkState state, String reason, Instant now) {
+    return new MatchLink(
+        ids.next(), batch.batch(), batch.match(), state, reason, List.of(), List.of(), now);
+  }
+
+  private static <T> Optional<T> single(List<T> candidates, Supplier<UnlinkedMatch> ambiguity) {
+    return switch (candidates.size()) {
+      case 0 -> Optional.empty();
+      case 1 -> Optional.of(candidates.getFirst());
+      default -> throw ambiguity.get();
+    };
+  }
+
+  private static <T> List<T> all(Function<PageRequest, Page<T>> read) {
+    List<T> items = new ArrayList<>();
+    Page<T> page;
+    int offset = 0;
+    do {
+      page = read.apply(new PageRequest(offset, ENTITIES_PER_READ));
+      items.addAll(page.items());
+      offset += ENTITIES_PER_READ;
+    } while (offset < page.total());
+    return items;
+  }
+
+  private final class Linking {
+
+    private final IngestionBatchIngested batch;
+    private final RawMatch raw;
+    private final Instant now;
+    private final List<CatalogChanged> changes;
+    private final List<LinkedEntity> linked = new ArrayList<>();
+    private final List<LinkedEntity> created = new ArrayList<>();
+
+    Linking(IngestionBatchIngested batch, RawMatch raw, Instant now, List<CatalogChanged> changes) {
+      this.batch = batch;
+      this.raw = raw;
+      this.now = now;
+      this.changes = changes;
+    }
+
+    MatchLink run() {
+      SourceEdition edition = batch.edition();
+      MappedSeason mapped = editions.get(edition);
+      if (mapped == null) {
+        throw new UnlinkedMatch(
+            "edition-not-mapped", "the configuration maps no season to the edition " + edition);
+      }
+      UUID competition =
+          syncs
+              .syncedCompetition(mapped.competition())
+              .filter(id -> store.competition(id).isPresent())
+              .orElseThrow(() ->
+                  new UnlinkedMatch(
+                      "competition-not-in-catalog",
+                      "no Catalog Sync brought the competition " + mapped.competition()));
+      ExternalReference seasonReference = edition.seasonReference();
+      Optional<Season> season =
+          store
+              .seasonReferencedBy(seasonReference)
+              .or(() -> seasonStartingIn(competition, mapped, seasonReference));
+      List<Team> seasonTeams =
+          season.map(found -> all(page -> store.teams(found.id(), page))).orElse(List.of());
+      Optional<Team> home = team(raw.homeTeam(), seasonTeams);
+      Optional<Team> away = team(raw.awayTeam(), seasonTeams);
+      Optional<Match> match =
+          store.matchReferencedBy(batch.match()).or(() -> pairedMatch(season, home, away));
+
+      Season linkedSeason =
+          season
+              .map(found -> linkSeason(found, seasonReference))
+              .orElseGet(() -> createSeason(competition, seasonReference));
+      UUID homeTeam = recordTeam(home, raw.homeTeam(), linkedSeason);
+      UUID awayTeam = recordTeam(away, raw.awayTeam(), linkedSeason);
+      MatchLinkState state =
+          match
+              .map(found -> {
+                linkMatch(found);
+                return MatchLinkState.LINKED;
+              })
+              .orElseGet(() -> {
+                createMatch(linkedSeason, homeTeam, awayTeam);
+                return MatchLinkState.CREATED;
+              });
+      return new MatchLink(
+          ids.next(), batch.batch(), batch.match(), state, null, linked, created, now);
+    }
+
+    private Optional<Season> seasonStartingIn(
+        UUID competition, MappedSeason mapped, ExternalReference reference) {
+      List<Season> starting =
+          all(page -> store.seasons(competition, page)).stream()
+              .filter(season -> season.startDate().getYear() == mapped.year())
+              .filter(season ->
+                  store
+                      .referenceOf(
+                          CatalogChanged.Entity.SEASON, season.id(), reference.dataProvider())
+                      .isEmpty())
+              .toList();
+      return single(
+          starting,
+          () ->
+              new UnlinkedMatch(
+                  "ambiguous-season",
+                  starting.size()
+                      + " seasons of the competition "
+                      + mapped.competition()
+                      + " start in "
+                      + mapped.year()));
+    }
+
+    private Optional<Team> team(ProvidedTeam provided, List<Team> seasonTeams) {
+      Optional<Team> referenced = store.teamReferencedBy(provided.reference());
+      if (referenced.isPresent()
+          && seasonTeams.stream().anyMatch(team -> team.id().equals(referenced.get().id()))) {
+        return referenced;
+      }
+      NormalizedTeamName name = NormalizedTeamName.of(provided.name());
+      List<Team> named =
+          seasonTeams.stream()
+              .filter(team -> NormalizedTeamName.of(team.currentName().name()).equals(name))
+              .toList();
+      return single(
+              named,
+              () ->
+                  new UnlinkedMatch(
+                      "ambiguous-team",
+                      named.size() + " teams of the season are named " + provided.name()))
+          .or(() -> referenced);
+    }
+
+    private Optional<Match> pairedMatch(
+        Optional<Season> season, Optional<Team> home, Optional<Team> away) {
+      if (season.isEmpty() || home.isEmpty() || away.isEmpty()) {
+        return Optional.empty();
+      }
+      UUID homeTeam = home.get().id();
+      UUID awayTeam = away.get().id();
+      List<Match> paired =
+          all(page -> store.matches(season.get().id(), page)).stream()
+              .filter(match -> match.homeTeam().equals(homeTeam))
+              .filter(match -> match.awayTeam().equals(awayTeam))
+              .filter(this::playedOnTheLocalDate)
+              .toList();
+      return single(
+          paired,
+          () ->
+              new UnlinkedMatch(
+                  "ambiguous-match",
+                  paired.size()
+                      + " matches of the season between "
+                      + raw.homeTeam().name()
+                      + " and "
+                      + raw.awayTeam().name()
+                      + " start on "
+                      + raw.date()));
+    }
+
+    private boolean playedOnTheLocalDate(Match match) {
+      return !raw.date().isBefore(match.startsAt().atOffset(WESTERNMOST).toLocalDate())
+          && !raw.date().isAfter(match.startsAt().atOffset(EASTERNMOST).toLocalDate());
+    }
+
+    private Season linkSeason(Season season, ExternalReference reference) {
+      if (free(
+          CatalogChanged.Entity.SEASON,
+          season.id(),
+          reference,
+          store.seasonReferencedBy(reference).map(Season::id))) {
+        store.saveSeason(season, reference);
+      }
+      linked.add(new LinkedEntity(CatalogChanged.Entity.SEASON, season.id()));
+      changes.add(CatalogChanged.season(season.id(), season.competition()));
+      return season;
+    }
+
+    private Season createSeason(UUID competition, ExternalReference reference) {
+      Season season = new Season(ids.next(), competition, raw.seasonStart(), raw.seasonEnd());
+      store.saveSeason(season, reference);
+      created.add(new LinkedEntity(CatalogChanged.Entity.SEASON, season.id()));
+      changes.add(CatalogChanged.season(season.id(), competition));
+      return season;
+    }
+
+    private UUID recordTeam(Optional<Team> found, ProvidedTeam provided, Season season) {
+      Team team;
+      if (found.isPresent()) {
+        team = found.get();
+        if (free(
+            CatalogChanged.Entity.TEAM,
+            team.id(),
+            provided.reference(),
+            store.teamReferencedBy(provided.reference()).map(Team::id))) {
+          store.saveTeam(team, provided.reference());
+        }
+        linked.add(new LinkedEntity(CatalogChanged.Entity.TEAM, team.id()));
+      } else {
+        team = Team.named(ids.next(), provided.name(), now);
+        store.saveTeam(team, provided.reference());
+        created.add(new LinkedEntity(CatalogChanged.Entity.TEAM, team.id()));
+      }
+      store.addTeamToSeason(season.id(), team.id());
+      changes.add(CatalogChanged.team(team.id(), season.id(), season.competition()));
+      return team.id();
+    }
+
+    private void linkMatch(Match match) {
+      if (free(
+          CatalogChanged.Entity.MATCH,
+          match.id(),
+          batch.match(),
+          store.matchReferencedBy(batch.match()).map(Match::id))) {
+        store.saveMatch(match, batch.match());
+      }
+      linked.add(new LinkedEntity(CatalogChanged.Entity.MATCH, match.id()));
+      store
+          .season(match.season())
+          .ifPresent(season ->
+              changes.add(CatalogChanged.match(match.id(), season.id(), season.competition())));
+    }
+
+    private void createMatch(Season season, UUID homeTeam, UUID awayTeam) {
+      Match match =
+          new Match(
+              ids.next(),
+              season.id(),
+              homeTeam,
+              awayTeam,
+              raw.startsAt(),
+              MatchStatus.FINISHED,
+              null);
+      store.saveMatch(match, batch.match());
+      created.add(new LinkedEntity(CatalogChanged.Entity.MATCH, match.id()));
+      changes.add(CatalogChanged.match(match.id(), season.id(), season.competition()));
+    }
+
+    private boolean free(
+        CatalogChanged.Entity entity, UUID id, ExternalReference reference, Optional<UUID> holder) {
+      return holder.map(id::equals).orElse(true)
+          && store
+              .referenceOf(entity, id, reference.dataProvider())
+              .map(reference::equals)
+              .orElse(true);
+    }
+  }
+
+  private static final class UnlinkedMatch extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    private final String codeAndDetail;
+
+    UnlinkedMatch(String code, String detail) {
+      super(code + ": " + detail);
+      this.codeAndDetail = code + ": " + detail;
+    }
+
+    String reason() {
+      return codeAndDetail;
+    }
+  }
+}

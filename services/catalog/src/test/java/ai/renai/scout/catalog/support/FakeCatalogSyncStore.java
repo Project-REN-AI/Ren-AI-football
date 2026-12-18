@@ -48,6 +48,24 @@ public final class FakeCatalogSyncStore implements CatalogSyncStore {
         .max(Comparator.naturalOrder());
   }
 
+  @Override
+  public synchronized Optional<UUID> syncedCompetition(String competition) {
+    return byId.values().stream()
+        .filter(sync -> syncedId(sync, competition).isPresent())
+        .max(BY_START_THEN_ID)
+        .flatMap(sync -> syncedId(sync, competition));
+  }
+
+  private static Optional<UUID> syncedId(CatalogSync sync, String competition) {
+    return sync.outcomes().stream()
+        .filter(outcome ->
+            outcome.status() == CompetitionOutcome.Status.SYNCED
+                && outcome.competition().equals(competition))
+        .map(CompetitionOutcome::competitionId)
+        .filter(Objects::nonNull)
+        .findFirst();
+  }
+
   /** Forgets every sync, as a new store. */
   public synchronized void clear() {
     byId.clear();

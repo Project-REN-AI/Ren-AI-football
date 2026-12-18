@@ -49,6 +49,8 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
                 "catalog_syncs",
                 "competitions",
                 "external_references",
+                "match_link_entities",
+                "match_links",
                 "matches",
                 "players",
                 "season_teams",

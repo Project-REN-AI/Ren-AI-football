@@ -1047,6 +1047,26 @@ public abstract class CatalogStoreContract {
   }
 
   @Test
+  void referenceOfIsTheReferenceTheEntityHasInTheDataProvider() {
+    CatalogStore store = withPremierLeagueSeason();
+    ExternalReference statsBomb = new ExternalReference(STATSBOMB, "3869685");
+    store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
+    store.saveMatch(FINISHED_MATCH, statsBomb);
+
+    assertThat(
+            List.of(
+                store.referenceOf(Entity.MATCH, FINISHED_MATCH.id(), STATSBOMB),
+                store.referenceOf(Entity.MATCH, FINISHED_MATCH.id(), FOOTBALL_DATA),
+                store.referenceOf(Entity.TEAM, FINISHED_MATCH.id(), STATSBOMB),
+                store.referenceOf(Entity.MATCH, SCHEDULED_MATCH.id(), STATSBOMB)))
+        .containsExactly(
+            Optional.of(statsBomb),
+            Optional.of(FINISHED_MATCH_REFERENCE),
+            Optional.empty(),
+            Optional.empty());
+  }
+
+  @Test
   void unlinkingRemovesOnlyTheReferenceOfThatDataProviderAndKeepsTheEntity() {
     CatalogStore store = withPremierLeagueSeason();
     ExternalReference statsBomb = new ExternalReference(STATSBOMB, "3869685");

@@ -3,7 +3,8 @@
 FROM scratch AS maven-home
 
 FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
-WORKDIR /src
+WORKDIR /src/services/catalog
+COPY contracts/ingestion/ingestion-batch-ingested.schema.json /src/contracts/ingestion/
 COPY services/catalog/ ./
 RUN --mount=type=cache,target=/root/.m2 \
     --mount=type=bind,from=maven-home,target=/maven-home \

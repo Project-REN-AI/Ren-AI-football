@@ -254,6 +254,12 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
+  public synchronized Optional<ExternalReference> referenceOf(
+      Entity entity, UUID id, String dataProvider) {
+    return table(entity).referenceOf(id, dataProvider);
+  }
+
+  @Override
   public synchronized List<ReferencedEntity> referencedIn(String dataProvider) {
     List<ReferencedEntity> referenced = new ArrayList<>();
     for (Entity entity : Entity.values()) {
@@ -377,6 +383,14 @@ public final class FakeCatalogStore implements CatalogStore {
           .entrySet()
           .removeIf(entry ->
               entry.getValue().equals(id) && entry.getKey().dataProvider().equals(dataProvider));
+    }
+
+    Optional<ExternalReference> referenceOf(UUID id, String dataProvider) {
+      return references.entrySet().stream()
+          .filter(entry ->
+              entry.getValue().equals(id) && entry.getKey().dataProvider().equals(dataProvider))
+          .map(Map.Entry::getKey)
+          .findFirst();
     }
 
     Map<UUID, Boolean> referencedIn(String dataProvider) {

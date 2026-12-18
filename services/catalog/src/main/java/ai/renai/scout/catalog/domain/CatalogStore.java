@@ -150,6 +150,13 @@ public interface CatalogStore {
   Page<Match> matches(UUID season, PageRequest request);
 
   /**
+   * Returns the reference in {@code dataProvider} of the {@code entity} with {@code id}, or empty
+   * when it has none.
+   */
+  Optional<ExternalReference> referenceOf(
+      CatalogChanged.Entity entity, UUID id, String dataProvider);
+
+  /**
    * Returns each entity that has a reference in {@code dataProvider}, with whether another Data
    * Provider has a reference of it too.
    */

@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package ai.renai.scout.catalog.acceptance;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import io.cucumber.datatable.DataTable;
+import io.cucumber.java.Before;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.stream.StreamSupport;
+import org.springframework.boot.test.web.server.LocalManagementPort;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+class MatchLinkSteps {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final Duration LINK_DEADLINE = Duration.ofSeconds(60);
+  private static final Duration POLL_INTERVAL = Duration.ofMillis(250);
+  private static final String COMMIT = "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb";
+  private static final String SHA256 = "0".repeat(64);
+  private static final String ITEMS = "items";
+  private static final String SEASON = "season";
+  private static final String HOME_TEAM = "homeTeam";
+  private static final String AWAY_TEAM = "awayTeam";
+  private static final String HOME = "home";
+  private static final String AWAY = "away";
+  private static final String NAME = "name";
+  private static final String LIMIT = "?limit=200";
+  private static final Map<String, String> NO_QUERY = Map.of();
+  private static final Map<String, String> NO_HEADERS = Map.of();
+
+  @LocalServerPort private int port;
+  @LocalManagementPort private int managementPort;
+
+  private final Infrastructure infrastructure = Infrastructure.started();
+  private final StubServer stubs = new StubServer(infrastructure.wireMockUrl());
+  private final Map<String, String> competitionNames = new HashMap<>();
+  private final ArrayNode matchesRecords = JSON.createArrayNode();
+  private final Map<Long, String> batchEvents = new HashMap<>();
+
+  @Before
+  void forgetEveryStub() {
+    stubs.reset();
+  }
+
+  @Given(
+      "football-data.org serves the competition {string} whose season runs from {string} to"
+          + " {string} with the match {string} against {string} at {string}")
+  void footballDataServesTheCompetition(
+      String code, String startDate, String endDate, String home, String away, String startsAt) {
+    String name = "FIFA World Cup";
+    competitionNames.put(code, name);
+    long season = idOf(code + startDate);
+    ObjectNode competition = JSON.createObjectNode().put("id", idOf(code)).put(NAME, name);
+    competition.putObject("area").put(NAME, "World");
+    competition
+        .putArray("seasons")
+        .addObject()
+        .put("id", season)
+        .put("startDate", startDate)
+        .put("endDate", endDate);
+    Map<String, String> key = Map.of("X-Auth-Token", ServiceUnderTest.FOOTBALL_DATA_KEY);
+    stubs.answer("/v4/competitions/" + code, NO_QUERY, key, competition.toString());
+    ObjectNode matches = JSON.createObjectNode();
+    ObjectNode match =
+        matches
+            .putArray("matches")
+            .addObject()
+            .put("id", idOf(home + away + startsAt))
+            .put("utcDate", startsAt)
+            .put("status", "FINISHED");
+    match.putObject(SEASON).put("id", season);
+    match.putObject(HOME_TEAM).put("id", idOf(home)).put(NAME, home);
+    match.putObject(AWAY_TEAM).put("id", idOf(away)).put(NAME, away);
+    ObjectNode score = match.putObject("score").put("duration", "PENALTY_SHOOTOUT");
+    score.putObject("regularTime").put(HOME, 2).put(AWAY, 2);
+    score.putObject("extraTime").put(HOME, 1).put(AWAY, 1);
+    score.putObject("penalties").put(HOME, 4).put(AWAY, 2);
+    stubs.answer("/v4/competitions/" + code + "/matches", NO_QUERY, key, matches.toString());
+  }
+
+  @Given("the catalog synced the competition {string}")
+  void theCatalogSyncedTheCompetition(String code) {
+    HttpResponse<String> started =
+        send(managementPort, "/sync?competition=" + code, HttpRequest.BodyPublishers.noBody());
+    assertThat(started.statusCode()).isEqualTo(202);
+    String sync = JSON.readTree(started.body()).path("id").asString();
+    JsonNode finished =
+        await()
+            .atMost(LINK_DEADLINE)
+            .pollInterval(POLL_INTERVAL)
+            .until(() -> getJson(managementPort, "/sync/" + sync), s -> s.has("finishedAt"));
+    assertThat(finished.path("outcomes").path(0).path("status").asString()).isEqualTo("SYNCED");
+  }
+
+  @Given(
+      "the catalog maps the StatsBomb edition {long} {long} to the season {int} of the competition"
+          + " {string}")
+  void theCatalogMapsTheEdition(long competition, long season, int year, String code) {
+    assertThat(ServiceUnderTest.EDITIONS)
+        .contains(new ServiceUnderTest.MappedEdition(competition, season, code, year));
+  }
+
+  @Given("the ingestion keeps the matches of the StatsBomb edition {long} {long}:")
+  void theIngestionKeepsTheMatchesOfTheEdition(long competition, long season, DataTable table) {
+    ArrayNode matches = JSON.createArrayNode();
+    for (Map<String, String> row : table.asMaps()) {
+      long match = Long.parseLong(Objects.requireNonNull(row.get("match")));
+      String home = Objects.requireNonNull(row.get(HOME));
+      String away = Objects.requireNonNull(row.get(AWAY));
+      matches.add(
+          statsBombMatch(
+              match,
+              competition,
+              season,
+              home,
+              away,
+              Objects.requireNonNull(row.get("date")),
+              Objects.requireNonNull(row.get("kick off"))));
+      batchEvents.put(match, keptBatch(match, competition, season, home, away));
+    }
+    String matchesRecord = UUID.randomUUID().toString();
+    ObjectNode record =
+        matchesRecords
+            .addObject()
+            .put("id", matchesRecord)
+            .put("source", "statsbomb")
+            .put("kind", "matches")
+            .put("competition", competition)
+            .put(SEASON, season);
+    record.set("latest", version(matches.toString()));
+    ObjectNode page = JSON.createObjectNode();
+    page.set(ITEMS, matchesRecords);
+    page.put("offset", 0).put("limit", 50).put("total", matchesRecords.size());
+    stubs.answer("/raw-records", Map.of("kind", "matches"), NO_HEADERS, page.toString());
+    stubs.answer(content(matchesRecord), NO_QUERY, NO_HEADERS, matches.toString());
+  }
+
+  @When(
+      "the ingestion tells, in order, that the batch of each of the StatsBomb matches {string} was"
+          + " ingested")
+  void theIngestionTellsThatTheBatchesWereIngested(String matches) {
+    for (String match : matches.split(",", -1)) {
+      long id = Long.parseLong(match.strip());
+      infrastructure
+          .broker()
+          .produce(
+              Infrastructure.INGESTION_TOPIC,
+              String.valueOf(id),
+              Objects.requireNonNull(batchEvents.get(id), "no batch kept for match " + id));
+    }
+  }
+
+  @Then("the season {int} of the competition {string} lists only these matches:")
+  void theSeasonListsOnlyTheseMatches(int year, String code, DataTable table) {
+    List<List<String>> expected =
+        table.asMaps().stream()
+            .map(row -> List.of(row.get(HOME), row.get(AWAY), row.get("starts at")))
+            .toList();
+    eventually(() -> {
+      List<List<String>> listed = new ArrayList<>();
+      for (JsonNode match : itemsOf(getJson(port, matchesPath(year, code)))) {
+        listed.add(
+            List.of(
+                match.path(HOME_TEAM).path(NAME).asString(),
+                match.path(AWAY_TEAM).path(NAME).asString(),
+                match.path("startsAt").asString()));
+      }
+      assertThat(listed).isEqualTo(expected);
+    });
+  }
+
+  @Then("the competition {string} lists the season {int}")
+  void theCompetitionListsTheSeason(String code, int year) {
+    eventually(() -> assertThat(seasonId(year, code)).isNotEmpty());
+  }
+
+  @Then("the season {int} of the competition {string} has only the teams {string}")
+  void theSeasonHasOnlyTheTeams(int year, String code, String teams) {
+    List<String> expected = List.of(teams.split(",\\s*", -1));
+    eventually(() -> {
+      String season = seasonId(year, code);
+      assertThat(season).isNotEmpty();
+      List<String> listed =
+          itemsOf(getJson(port, "/seasons/" + season + "/teams" + LIMIT)).stream()
+              .map(team -> team.path(NAME).asString())
+              .sorted()
+              .toList();
+      assertThat(listed).isEqualTo(expected);
+    });
+  }
+
+  @Then(
+      "the page of the match {string} against {string} of the season {int} of the competition"
+          + " {string} shows it {string}")
+  void thePageOfTheMatchShowsIt(String home, String away, int year, String code, String status) {
+    eventually(() -> {
+      String match =
+          itemsOf(getJson(port, matchesPath(year, code))).stream()
+              .filter(m -> m.path(HOME_TEAM).path(NAME).asString().equals(home))
+              .filter(m -> m.path(AWAY_TEAM).path(NAME).asString().equals(away))
+              .map(m -> m.path("id").asString())
+              .findFirst()
+              .orElse("");
+      assertThat(match).isNotEmpty();
+      HttpResponse<String> page = get(port, "/matches/" + match);
+      assertThat(page.statusCode()).isEqualTo(200);
+      JsonNode body = JSON.readTree(page.body());
+      assertThat(
+              List.of(
+                  body.path(HOME_TEAM).path(NAME).asString(),
+                  body.path(AWAY_TEAM).path(NAME).asString(),
+                  body.path("status").asString()))
+          .containsExactly(home, away, status);
+    });
+  }
+
+  private String keptBatch(long match, long competition, long season, String home, String away) {
+    String events = UUID.randomUUID().toString();
+    stubs.answer(content(events), NO_QUERY, NO_HEADERS, "[]");
+    ArrayNode teams = JSON.createArrayNode();
+    teams.addObject().put("team_id", idOf(home)).put("team_name", home).putArray("lineup");
+    teams.addObject().put("team_id", idOf(away)).put("team_name", away).putArray("lineup");
+    String lineups = UUID.randomUUID().toString();
+    stubs.answer(content(lineups), NO_QUERY, NO_HEADERS, teams.toString());
+    ObjectNode event =
+        JSON.createObjectNode()
+            .put("batch", UUID.randomUUID().toString())
+            .put("match", match)
+            .put("competition", competition)
+            .put(SEASON, season)
+            .put("commit", COMMIT);
+    ObjectNode rawRecords = event.putObject("rawRecords");
+    rawRecords.putObject("events").put("id", events).put("version", 1);
+    rawRecords.putObject("lineups").put("id", lineups).put("version", 1);
+    return event.toString();
+  }
+
+  private static ObjectNode statsBombMatch(
+      long match,
+      long competition,
+      long season,
+      String home,
+      String away,
+      String date,
+      String kickOff) {
+    ObjectNode node =
+        JSON.createObjectNode()
+            .put("match_id", match)
+            .put("match_date", date)
+            .put("kick_off", kickOff);
+    node.putObject("competition")
+        .put("competition_id", competition)
+        .put("competition_name", "FIFA World Cup")
+        .put("country_name", "International");
+    node.putObject(SEASON).put("season_id", season).put("season_name", date.substring(0, 4));
+    node.set("home_team", statsBombTeam(HOME, home));
+    node.set("away_team", statsBombTeam(AWAY, away));
+    node.put("home_score", 1)
+        .put("away_score", 0)
+        .put("match_status", "available")
+        .put("last_updated", "2023-02-07T23:43:31.580")
+        .put("match_week", 1);
+    node.putObject("metadata").put("data_version", "1.1.0");
+    node.putObject("competition_stage").put("id", 26).put(NAME, "Final");
+    return node;
+  }
+
+  private static ObjectNode statsBombTeam(String side, String name) {
+    ObjectNode team =
+        JSON.createObjectNode()
+            .put(side + "_team_id", idOf(name))
+            .put(side + "_team_name", name)
+            .put(side + "_team_gender", "male");
+    team.putObject("country").put("id", idOf("country " + name)).put(NAME, name);
+    return team;
+  }
+
+  private static ObjectNode version(String content) {
+    ObjectNode version =
+        JSON.createObjectNode()
+            .put("version", 1)
+            .put("commit", COMMIT)
+            .put("sha256", SHA256)
+            .put("size", content.getBytes(StandardCharsets.UTF_8).length);
+    version.putObject("validation").put("passed", true);
+    return version;
+  }
+
+  private static String content(String rawRecord) {
+    return "/raw-records/" + rawRecord + "/versions/1/content";
+  }
+
+  private static long idOf(String name) {
+    return Math.floorMod(name.hashCode(), 1_000_000L);
+  }
+
+  private String matchesPath(int year, String code) {
+    String season = seasonId(year, code);
+    assertThat(season).as("season %s of %s", year, code).isNotEmpty();
+    return "/seasons/" + season + "/matches" + LIMIT;
+  }
+
+  private String seasonId(int year, String code) {
+    String name = Objects.requireNonNull(competitionNames.get(code), "unknown competition " + code);
+    String competition =
+        itemsOf(getJson(port, "/competitions" + LIMIT)).stream()
+            .filter(c -> c.path(NAME).asString().equals(name))
+            .map(c -> c.path("id").asString())
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("the catalog has no competition " + name));
+    return itemsOf(getJson(port, "/competitions/" + competition + "/seasons" + LIMIT)).stream()
+        .filter(s -> s.path("label").asString().equals(String.valueOf(year)))
+        .map(s -> s.path("id").asString())
+        .findFirst()
+        .orElse("");
+  }
+
+  private static void eventually(Runnable assertion) {
+    await()
+        .atMost(LINK_DEADLINE)
+        .pollInterval(POLL_INTERVAL)
+        .ignoreExceptions()
+        .untilAsserted(assertion::run);
+  }
+
+  private static List<JsonNode> itemsOf(JsonNode page) {
+    return StreamSupport.stream(page.path(ITEMS).spliterator(), false).toList();
+  }
+
+  private static JsonNode getJson(int port, String path) {
+    HttpResponse<String> response = get(port, path);
+    assertThat(response.statusCode()).as("GET %s", path).isEqualTo(200);
+    return JSON.readTree(response.body());
+  }
+
+  private static HttpResponse<String> get(int port, String path) {
+    return request(port, path, "GET", HttpRequest.BodyPublishers.noBody());
+  }
+
+  private static HttpResponse<String> send(int port, String path, HttpRequest.BodyPublisher body) {
+    return request(port, path, "POST", body);
+  }
+
+  private static HttpResponse<String> request(
+      int port, String path, String method, HttpRequest.BodyPublisher body) {
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      return client.send(
+          HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+              .method(method, body)
+              .build(),
+          HttpResponse.BodyHandlers.ofString());
+    } catch (IOException e) {
+      throw new IllegalStateException("could not reach the catalog at " + path, e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("interrupted while reaching the catalog at " + path, e);
+    }
+  }
+}

@@ -14,6 +14,7 @@ from support.raw_records import match_file
 
 from ingestion.domain.batch_ingestion import BatchIngestion
 from ingestion.domain.ingestion_batch import IngestionBatchState
+from ingestion.domain.ingestion_batch_queue import OutboxEvent
 from ingestion.domain.open_data_schema import PASSED, OpenDataSchemas
 from ingestion.domain.open_data_source import (
     OpenDataFile,
@@ -63,6 +64,12 @@ class Ingestion:
         [record] = self.records.list(RawRecordFilter(kind=OpenDataFileKind.MATCHES), 0, 50).items
         return record.latest
 
+    def published_raw_records(self) -> list[dict[OpenDataFileKind, RawRecordVersion]]:
+        """The versions of each IngestionBatchIngested the outbox holds, in the order kept."""
+        published: list[OutboxEvent] = []
+        self.batches.publish_pending(50, published.extend)
+        return [dict(outbox_event.event.raw_records) for outbox_event in published]
+
     def content(self, kind: OpenDataFileKind, match: int) -> bytes:
         return self.keeping.content(match_file(kind, match).id, 1)
 
@@ -78,7 +85,7 @@ def test_keeps_the_files_of_the_match_as_raw_records_and_the_batch_ingested() ->
 
     worked = ingestion.ingestion.ingest_next()
 
-    assert worked == batch.ingest()
+    assert worked == ingestion.batches.get(batch.id)
     assert ingestion.batches.get(batch.id).state is IngestionBatchState.INGESTED
     assert sorted((kind, match, version.number, version.commit) for kind, match, version in ingestion.kept()) == [
         (OpenDataFileKind.EVENTS, MATCH, 1, COMMIT),
@@ -88,6 +95,7 @@ def test_keeps_the_files_of_the_match_as_raw_records_and_the_batch_ingested() ->
     assert [ingestion.content(kind, MATCH) for kind in MATCH_FILE_KINDS] == [
         served(ingestion.open_data, kind, MATCH) for kind in MATCH_FILE_KINDS
     ]
+    assert ingestion.published_raw_records() == [{kind: version for kind, _, version in ingestion.kept()}]
 
 
 def test_keeps_every_file_of_the_match_passed_by_its_schema() -> None:
@@ -116,6 +124,7 @@ def test_rejects_the_batch_of_a_file_outside_its_schema_and_keeps_every_file() -
         (OpenDataFileKind.THREE_SIXTY, True),
     ]
     assert ingestion.content(OpenDataFileKind.EVENTS, MATCH) == BROKEN_EVENTS
+    assert ingestion.published_raw_records() == []
 
 
 def test_rejects_the_batch_for_the_first_file_outside_its_schema() -> None:
@@ -147,7 +156,9 @@ def test_judges_a_file_kept_before_by_the_schema_of_now() -> None:
 
     worked = ingestion.ingestion.ingest_next()
 
-    assert worked == batch.ingest()
+    assert worked == ingestion.batches.get(batch.id)
+    assert worked is not None
+    assert worked.state is IngestionBatchState.INGESTED
     assert {version.validation.passed for _, _, version in ingestion.kept()} == {True}
 
 
@@ -209,7 +220,10 @@ def test_ingests_a_match_without_360_with_its_events_and_lineups() -> None:
 
     worked = ingestion.ingestion.ingest_next()
 
-    assert worked == batch.ingest()
+    assert worked == ingestion.batches.get(batch.id)
+    assert ingestion.published_raw_records() == [
+        {kind: version for kind, match, version in ingestion.kept() if match == MATCH}
+    ]
     assert sorted(kind for kind, _, _ in ingestion.kept()) == [OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS]
 
 
@@ -232,7 +246,14 @@ def test_leaves_a_batch_until_the_clock_reaches_its_next_attempt() -> None:
     ingestion.clock.advance(timedelta(minutes=5))
     after = ingestion.ingestion.ingest_next()
 
-    assert (before, after) == (None, later.ingest())
+    assert (before, after) == (None, ingestion.batches.get(later.id))
+    assert after is not None
+    assert (after.state, after.attempts, after.reason, after.next_attempt_at) == (
+        IngestionBatchState.INGESTED,
+        1,
+        None,
+        None,
+    )
 
 
 @pytest.mark.parametrize(
@@ -258,6 +279,7 @@ def test_a_failed_read_leaves_the_batch_pending_and_goes_through(
 
     assert ingestion.batches.get(batch.id) == batch
     assert (batch.state, batch.attempts) == (IngestionBatchState.PENDING, 0)
+    assert ingestion.published_raw_records() == []
 
 
 def test_ingesting_again_after_a_lost_commit_keeps_no_second_version() -> None:
@@ -270,7 +292,8 @@ def test_ingesting_again_after_a_lost_commit_keeps_no_second_version() -> None:
 
     worked = redo.ingestion.ingest_next()
 
-    assert worked == batch.ingest()
+    assert worked == redo.batches.get(batch.id)
+    assert redo.published_raw_records() == [{kind: version for kind, _, version in redo.kept()}]
     assert redo.batches.get(batch.id).state is IngestionBatchState.INGESTED
     assert records.list(RawRecordFilter(), 0, 50).total == 4
     assert [records.versions(match_file(kind, MATCH).id, 0, 50).total for kind in MATCH_FILE_KINDS] == [1, 1, 1]

@@ -1,22 +1,40 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
 from ingestion.domain.edition import Edition
-from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchNotFoundError, IngestionBatchState
-from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchPage
+from ingestion.domain.ingestion_batch import (
+    IngestionBatch,
+    IngestionBatchIngested,
+    IngestionBatchNotFoundError,
+    IngestionBatchState,
+)
+from ingestion.domain.ingestion_batch_queue import (
+    IngestionBatchFilter,
+    IngestionBatchPage,
+    OutboxEvent,
+    Publish,
+    Work,
+)
+
+_TRACE_CONTEXT = TraceContextTextMapPropagator()
 
 
 class FakeIngestionBatchQueue:
-    """In-memory IngestionBatchQueue holding ``batches``, safe to share between threads; ``reachable`` says what
-    ``ready`` answers."""
+    """In-memory IngestionBatchQueue holding ``batches`` and an empty outbox, safe to share between threads;
+    ``reachable`` says what ``ready`` answers."""
 
     def __init__(self, batches: Iterable[IngestionBatch] = (), *, reachable: bool = True) -> None:
         self._batches = {batch.id: batch for batch in batches}
         self._held: set[UUID] = set()
+        self._outbox: list[OutboxEvent] = []
+        self._published: set[int] = set()
         self._lock = threading.Lock()
+        self._outbox_hold = threading.Lock()
         self.reachable = reachable
 
     def get(self, batch_id: UUID) -> IngestionBatch:
@@ -42,7 +60,7 @@ class FakeIngestionBatchQueue:
                 self._batches[batch.id] = batch
         return len(new)
 
-    def work_next(self, now: datetime, work: Callable[[IngestionBatch], IngestionBatch]) -> IngestionBatch | None:
+    def work_next(self, now: datetime, work: Work) -> IngestionBatch | None:
         with self._lock:
             due = sorted(
                 (batch for batch in self._batches.values() if batch.id not in self._held and _due(batch, now)),
@@ -53,13 +71,37 @@ class FakeIngestionBatchQueue:
             held = due[0]
             self._held.add(held.id)
         try:
-            worked = work(held)
+            result = work(held)
+            trace_context: dict[str, str] = {}
+            _TRACE_CONTEXT.inject(trace_context)
             with self._lock:
-                self._batches[held.id] = worked
-            return worked
+                if isinstance(result, IngestionBatchIngested):
+                    self._outbox.append(OutboxEvent(len(self._outbox) + 1, result, trace_context))
+                    result = result.batch
+                self._batches[held.id] = result
+            return result
         finally:
             with self._lock:
                 self._held.discard(held.id)
+
+    def publish_pending(self, limit: int, publish: Publish) -> int:
+        if not self._outbox_hold.acquire(blocking=False):
+            return 0
+        try:
+            with self._lock:
+                pending = [event for event in self._outbox if event.position not in self._published][:limit]
+            if not pending:
+                return 0
+            publish(pending)
+            with self._lock:
+                self._published.update(event.position for event in pending)
+            return len(pending)
+        finally:
+            self._outbox_hold.release()
+
+    def pending_events(self) -> int:
+        with self._lock:
+            return len(self._outbox) - len(self._published)
 
     def ready(self) -> bool:
         return self.reachable

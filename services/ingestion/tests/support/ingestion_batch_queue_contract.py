@@ -1,13 +1,28 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
 
-from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchNotFoundError, IngestionBatchState
-from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue
-from support.ingestion_batches import COMMIT, EURO_2024, NEXT_COMMIT, WORLD_CUP_2022, ingestion_batch
+from ingestion.domain.ingestion_batch import (
+    IngestionBatch,
+    IngestionBatchIngested,
+    IngestionBatchNotFoundError,
+    IngestionBatchState,
+)
+from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue, OutboxEvent
+from support.ingestion_batches import (
+    COMMIT,
+    EURO_2024,
+    NEXT_COMMIT,
+    RAW_RECORDS,
+    WORLD_CUP_2022,
+    ingested,
+    ingestion_batch,
+)
 
 QueueHolding = Callable[[list[IngestionBatch]], IngestionBatchQueue]
 EVERY_BATCH = IngestionBatchFilter()
@@ -18,8 +33,25 @@ class WorkFailedError(Exception):
     """The work on a held Ingestion Batch failed."""
 
 
-def ingest(batch: IngestionBatch) -> IngestionBatch:
-    return batch.ingest()
+class PublishFailedError(Exception):
+    """The publication of the events of the outbox failed."""
+
+
+class Publications:
+    """A ``publish`` callable that keeps each call's events."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[OutboxEvent]] = []
+
+    def __call__(self, events: Sequence[OutboxEvent]) -> None:
+        self.calls.append(list(events))
+
+    def batches(self) -> list[list[UUID]]:
+        return [[outbox_event.event.batch.id for outbox_event in call] for call in self.calls]
+
+
+def ingest(batch: IngestionBatch) -> IngestionBatchIngested:
+    return batch.ingest(RAW_RECORDS)
 
 
 class IngestionBatchQueueContract:
@@ -147,9 +179,9 @@ class IngestionBatchQueueContract:
         queue = queue_holding([ingestion_batch(1, state=IngestionBatchState.INGESTED, attempts=1)])
         worked: list[IngestionBatch] = []
 
-        def work(batch: IngestionBatch) -> IngestionBatch:
+        def work(batch: IngestionBatch) -> IngestionBatchIngested:
             worked.append(batch)
-            return batch.ingest()
+            return ingest(batch)
 
         assert (queue.work_next(NOW, work), worked) == (None, [])
 
@@ -163,9 +195,9 @@ class IngestionBatchQueueContract:
         )
         worked: list[IngestionBatch] = []
 
-        def work(batch: IngestionBatch) -> IngestionBatch:
+        def work(batch: IngestionBatch) -> IngestionBatchIngested:
             worked.append(batch)
-            return batch.ingest()
+            return ingest(batch)
 
         queue.work_next(NOW, work)
 
@@ -202,7 +234,7 @@ class IngestionBatchQueueContract:
             queue.work_next(NOW, fail)
 
         assert queue.get(pending.id) == pending
-        assert queue.work_next(NOW, ingest) == pending.ingest()
+        assert queue.work_next(NOW, ingest) == ingested(pending)
 
     @pytest.mark.parametrize(
         "state", [IngestionBatchState.INGESTED, IngestionBatchState.REJECTED, IngestionBatchState.FAILED]
@@ -222,17 +254,17 @@ class IngestionBatchQueueContract:
         first = queue.work_next(NOW, ingest)
         second = queue.work_next(NOW, ingest)
 
-        assert (first, second) == (due.ingest(), None)
-        assert queue.work_next(NOW + timedelta(seconds=1), ingest) == later.ingest()
+        assert (first, second) == (ingested(due), None)
+        assert queue.work_next(NOW + timedelta(seconds=1), ingest) == ingested(later)
 
     def test_a_held_batch_is_skipped_by_another_caller(self, queue_holding: QueueHolding) -> None:
         queue = queue_holding([ingestion_batch(1), ingestion_batch(2)])
         nested: list[IngestionBatch | None] = []
 
-        def work(batch: IngestionBatch) -> IngestionBatch:
+        def work(batch: IngestionBatch) -> IngestionBatchIngested:
             nested.append(queue.work_next(NOW, ingest))
             nested.append(queue.work_next(NOW, ingest))
-            return batch.ingest()
+            return ingest(batch)
 
         first = queue.work_next(NOW, work)
 
@@ -240,3 +272,108 @@ class IngestionBatchQueueContract:
             ingestion_batch(1, state=IngestionBatchState.INGESTED),
             [ingestion_batch(2, state=IngestionBatchState.INGESTED), None],
         )
+
+    def test_ingesting_keeps_the_event_in_the_outbox_with_the_batch(self, queue_holding: QueueHolding) -> None:
+        pending = ingestion_batch(1, attempts=2, reason="events answered 500")
+        queue = queue_holding([pending])
+        published = Publications()
+
+        kept = queue.work_next(NOW, ingest)
+
+        assert (kept, queue.pending_events()) == (ingested(pending), 1)
+        assert queue.publish_pending(10, published) == 1
+        assert [outbox_event.event for outbox_event in published.calls[0]] == [pending.ingest(RAW_RECORDS)]
+
+    def test_keeps_the_event_in_the_trace_current_at_the_work(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+        published = Publications()
+
+        with TracerProvider().get_tracer("contract").start_as_current_span("work") as span:
+            queue.work_next(NOW, ingest)
+        queue.publish_pending(10, published)
+
+        [[outbox_event]] = published.calls
+        trace_id = trace.format_trace_id(span.get_span_context().trace_id)
+        assert outbox_event.trace_context["traceparent"].split("-")[1] == trace_id
+
+    @pytest.mark.parametrize(
+        "work",
+        [
+            lambda batch: batch.retry("events answered 500", NOW + timedelta(hours=1)),
+            lambda batch: batch.reject("events: 'type' is a required property"),
+        ],
+        ids=["retry", "reject"],
+    )
+    def test_a_work_that_does_not_ingest_keeps_no_event(
+        self, queue_holding: QueueHolding, work: Callable[[IngestionBatch], IngestionBatch]
+    ) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+        published = Publications()
+
+        queue.work_next(NOW, work)
+
+        assert (queue.pending_events(), queue.publish_pending(10, published), published.calls) == (0, 0, [])
+
+    def test_a_failed_work_keeps_no_event(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+
+        def fail(batch: IngestionBatch) -> IngestionBatchIngested:
+            raise WorkFailedError(str(batch.id))
+
+        with pytest.raises(WorkFailedError):
+            queue.work_next(NOW, fail)
+
+        assert queue.pending_events() == 0
+
+    def test_publishes_at_most_the_limit_of_the_oldest_events_in_the_order_kept(
+        self, queue_holding: QueueHolding
+    ) -> None:
+        queue = queue_holding([ingestion_batch(3, match=1), ingestion_batch(1, match=2), ingestion_batch(2, match=3)])
+        for _ in range(3):
+            queue.work_next(NOW, ingest)
+        published = Publications()
+
+        first = queue.publish_pending(2, published)
+        pending_after_first = queue.pending_events()
+        second = queue.publish_pending(2, published)
+
+        assert (first, pending_after_first, second, queue.pending_events()) == (2, 1, 1, 0)
+        assert published.batches() == [[UUID(int=3), UUID(int=1)], [UUID(int=2)]]
+        assert [outbox_event.position for call in published.calls for outbox_event in call] == sorted(
+            outbox_event.position for call in published.calls for outbox_event in call
+        )
+
+    def test_publishing_with_no_event_pending_does_not_call_publish(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+        queue.work_next(NOW, ingest)
+        published = Publications()
+        queue.publish_pending(10, published)
+
+        assert (queue.publish_pending(10, published), len(published.calls)) == (0, 1)
+
+    def test_a_failed_publication_leaves_every_event_pending(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1), ingestion_batch(2)])
+        queue.work_next(NOW, ingest)
+        queue.work_next(NOW, ingest)
+
+        def fail(events: Sequence[OutboxEvent]) -> None:
+            raise PublishFailedError(str(len(events)))
+
+        with pytest.raises(PublishFailedError, match="2"):
+            queue.publish_pending(10, fail)
+
+        published = Publications()
+        assert (queue.pending_events(), queue.publish_pending(10, published)) == (2, 2)
+        assert published.batches() == [[UUID(int=1), UUID(int=2)]]
+
+    def test_a_held_outbox_is_skipped_by_another_caller(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+        queue.work_next(NOW, ingest)
+        nested = Publications()
+        nested_published: list[int] = []
+
+        def publish(events: Sequence[OutboxEvent]) -> None:
+            nested_published.append(queue.publish_pending(10, nested))
+
+        assert (queue.publish_pending(10, publish), nested_published, nested.calls) == (1, [0], [])
+        assert queue.pending_events() == 0

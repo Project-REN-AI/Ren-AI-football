@@ -4,6 +4,7 @@ name = "ingestion"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+  "confluent-kafka>=2.12",
   "fastapi>=0.165",
   "httpx2>=2.18.1",
   "jsonschema>=4.26.0",
@@ -108,13 +109,21 @@ source_modules = ["ingestion.domain"]
 forbidden_modules = ["opentelemetry", "ingestion.telemetry"]
 
 [[tool.importlinter.contracts]]
-name = "domain does not import its adapters or the database driver"
+name = "domain does not import its adapters, the database drivers or the Kafka client"
 type = "forbidden"
 source_modules = ["ingestion.domain"]
-forbidden_modules = ["ingestion.persistence", "ingestion.config", "psycopg", "pymongo", "minio"]
+forbidden_modules = [
+  "ingestion.persistence",
+  "ingestion.messaging",
+  "ingestion.config",
+  "psycopg",
+  "pymongo",
+  "minio",
+  "confluent_kafka",
+]
 
 [[tool.importlinter.contracts]]
-name = "api does not import the database adapters or the database driver"
+name = "api does not import the database and messaging adapters, the database drivers or the Kafka client"
 type = "forbidden"
 source_modules = ["ingestion.api"]
-forbidden_modules = ["ingestion.persistence", "psycopg", "pymongo", "minio"]
+forbidden_modules = ["ingestion.persistence", "ingestion.messaging", "psycopg", "pymongo", "minio", "confluent_kafka"]

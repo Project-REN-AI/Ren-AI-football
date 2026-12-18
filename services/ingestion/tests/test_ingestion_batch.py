@@ -4,9 +4,17 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from support.ingestion_batches import COMMIT, WORLD_CUP_2022, ingestion_batch
+from support.ingestion_batches import COMMIT, RAW_RECORDS, WORLD_CUP_2022, ingestion_batch
 
-from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState, IngestionBatchTransitionError
+from ingestion.domain.ingestion_batch import (
+    IngestionBatch,
+    IngestionBatchIngested,
+    IngestionBatchState,
+    IngestionBatchTransitionError,
+)
+from ingestion.domain.open_data_schema import PASSED
+from ingestion.domain.open_data_source import OpenDataFileKind
+from ingestion.domain.raw_record import RawObject, RawRecordVersion
 
 RETRY_AT = datetime(2026, 12, 17, 18, 30, tzinfo=UTC)
 PENDING = ingestion_batch(1, attempts=1, reason="events answered 503", next_attempt_at=RETRY_AT)
@@ -19,7 +27,7 @@ def test_a_planned_batch_is_pending_without_attempts() -> None:
 
 
 def test_ingesting_clears_the_reason_and_the_next_attempt_and_keeps_the_attempts() -> None:
-    batch = PENDING.ingest()
+    batch = PENDING.ingest(RAW_RECORDS).batch
 
     assert (batch.state, batch.attempts, batch.reason, batch.next_attempt_at) == (
         IngestionBatchState.INGESTED,
@@ -64,8 +72,42 @@ def test_failing_counts_the_last_attempt_and_keeps_the_reason_without_a_next_att
     )
 
 
+def test_ingesting_yields_the_event_with_the_version_of_each_file_kind() -> None:
+    three_sixty = RawRecordVersion(1, COMMIT, RawObject.of(b'[{"freeze_frame": []}]'), PASSED)
+    raw_records = {**RAW_RECORDS, OpenDataFileKind.THREE_SIXTY: three_sixty}
+
+    event = PENDING.ingest(raw_records)
+
+    assert (event.batch.state, dict(event.raw_records)) == (IngestionBatchState.INGESTED, raw_records)
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    [
+        [OpenDataFileKind.EVENTS],
+        [OpenDataFileKind.LINEUPS, OpenDataFileKind.THREE_SIXTY],
+        [OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS, OpenDataFileKind.MATCHES],
+    ],
+    ids=["without the lineups", "without the events", "with a file that is not of the Match"],
+)
+def test_an_ingested_event_holds_the_events_the_lineups_and_at_most_the_360(kinds: list[OpenDataFileKind]) -> None:
+    version = RAW_RECORDS[OpenDataFileKind.EVENTS]
+
+    with pytest.raises(ValueError, match="ingested with the events, the lineups and at most the 360"):
+        IngestionBatchIngested(PENDING, dict.fromkeys(kinds, version))
+
+
+def test_an_ingested_event_keeps_its_versions_whatever_happens_to_the_mapping_it_was_given() -> None:
+    raw_records = dict(RAW_RECORDS)
+    event = PENDING.ingest(raw_records)
+
+    raw_records.clear()
+
+    assert event == PENDING.ingest(RAW_RECORDS)
+
+
 def test_a_transition_keeps_the_identity_of_the_batch() -> None:
-    batch = PENDING.ingest()
+    batch = PENDING.ingest(RAW_RECORDS).batch
 
     assert (batch.id, batch.match, batch.edition, batch.commit) == (
         PENDING.id,
@@ -75,8 +117,8 @@ def test_a_transition_keeps_the_identity_of_the_batch() -> None:
     )
 
 
-TRANSITIONS: dict[str, Callable[[IngestionBatch], IngestionBatch]] = {
-    "ingest": IngestionBatch.ingest,
+TRANSITIONS: dict[str, Callable[[IngestionBatch], object]] = {
+    "ingest": lambda batch: batch.ingest(RAW_RECORDS),
     "reject": lambda batch: batch.reject("invalid"),
     "retry": lambda batch: batch.retry("answered 503", RETRY_AT),
     "fail": lambda batch: batch.fail("answered 503"),
@@ -90,7 +132,7 @@ TRANSITIONS: dict[str, Callable[[IngestionBatch], IngestionBatch]] = {
     ids=lambda state: state.value,
 )
 def test_only_a_pending_batch_moves_on(
-    state: IngestionBatchState, transition: Callable[[IngestionBatch], IngestionBatch]
+    state: IngestionBatchState, transition: Callable[[IngestionBatch], object]
 ) -> None:
     with pytest.raises(IngestionBatchTransitionError, match=f"An Ingestion Batch {state.value} cannot"):
         transition(ingestion_batch(1, state=state, attempts=3))

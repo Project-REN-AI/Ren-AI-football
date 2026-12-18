@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/ingestion/ingestion-batch-ingested.schema.json",
+  "title": "IngestionBatchIngested",
+  "description": "Value of a message of the Kafka topic ingestion.batch.ingested: an Ingestion Batch kept every file of its StatsBomb Match as Raw Records. The message key is the StatsBomb Match id in decimal and the headers carry the W3C trace context (traceparent, tracestate) of the ingestion. Delivered at least once.",
+  "type": "object",
+  "required": ["batch", "match", "competition", "season", "commit", "rawRecords"],
+  "additionalProperties": false,
+  "properties": {
+    "batch": {
+      "$ref": "#/$defs/Id",
+      "description": "Id of the Ingestion Batch."
+    },
+    "match": {
+      "$ref": "#/$defs/StatsBombId",
+      "description": "Id of the StatsBomb Match the batch ingested."
+    },
+    "competition": {
+      "$ref": "#/$defs/StatsBombId",
+      "description": "Id of the StatsBomb Competition of the edition of the Match."
+    },
+    "season": {
+      "$ref": "#/$defs/StatsBombId",
+      "description": "Id of the StatsBomb Season of the edition of the Match."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The commit of the StatsBomb Open Data the batch read."
+    },
+    "rawRecords": {
+      "type": "object",
+      "description": "The version each file of the Match was kept as, by file kind; three-sixty only when the Open Data has the 360 of the Match.",
+      "required": ["events", "lineups"],
+      "additionalProperties": false,
+      "properties": {
+        "events": { "$ref": "#/$defs/RawRecordVersion" },
+        "lineups": { "$ref": "#/$defs/RawRecordVersion" },
+        "three-sixty": { "$ref": "#/$defs/RawRecordVersion" }
+      }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Id of an entity of the ingestion, a lowercase UUID."
+    },
+    "StatsBombId": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807,
+      "description": "Id that StatsBomb gives the entity in the Open Data."
+    },
+    "RawRecordVersion": {
+      "type": "object",
+      "description": "A version of a Raw Record, readable at /raw-records/{id}/versions/{version} of the ingestion API.",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Id of the Raw Record."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of the version, from 1."
+        }
+      }
+    }
+  }
+}

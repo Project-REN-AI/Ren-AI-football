@@ -11,6 +11,7 @@ from ingestion.domain.open_data_source import OpenDataFile, OpenDataFileMissingE
 BATCHES = "ingestion.batch.count"
 BATCH_DURATION = "ingestion.batch.duration"
 OPEN_DATA_REQUESTS = "ingestion.open_data.requests"
+OUTBOX_PENDING = "ingestion.outbox.pending"
 BATCH_STATE = "ingestion.batch.state"
 ERROR_TYPE = "error.type"
 FILE_KIND = "open_data.file.kind"
@@ -26,8 +27,10 @@ class OpenDataOutcome(StrEnum):
 class IngestionMetrics:
     """The metrics of the ingestion on the ``ingestion`` meter of ``meter_provider``: ``ingestion.batch.count``, the
     Ingestion Batches of ``batches`` in each state, read at every collection; ``ingestion.batch.duration``, how long
-    each batch a worker held took, by the state it was kept in or by the type of the error that failed it; and
-    ``ingestion.open_data.requests``, the reads of the Open Data by file kind and outcome."""
+    each batch a worker held took, by the state it was kept in or by the type of the error that failed it;
+    ``ingestion.open_data.requests``, the reads of the Open Data by file kind and outcome; and
+    ``ingestion.outbox.pending``, the events of the outbox of ``batches`` not published yet, read at every
+    collection."""
 
     def __init__(self, meter_provider: MeterProvider, batches: IngestionBatchQueue) -> None:
         meter = meter_provider.get_meter("ingestion")
@@ -37,6 +40,12 @@ class IngestionMetrics:
             callbacks=[self._observe_batches],
             unit="{batch}",
             description="Ingestion Batches in each state.",
+        )
+        meter.create_observable_gauge(
+            OUTBOX_PENDING,
+            callbacks=[self._observe_outbox],
+            unit="{event}",
+            description="Events of the outbox not published yet.",
         )
         self._duration = meter.create_histogram(
             BATCH_DURATION, unit="s", description="Time a worker took on an Ingestion Batch."
@@ -59,6 +68,9 @@ class IngestionMetrics:
             Observation(self._batches.list(IngestionBatchFilter(state=state), 0, 0).total, {BATCH_STATE: state.value})
             for state in IngestionBatchState
         ]
+
+    def _observe_outbox(self, _options: CallbackOptions) -> Iterable[Observation]:
+        return [Observation(self._batches.pending_events())]
 
 
 class MeteredOpenDataSource:

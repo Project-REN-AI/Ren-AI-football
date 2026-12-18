@@ -13,6 +13,7 @@ from ingestion.api.batches import batches_router
 from ingestion.api.plans import plans_router
 from ingestion.api.problem import DependencyUnavailableError, document_problems, install_problem_handlers
 from ingestion.api.raw_records import raw_records_router
+from ingestion.api.reopenings import reopenings_router
 from ingestion.domain.edition_planning import EditionPlanning
 from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue
 from ingestion.domain.raw_record_keeping import RawRecordKeeping
@@ -70,11 +71,13 @@ def create_app(
     return _instrumented(app, telemetry)
 
 
-def create_management_app(telemetry: Telemetry, planning: EditionPlanning) -> FastAPI:
-    """Compose the HTTP application of the management port, which plans the Ingestion Batches with ``planning``,
-    exporting through ``telemetry`` and leaving its shutdown to the application of ``create_app``."""
+def create_management_app(telemetry: Telemetry, planning: EditionPlanning, batches: IngestionBatchQueue) -> FastAPI:
+    """Compose the HTTP application of the management port, which plans the Ingestion Batches with ``planning`` and
+    reopens those ``batches`` keeps, exporting through ``telemetry`` and leaving its shutdown to the application of
+    ``create_app``."""
     app = FastAPI(title=f"{telemetry.service_name} management")
     app.include_router(plans_router(planning))
+    app.include_router(reopenings_router(batches))
     return _instrumented(app, telemetry)
 
 

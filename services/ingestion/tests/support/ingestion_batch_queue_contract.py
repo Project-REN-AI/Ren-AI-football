@@ -11,6 +11,7 @@ from ingestion.domain.ingestion_batch import (
     IngestionBatch,
     IngestionBatchIngested,
     IngestionBatchNotFoundError,
+    IngestionBatchNotReopenableError,
     IngestionBatchState,
 )
 from ingestion.domain.ingestion_batch_queue import IngestionBatchFilter, IngestionBatchQueue, OutboxEvent
@@ -301,8 +302,9 @@ class IngestionBatchQueueContract:
         [
             lambda batch: batch.retry("events answered 500", NOW + timedelta(hours=1)),
             lambda batch: batch.reject("events: 'type' is a required property"),
+            lambda batch: batch.fail("events answered 500"),
         ],
-        ids=["retry", "reject"],
+        ids=["retry", "reject", "fail"],
     )
     def test_a_work_that_does_not_ingest_keeps_no_event(
         self, queue_holding: QueueHolding, work: Callable[[IngestionBatch], IngestionBatch]
@@ -377,3 +379,99 @@ class IngestionBatchQueueContract:
 
         assert (queue.publish_pending(10, publish), nested_published, nested.calls) == (1, [0], [])
         assert queue.pending_events() == 0
+
+    @pytest.mark.parametrize("state", [IngestionBatchState.FAILED, IngestionBatchState.REJECTED])
+    def test_reopening_keeps_the_batch_pending_without_attempts_reason_nor_next_attempt(
+        self, queue_holding: QueueHolding, state: IngestionBatchState
+    ) -> None:
+        closed = ingestion_batch(1, state=state, attempts=3, reason="events answered 500")
+        queue = queue_holding([closed, ingestion_batch(2, state=state, attempts=1, reason="events answered 500")])
+        reopened = ingestion_batch(1)
+
+        assert (queue.reopen(closed.id), queue.get(closed.id)) == (reopened, reopened)
+        assert queue.get(UUID(int=2)).state is state
+        assert queue.work_next(NOW, ingest) == ingested(reopened)
+
+    @pytest.mark.parametrize("state", [IngestionBatchState.PENDING, IngestionBatchState.INGESTED])
+    def test_refuses_to_reopen_a_batch_neither_failed_nor_rejected_and_keeps_it(
+        self, queue_holding: QueueHolding, state: IngestionBatchState
+    ) -> None:
+        batch = ingestion_batch(1, state=state, attempts=1, reason="events answered 500", next_attempt_at=NOW)
+        queue = queue_holding([batch])
+
+        with pytest.raises(IngestionBatchNotReopenableError, match=str(batch.id)) as refused:
+            queue.reopen(batch.id)
+
+        assert refused.value.state is state
+        assert queue.get(batch.id) == batch
+
+    def test_refuses_to_reopen_an_id_no_batch_has(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1, state=IngestionBatchState.FAILED, attempts=3)])
+
+        with pytest.raises(IngestionBatchNotFoundError, match=str(UUID(int=2))):
+            queue.reopen(UUID(int=2))
+
+    def test_reopening_a_batch_held_by_another_caller_is_refused_without_waiting(
+        self, queue_holding: QueueHolding
+    ) -> None:
+        queue = queue_holding([ingestion_batch(1)])
+        refusals: list[IngestionBatchState] = []
+
+        def work(batch: IngestionBatch) -> IngestionBatch:
+            with pytest.raises(IngestionBatchNotReopenableError) as refused:
+                queue.reopen(batch.id)
+            refusals.append(refused.value.state)
+            return batch.fail("events answered 500")
+
+        queue.work_next(NOW, work)
+
+        assert refusals == [IngestionBatchState.PENDING]
+        assert queue.get(UUID(int=1)).state is IngestionBatchState.FAILED
+
+    @pytest.mark.parametrize("state", [IngestionBatchState.FAILED, IngestionBatchState.REJECTED])
+    def test_reopening_a_state_keeps_every_batch_in_it_pending_and_only_them(
+        self, queue_holding: QueueHolding, state: IngestionBatchState
+    ) -> None:
+        other = IngestionBatchState.REJECTED if state is IngestionBatchState.FAILED else IngestionBatchState.FAILED
+        untouched = [
+            ingestion_batch(3, state=other, attempts=1, reason="lineups answered 500"),
+            ingestion_batch(4, state=IngestionBatchState.INGESTED, attempts=1),
+            ingestion_batch(5, attempts=1, reason="events answered 500", next_attempt_at=NOW),
+        ]
+        queue = queue_holding(
+            [
+                ingestion_batch(1, state=state, attempts=3, reason="events answered 500"),
+                ingestion_batch(2, edition=EURO_2024, state=state, attempts=1, reason="events answered 500"),
+                *untouched,
+            ]
+        )
+
+        reopened = queue.reopen_all(state)
+
+        assert reopened == 2
+        assert [queue.get(UUID(int=number)) for number in (1, 2)] == [
+            ingestion_batch(1),
+            ingestion_batch(2, edition=EURO_2024),
+        ]
+        assert [queue.get(batch.id) for batch in untouched] == untouched
+
+    def test_reopening_a_state_no_batch_is_in_reopens_none(self, queue_holding: QueueHolding) -> None:
+        queue = queue_holding([ingestion_batch(1, state=IngestionBatchState.INGESTED, attempts=1)])
+
+        assert queue.reopen_all(IngestionBatchState.FAILED) == 0
+
+    @pytest.mark.parametrize("state", [IngestionBatchState.PENDING, IngestionBatchState.INGESTED])
+    def test_refuses_to_reopen_a_state_neither_failed_nor_rejected_and_keeps_every_batch(
+        self, queue_holding: QueueHolding, state: IngestionBatchState
+    ) -> None:
+        batches = [
+            ingestion_batch(1, attempts=1, reason="events answered 500", next_attempt_at=NOW),
+            ingestion_batch(2, state=IngestionBatchState.INGESTED, attempts=1),
+        ]
+        queue = queue_holding(batches)
+
+        with pytest.raises(IngestionBatchNotReopenableError) as refused:
+            queue.reopen_all(state)
+
+        assert refused.value.state is state
+        assert [queue.get(batch.id) for batch in batches] == batches

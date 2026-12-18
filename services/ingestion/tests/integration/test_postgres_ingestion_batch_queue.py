@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import timedelta
 from uuid import uuid4
 
 import psycopg
@@ -13,10 +15,11 @@ from psycopg.conninfo import make_conninfo
 from support.compose import compose_image
 from support.ingestion_batch_queue_contract import NOW, IngestionBatchQueueContract, QueueHolding, ingest
 from support.ingestion_batches import ingestion_batch
+from support.polling import eventually
 from testcontainers.community.postgres import PostgresContainer
 
-from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
-from ingestion.domain.ingestion_batch_queue import OutboxEvent
+from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchNotReopenableError, IngestionBatchState
+from ingestion.domain.ingestion_batch_queue import IngestionBatchQueue, OutboxEvent
 from ingestion.persistence.migrations import migrate, migrations
 from ingestion.persistence.postgres_ingestion_batch_queue import PostgresIngestionBatchQueue
 
@@ -41,22 +44,25 @@ def empty_database(postgres: PostgresContainer) -> str:
     return make_conninfo(postgres.get_connection_url(), dbname=database)
 
 
+@pytest.fixture
+def queue_holding(empty_database: str) -> Iterator[QueueHolding]:
+    migrate(empty_database)
+    queues: list[PostgresIngestionBatchQueue] = []
+
+    def holding(batches: list[IngestionBatch]) -> PostgresIngestionBatchQueue:
+        for batch in batches:
+            keep(empty_database, batch)
+        queue = PostgresIngestionBatchQueue(empty_database)
+        queues.append(queue)
+        return queue
+
+    yield holding
+    for queue in queues:
+        queue.close()
+
+
 class TestPostgresIngestionBatchQueue(IngestionBatchQueueContract):
-    @pytest.fixture
-    def queue_holding(self, empty_database: str) -> Iterator[QueueHolding]:
-        migrate(empty_database)
-        queues: list[PostgresIngestionBatchQueue] = []
-
-        def holding(batches: list[IngestionBatch]) -> PostgresIngestionBatchQueue:
-            for batch in batches:
-                keep(empty_database, batch)
-            queue = PostgresIngestionBatchQueue(empty_database)
-            queues.append(queue)
-            return queue
-
-        yield holding
-        for queue in queues:
-            queue.close()
+    pass
 
 
 def test_migrating_applies_every_migration_once(empty_database: str) -> None:
@@ -205,3 +211,109 @@ def test_is_not_ready_while_the_database_is_unreachable() -> None:
         assert not queue.ready()
     finally:
         queue.close()
+
+
+FAILED = ingestion_batch(1, state=IngestionBatchState.FAILED, attempts=3, reason="events answered 503")
+
+
+def while_another_reopening_holds_the_failed_batch[T](
+    queue_holding: QueueHolding, empty_database: str, call: Callable[[IngestionBatchQueue], T], *, other_commits: bool
+) -> Future[T]:
+    queue = queue_holding([FAILED])
+    with psycopg.connect(empty_database) as other, ThreadPoolExecutor(1) as executor:
+        other.execute("SELECT id FROM ingestion_batches WHERE id = %s FOR UPDATE", (FAILED.id,))
+        if other_commits:
+            other.execute("UPDATE ingestion_batches SET state = 'PENDING', attempts = 0, reason = NULL")
+        reopening = executor.submit(call, queue)
+        eventually(
+            lambda: waiting_on_a_lock(empty_database), within=timedelta(seconds=10), every=timedelta(milliseconds=5)
+        )
+        if other_commits:
+            other.commit()
+        else:
+            other.rollback()
+        reopening.exception(timeout=10)
+    return reopening
+
+
+def waiting_on_a_lock(conninfo: str, *, at_least: int = 1) -> bool:
+    with psycopg.connect(conninfo, autocommit=True) as connection:
+        [(waiting,)] = connection.execute(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        ).fetchall()
+    return bool(waiting >= at_least)
+
+
+def test_reopening_a_failed_batch_another_reopening_holds_reopens_it_once_that_one_rolls_back(
+    queue_holding: QueueHolding, empty_database: str
+) -> None:
+    reopening = while_another_reopening_holds_the_failed_batch(
+        queue_holding, empty_database, lambda queue: queue.reopen(FAILED.id), other_commits=False
+    )
+
+    assert reopening.result() == FAILED.reopen()
+
+
+def test_reopening_a_failed_batch_another_reopening_reopened_is_refused_as_pending(
+    queue_holding: QueueHolding, empty_database: str
+) -> None:
+    reopening = while_another_reopening_holds_the_failed_batch(
+        queue_holding, empty_database, lambda queue: queue.reopen(FAILED.id), other_commits=True
+    )
+
+    refused = reopening.exception()
+    assert isinstance(refused, IngestionBatchNotReopenableError)
+    assert refused.state is IngestionBatchState.PENDING
+
+
+def test_reopening_every_failed_batch_counts_one_another_reopening_held_once_that_one_rolls_back(
+    queue_holding: QueueHolding, empty_database: str
+) -> None:
+    reopening = while_another_reopening_holds_the_failed_batch(
+        queue_holding, empty_database, lambda queue: queue.reopen_all(IngestionBatchState.FAILED), other_commits=False
+    )
+
+    assert reopening.result() == 1
+    assert queue_holding([]).get(FAILED.id) == FAILED.reopen()
+
+
+def test_reopening_every_failed_batch_leaves_out_one_another_reopening_reopened(
+    queue_holding: QueueHolding, empty_database: str
+) -> None:
+    reopening = while_another_reopening_holds_the_failed_batch(
+        queue_holding, empty_database, lambda queue: queue.reopen_all(IngestionBatchState.FAILED), other_commits=True
+    )
+
+    assert reopening.result() == 0
+    assert queue_holding([]).get(FAILED.id) == FAILED.reopen()
+
+
+def test_reopening_a_batch_a_worker_took_from_another_reopening_is_refused_without_waiting_for_the_work(
+    queue_holding: QueueHolding, empty_database: str
+) -> None:
+    queue = queue_holding([FAILED])
+    within = timedelta(seconds=10)
+    every = timedelta(milliseconds=5)
+    with (
+        psycopg.connect(empty_database) as other,
+        psycopg.connect(empty_database) as worker,
+        ThreadPoolExecutor(2) as executor,
+    ):
+        other.execute("SELECT id FROM ingestion_batches WHERE id = %s FOR UPDATE", (FAILED.id,))
+        other.execute("UPDATE ingestion_batches SET state = 'PENDING', attempts = 0, reason = NULL")
+        working = executor.submit(
+            worker.execute, "SELECT id FROM ingestion_batches WHERE id = %s FOR UPDATE", (FAILED.id,)
+        )
+        eventually(lambda: waiting_on_a_lock(empty_database), within=within, every=every)
+        reopening = executor.submit(queue.reopen, FAILED.id)
+        eventually(lambda: waiting_on_a_lock(empty_database, at_least=2), within=within, every=every)
+        other.commit()
+        working.result(timeout=10)
+
+        try:
+            refused = reopening.exception(timeout=5)
+        finally:
+            worker.rollback()
+
+    assert isinstance(refused, IngestionBatchNotReopenableError)
+    assert refused.state is IngestionBatchState.PENDING

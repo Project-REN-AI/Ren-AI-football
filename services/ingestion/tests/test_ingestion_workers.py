@@ -40,8 +40,9 @@ class Workers:
         self.records = FakeRawRecordStore()
         self.reader = InMemoryMetricReader()
         self.metrics = IngestionMetrics(configure_telemetry([self.reader]).meter_provider, self.batches)
-        keeping = RawRecordKeeping(FakeRawObjectStore(), self.records, SCHEMAS)
-        self.ingestion = BatchIngestion(self.batches, self.open_data, keeping, SystemClock())
+        self.objects = FakeRawObjectStore()
+        self.keeping = RawRecordKeeping(self.objects, self.records, SCHEMAS)
+        self.ingestion = BatchIngestion(self.batches, self.open_data, self.keeping, SystemClock())
         self.workers = IngestionWorkers(self.ingestion, 2, self.metrics, idle_pause=PAUSE)
 
     def in_state(self, state: IngestionBatchState) -> int:
@@ -79,17 +80,34 @@ def test_the_workers_ingest_every_pending_batch(workers: Workers) -> None:
     assert workers.records.list(RawRecordFilter(), 0, 0).total == 2 * len(MATCHES) + len(MATCHES) // 2 + 1
 
 
-def test_the_workers_keep_going_while_the_open_data_is_unavailable(workers: Workers) -> None:
-    workers.open_data.available = False
+def test_the_workers_keep_going_while_the_object_store_is_unavailable(workers: Workers) -> None:
+    workers.objects.available = False
     workers.workers.start()
     eventually(lambda: workers.failed_attempts() > 2 * len(MATCHES), within=WITHIN, every=PAUSE)
     pending_while_unavailable = workers.in_state(IngestionBatchState.PENDING)
 
-    workers.open_data.available = True
+    workers.objects.available = True
 
     eventually(lambda: workers.in_state(IngestionBatchState.INGESTED) == len(MATCHES), within=WITHIN, every=PAUSE)
     assert pending_while_unavailable == len(MATCHES)
     assert {batch.attempts for batch in workers.batches.list(IngestionBatchFilter(), 0, 50).items} == {0}
+
+
+def test_the_workers_retry_each_batch_the_open_data_does_not_serve_until_it_fails(workers: Workers) -> None:
+    workers.open_data.available = False
+    ingestion = BatchIngestion(
+        workers.batches, workers.open_data, workers.keeping, SystemClock(), first_retry_delay=timedelta(0)
+    )
+    retrying = IngestionWorkers(ingestion, 2, workers.metrics, idle_pause=PAUSE)
+    retrying.start()
+    try:
+        eventually(lambda: workers.in_state(IngestionBatchState.FAILED) == len(MATCHES), within=WITHIN, every=PAUSE)
+        alive = len(worker_threads())
+    finally:
+        retrying.stop()
+
+    assert alive == 2
+    assert {batch.attempts for batch in workers.batches.list(IngestionBatchFilter(), 0, 50).items} == {3}
 
 
 def test_stopping_ends_every_worker_thread(workers: Workers) -> None:

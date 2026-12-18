@@ -52,6 +52,9 @@ codes:
   - code: ingestion.batch-not-found
     status: 404
     title: Ingestion Batch Not Found
+  - code: ingestion.batch-not-reopenable
+    status: 409
+    title: Ingestion Batch Not Reopenable
   - code: ingestion.raw-record-not-found
     status: 404
     title: Raw Record Not Found

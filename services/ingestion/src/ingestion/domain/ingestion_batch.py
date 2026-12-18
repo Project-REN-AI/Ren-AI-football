@@ -12,6 +12,7 @@ from ingestion.domain.open_data_source import MATCH_FILE_KINDS, OpenDataFileKind
 from ingestion.domain.raw_record import RawRecordVersion
 
 BATCH_NOT_FOUND = ProblemCode("ingestion.batch-not-found")
+BATCH_NOT_REOPENABLE = ProblemCode("ingestion.batch-not-reopenable")
 _REQUIRED_MATCH_FILE_KINDS = frozenset({OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS})
 
 
@@ -20,6 +21,11 @@ class IngestionBatchState(StrEnum):
     INGESTED = "INGESTED"
     REJECTED = "REJECTED"
     FAILED = "FAILED"
+
+    @property
+    def reopenable(self) -> bool:
+        """Whether a batch in this state reopens: only a FAILED or a REJECTED one does."""
+        return self in (IngestionBatchState.FAILED, IngestionBatchState.REJECTED)
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,13 @@ class IngestionBatch:
             self, state=IngestionBatchState.FAILED, attempts=self.attempts + 1, reason=reason, next_attempt_at=None
         )
 
+    def reopen(self) -> "IngestionBatch":
+        """The batch the maintainer reopens: PENDING again, without attempts, reason nor next attempt. Raise
+        IngestionBatchNotReopenableError unless the batch is FAILED or REJECTED."""
+        if not self.state.reopenable:
+            raise IngestionBatchNotReopenableError(self.state, self.id)
+        return replace(self, state=IngestionBatchState.PENDING, attempts=0, reason=None, next_attempt_at=None)
+
     def _require_pending(self, transition: str) -> None:
         if self.state is not IngestionBatchState.PENDING:
             raise IngestionBatchTransitionError(f"An Ingestion Batch {self.state} cannot {transition}.")
@@ -94,3 +107,16 @@ class IngestionBatchTransitionError(ValueError):
 class IngestionBatchNotFoundError(DomainError):
     def __init__(self, batch_id: UUID) -> None:
         super().__init__(BATCH_NOT_FOUND, f"No Ingestion Batch has the id {batch_id}.")
+
+
+class IngestionBatchNotReopenableError(DomainError):
+    """The Ingestion Batch ``batch_id``, or every batch when it is ``None``, is in a ``state`` that does not reopen."""
+
+    def __init__(self, state: IngestionBatchState, batch_id: UUID | None = None) -> None:
+        subject = (
+            f"The Ingestion Batches {state} do not"
+            if batch_id is None
+            else f"The Ingestion Batch {batch_id} is {state} and does not"
+        )
+        super().__init__(BATCH_NOT_REOPENABLE, f"{subject} reopen: only a FAILED or REJECTED batch reopens.")
+        self.state = state

@@ -11,6 +11,7 @@ from ingestion.domain.ingestion_batch import (
     IngestionBatch,
     IngestionBatchIngested,
     IngestionBatchNotFoundError,
+    IngestionBatchNotReopenableError,
     IngestionBatchState,
 )
 from ingestion.domain.ingestion_batch_queue import (
@@ -102,6 +103,22 @@ class FakeIngestionBatchQueue:
     def pending_events(self) -> int:
         with self._lock:
             return len(self._outbox) - len(self._published)
+
+    def reopen(self, batch_id: UUID) -> IngestionBatch:
+        with self._lock:
+            if batch_id not in self._batches:
+                raise IngestionBatchNotFoundError(batch_id)
+            reopened = self._batches[batch_id].reopen()
+            self._batches[batch_id] = reopened
+            return reopened
+
+    def reopen_all(self, state: IngestionBatchState) -> int:
+        if not state.reopenable:
+            raise IngestionBatchNotReopenableError(state)
+        with self._lock:
+            reopened = [batch.reopen() for batch in self._batches.values() if batch.state is state]
+            self._batches.update((batch.id, batch) for batch in reopened)
+        return len(reopened)
 
     def ready(self) -> bool:
         return self.reachable

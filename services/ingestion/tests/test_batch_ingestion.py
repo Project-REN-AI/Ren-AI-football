@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,11 +8,11 @@ from support.fake_open_data_source import FakeOpenDataSource
 from support.fake_raw_object_store import FakeRawObjectStore
 from support.fake_raw_record_store import FakeRawRecordStore
 from support.ingestion_batches import COMMIT, NEXT_COMMIT, WORLD_CUP_2022, ingestion_batch
-from support.open_data_samples import BROKEN_EVENTS, BROKEN_EVENTS_ERROR, SCHEMAS
+from support.open_data_samples import BROKEN_EVENTS, BROKEN_EVENTS_ERROR, MATCH_FILES, SCHEMAS, encoded
 from support.raw_records import match_file
 
-from ingestion.domain.batch_ingestion import BatchIngestion
-from ingestion.domain.ingestion_batch import IngestionBatchState
+from ingestion.domain.batch_ingestion import FIRST_RETRY_DELAY, BatchIngestion
+from ingestion.domain.ingestion_batch import IngestionBatch, IngestionBatchState
 from ingestion.domain.ingestion_batch_queue import OutboxEvent
 from ingestion.domain.open_data_schema import PASSED, OpenDataSchemas
 from ingestion.domain.open_data_source import (
@@ -22,6 +21,7 @@ from ingestion.domain.open_data_source import (
     OpenDataFileMissingError,
     OpenDataUnavailableError,
 )
+from ingestion.domain.raw_object_store import RawObjectUnavailableError
 from ingestion.domain.raw_record import RawRecordVersion
 from ingestion.domain.raw_record_keeping import RawRecordKeeping
 from ingestion.domain.raw_record_store import RawRecordFilter
@@ -256,29 +256,149 @@ def test_leaves_a_batch_until_the_clock_reaches_its_next_attempt() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("serve", "error"),
-    [
-        (lambda open_data: setattr(open_data, "available", False), OpenDataUnavailableError),
-        (
-            lambda open_data: open_data.put(COMMIT, OpenDataFile.of_match(OpenDataFileKind.LINEUPS, MATCH), b"[]"),
-            OpenDataFileMissingError,
-        ),
-    ],
-    ids=["open data unavailable", "events missing"],
-)
-def test_a_failed_read_leaves_the_batch_pending_and_goes_through(
-    serve: Callable[[FakeOpenDataSource], None], error: type[Exception]
-) -> None:
+def unavailable(open_data: FakeOpenDataSource) -> str:
+    open_data.available = False
+    try:
+        open_data.read(COMMIT, OpenDataFile.matches(WORLD_CUP_2022))
+    except OpenDataUnavailableError as error:
+        return str(error)
+    raise AssertionError("the Open Data served the matches")
+
+
+def test_an_attempt_the_open_data_does_not_serve_retries_the_batch_after_the_first_delay() -> None:
     batch = ingestion_batch(1, match=MATCH)
     ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
-    serve(ingestion.open_data)
+    reason = unavailable(ingestion.open_data)
 
-    with pytest.raises(error):
+    worked = ingestion.ingestion.ingest_next()
+
+    retried = ingestion_batch(1, match=MATCH, attempts=1, reason=reason, next_attempt_at=NOW + FIRST_RETRY_DELAY)
+    assert (worked, ingestion.batches.get(batch.id)) == (retried, retried)
+    assert ingestion.ingestion.ingest_next() is None
+
+
+def test_each_failed_attempt_doubles_the_delay_and_the_third_fails_the_batch_with_the_reason() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    reason = unavailable(ingestion.open_data)
+    attempts: list[IngestionBatch | None] = [ingestion.ingestion.ingest_next()]
+    for delay in (timedelta(minutes=1), timedelta(minutes=2)):
+        ingestion.clock.advance(delay - timedelta(seconds=1))
+        attempts.append(ingestion.ingestion.ingest_next())
+        ingestion.clock.advance(timedelta(seconds=1))
+        attempts.append(ingestion.ingestion.ingest_next())
+
+    assert attempts == [
+        ingestion_batch(1, match=MATCH, attempts=1, reason=reason, next_attempt_at=NOW + timedelta(minutes=1)),
+        None,
+        ingestion_batch(1, match=MATCH, attempts=2, reason=reason, next_attempt_at=NOW + timedelta(minutes=3)),
+        None,
+        ingestion_batch(1, match=MATCH, state=IngestionBatchState.FAILED, attempts=3, reason=reason),
+    ]
+    ingestion.clock.advance(timedelta(days=1))
+    assert ingestion.ingestion.ingest_next() is None
+    assert ingestion.batches.get(batch.id) == attempts[-1]
+    assert ingestion.published_raw_records() == []
+
+
+def test_a_retried_batch_is_ingested_once_the_open_data_serves_it_again() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+    unavailable(ingestion.open_data)
+    retried = ingestion.ingestion.ingest_next()
+    ingestion.open_data.available = True
+    ingestion.clock.advance(FIRST_RETRY_DELAY)
+
+    worked = ingestion.ingestion.ingest_next()
+
+    assert retried is not None
+    assert worked == ingestion_batch(1, match=MATCH, state=IngestionBatchState.INGESTED, attempts=1)
+    assert [kind for kind, _, _ in ingestion.kept()] == MATCH_FILE_KINDS
+
+
+def test_the_retry_policy_takes_the_attempts_and_the_first_delay_given() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    queue = FakeIngestionBatchQueue([batch])
+    ingestion = Ingestion(queue)
+    reason = unavailable(ingestion.open_data)
+    patient = BatchIngestion(
+        queue, ingestion.open_data, ingestion.keeping, ingestion.clock, max_attempts=2, first_retry_delay=timedelta(1)
+    )
+
+    first = patient.ingest_next()
+    ingestion.clock.advance(timedelta(days=1))
+    second = patient.ingest_next()
+
+    assert first == ingestion_batch(1, match=MATCH, attempts=1, reason=reason, next_attempt_at=NOW + timedelta(1))
+    assert second == ingestion_batch(1, match=MATCH, state=IngestionBatchState.FAILED, attempts=2, reason=reason)
+
+
+def test_the_delay_doubles_after_each_failed_attempt() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    queue = FakeIngestionBatchQueue([batch])
+    ingestion = Ingestion(queue)
+    unavailable(ingestion.open_data)
+    patient = BatchIngestion(queue, ingestion.open_data, ingestion.keeping, ingestion.clock, max_attempts=5)
+    delays: list[timedelta] = []
+    for _ in range(4):
+        before = ingestion.clock.now()
+        retried = patient.ingest_next()
+        assert retried is not None
+        assert retried.next_attempt_at is not None
+        delays.append(retried.next_attempt_at - before)
+        ingestion.clock.advance(delays[-1])
+
+    assert delays == [timedelta(minutes=minutes) for minutes in (1, 2, 4, 8)]
+
+
+def test_a_single_attempt_fails_the_batch_at_once() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    queue = FakeIngestionBatchQueue([batch])
+    ingestion = Ingestion(queue)
+    reason = unavailable(ingestion.open_data)
+    once = BatchIngestion(queue, ingestion.open_data, ingestion.keeping, ingestion.clock, max_attempts=1)
+
+    assert once.ingest_next() == ingestion_batch(
+        1, match=MATCH, state=IngestionBatchState.FAILED, attempts=1, reason=reason
+    )
+
+
+def test_refuses_a_retry_policy_without_attempts() -> None:
+    ingestion = Ingestion(FakeIngestionBatchQueue())
+
+    with pytest.raises(ValueError, match="max_attempts must be at least 1, got 0"):
+        BatchIngestion(ingestion.batches, ingestion.open_data, ingestion.keeping, ingestion.clock, max_attempts=0)
+
+
+@pytest.mark.parametrize("missing", [OpenDataFileKind.EVENTS, OpenDataFileKind.LINEUPS])
+def test_a_match_the_open_data_has_no_events_or_lineups_for_fails_the_batch_at_once(
+    missing: OpenDataFileKind,
+) -> None:
+    batch = ingestion_batch(1, match=MATCH, attempts=1, reason="events answered 503", next_attempt_at=NOW)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]))
+    ingestion.open_data.put_matches(COMMIT, WORLD_CUP_2022.competition, WORLD_CUP_2022.season, [MATCH])
+    for kind in MATCH_FILE_KINDS:
+        if kind is not missing:
+            ingestion.open_data.put(COMMIT, OpenDataFile.of_match(kind, MATCH), encoded(MATCH_FILES[kind](MATCH)))
+
+    worked = ingestion.ingestion.ingest_next()
+
+    reason = str(OpenDataFileMissingError(COMMIT, OpenDataFile.of_match(missing, MATCH)))
+    failed = ingestion_batch(1, match=MATCH, state=IngestionBatchState.FAILED, attempts=2, reason=reason)
+    assert (worked, ingestion.batches.get(batch.id)) == (failed, failed)
+    assert ingestion.published_raw_records() == []
+
+
+def test_an_object_store_that_does_not_keep_the_files_leaves_the_batch_as_it_was_and_goes_through() -> None:
+    batch = ingestion_batch(1, match=MATCH)
+    ingestion = Ingestion(FakeIngestionBatchQueue([batch]), objects=FakeRawObjectStore(available=False))
+    ingestion.open_data.put_match(COMMIT, MATCH)
+
+    with pytest.raises(RawObjectUnavailableError):
         ingestion.ingestion.ingest_next()
 
     assert ingestion.batches.get(batch.id) == batch
-    assert (batch.state, batch.attempts) == (IngestionBatchState.PENDING, 0)
     assert ingestion.published_raw_records() == []
 
 

@@ -6,8 +6,8 @@ info:
   description: >-
     Read API of the ingestion of the StatsBomb Open Data: the Ingestion Batches, one per StatsBomb Match
     and commit of the Open Data, and the Raw Records, each file of the Open Data kept exactly as it came,
-    with a version per distinct content. The operations tagged management, the planning of the Ingestion Batches,
-    are served only on the management port of the service. Served only on the internal network: the
+    with a version per distinct content. The operations tagged management, the planning and the reopening of the
+    Ingestion Batches, are served only on the management port of the service. Served only on the internal network: the
     Compose file publishes no port of the service, because the StatsBomb Public Data User Agreement forbids
     providing the data to third parties. Every error is a Problem (contracts/problem/schema.json),
     identified by its ProblemCode.
@@ -302,6 +302,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /batches/{id}/reopening:
+    post:
+      operationId: reopenIngestionBatch
+      tags: [management]
+      summary: Reopens one FAILED or REJECTED Ingestion Batch. Served only on the management port.
+      description: >-
+        Keeps the Ingestion Batch PENDING again, without attempts, reason or next attempt, so the
+        workers ingest it as soon as one is free. Reopening a batch PENDING or INGESTED changes nothing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Id of the Ingestion Batch, a UUID.
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: The Ingestion Batch reopened.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionBatch"
+              examples:
+                reopened:
+                  value:
+                    id: 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f
+                    match: 3869685
+                    competition: 43
+                    season: 106
+                    commit: 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb
+                    state: PENDING
+                    attempts: 0
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Ingestion Batch has the id: ingestion.batch-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: >-
+            The Ingestion Batch is PENDING, a worker holding it or not, or INGESTED:
+            ingestion.batch-not-reopenable. The batch stays as it was.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                notReopenable:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/ingestion.batch-not-reopenable.md
+                    title: Ingestion Batch Not Reopenable
+                    status: 409
+                    detail: >-
+                      The Ingestion Batch 5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f is INGESTED and does not
+                      reopen: only a FAILED or REJECTED batch reopens.
+                    code: ingestion.batch-not-reopenable
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /batches/5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f/reopening
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /reopenings:
+    post:
+      operationId: reopenIngestionBatches
+      tags: [management]
+      summary: Reopens every Ingestion Batch FAILED, or every one REJECTED. Served only on the management port.
+      description: >-
+        Keeps every Ingestion Batch in the state PENDING again, all at once, without attempts, reason or
+        next attempt, so the workers ingest them. No batch in the state reopens none.
+      parameters:
+        - name: state
+          in: query
+          required: true
+          description: The state of the Ingestion Batches to reopen, FAILED or REJECTED.
+          schema:
+            $ref: "#/components/schemas/IngestionBatchState"
+      responses:
+        "200":
+          description: How many Ingestion Batches of the state the reopening kept PENDING.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reopening"
+              examples:
+                failed:
+                  value:
+                    state: FAILED
+                    reopened: 3
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          description: >-
+            The state is PENDING or INGESTED: ingestion.batch-not-reopenable. No batch changes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     offset:
@@ -385,7 +485,8 @@ components:
       enum: [PENDING, INGESTED, REJECTED, FAILED]
       description: >-
         PENDING waits for a worker, INGESTED kept every file of the Match, REJECTED kept a file outside
-        its schema, FAILED ran out of attempts. A batch a worker holds is still PENDING.
+        its schema, FAILED ran out of attempts or found no events or lineups file of the Match. A batch a
+        worker holds is still PENDING. Only a FAILED or REJECTED batch reopens.
     IngestionBatch:
       type: object
       description: The ingestion of one StatsBomb Match at one commit of the Open Data.
@@ -482,6 +583,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EditionPlan"
+    Reopening:
+      type: object
+      description: What one reopening of every Ingestion Batch of a state kept.
+      required: [state, reopened]
+      additionalProperties: false
+      properties:
+        state:
+          $ref: "#/components/schemas/IngestionBatchState"
+        reopened:
+          type: integer
+          minimum: 0
+          description: How many Ingestion Batches in the state the reopening kept PENDING.
     RawRecordKind:
       type: string
       enum: [competitions, matches, events, lineups, three-sixty]

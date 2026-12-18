@@ -74,3 +74,16 @@ class IngestionBatchQueue(Protocol):
 
     def pending_events(self) -> int:
         """Return how many events of the outbox are not published yet."""
+
+    def reopen(self, batch_id: UUID) -> IngestionBatch:
+        """Keep the Ingestion Batch with ``batch_id`` reopened, as ``IngestionBatch.reopen`` returns it, and return
+        it; raise IngestionBatchNotFoundError if none has the id, and IngestionBatchNotReopenableError, keeping the
+        batch as it is, unless it is FAILED or REJECTED. A batch a ``work_next`` caller holds is PENDING and refused
+        within a moment, without waiting for its work; one another reopening holds is reopened, or refused, once
+        that reopening ends."""
+
+    def reopen_all(self, state: IngestionBatchState) -> int:
+        """Keep every Ingestion Batch in ``state`` reopened, as ``IngestionBatch.reopen`` returns it, all at once,
+        and return how many; raise IngestionBatchNotReopenableError, keeping every batch as it is, unless ``state``
+        is FAILED or REJECTED. A batch in ``state`` another reopening holds is counted, or not, once that reopening
+        ends, as it left the batch; a batch a ``work_next`` caller holds is never waited for."""

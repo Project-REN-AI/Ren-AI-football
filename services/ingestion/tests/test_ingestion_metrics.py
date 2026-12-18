@@ -138,11 +138,28 @@ def test_times_a_batch_a_worker_ingested_by_its_state(reader: InMemoryMetricRead
     assert duration_points(reader) == [(1, {"ingestion.batch.state": "INGESTED"})]
 
 
+def test_times_an_attempt_the_open_data_did_not_serve_by_the_state_the_batch_is_kept_in(
+    reader: InMemoryMetricReader,
+) -> None:
+    batches = FakeIngestionBatchQueue([ingestion_batch(1, match=MATCH)])
+    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore(), SCHEMAS)
+    ingestion = BatchIngestion(batches, FakeOpenDataSource(available=False), keeping, SystemClock())
+    workers = IngestionWorkers(ingestion, 1, metrics_over(reader, batches), PAUSE)
+    workers.start()
+    try:
+        eventually(lambda: bool(duration_points(reader)), within=timedelta(seconds=5), every=PAUSE)
+    finally:
+        workers.stop()
+
+    assert duration_points(reader) == [(1, {"ingestion.batch.state": "PENDING"})]
+
+
 def test_times_a_failed_attempt_by_the_type_of_its_error(reader: InMemoryMetricReader) -> None:
     batches = FakeIngestionBatchQueue([ingestion_batch(1, match=MATCH)])
-    open_data = FakeOpenDataSource(available=False)
+    open_data = FakeOpenDataSource()
+    open_data.put_match(COMMIT, MATCH)
     metrics = metrics_over(reader, batches)
-    keeping = RawRecordKeeping(FakeRawObjectStore(), FakeRawRecordStore(), SCHEMAS)
+    keeping = RawRecordKeeping(FakeRawObjectStore(available=False), FakeRawRecordStore(), SCHEMAS)
     workers = IngestionWorkers(BatchIngestion(batches, open_data, keeping, SystemClock()), 1, metrics, PAUSE)
     workers.start()
     try:
@@ -152,7 +169,7 @@ def test_times_a_failed_attempt_by_the_type_of_its_error(reader: InMemoryMetricR
 
     [(count, attributes)] = duration_points(reader)
     assert count >= 1
-    assert attributes == {"error.type": "OpenDataUnavailableError"}
+    assert attributes == {"error.type": "RawObjectUnavailableError"}
 
 
 def test_counts_the_reads_of_the_open_data_by_kind_and_outcome(reader: InMemoryMetricReader) -> None:

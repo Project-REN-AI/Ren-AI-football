@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.support;
 
+import ai.renai.scout.catalog.domain.RawRecordVersion;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -125,6 +126,28 @@ public final class IngestionWireMock {
     request.putObject("queryParameters").putObject("kind").put("equalTo", "matches");
     response(mapping, 200, body);
     admin("/__admin/mappings", MAPPER.writeValueAsString(mapping));
+  }
+
+  /**
+   * Answers the content of the version {@code lineups} of a Raw Record of lineups with {@code
+   * content}.
+   *
+   * @throws IllegalArgumentException if {@code content} breaks the schema of a lineups file
+   */
+  public void keepLineups(RawRecordVersion lineups, String content) {
+    requireNoViolations(IngestionContract.lineupsFileViolations(content));
+    keepLineupsOutsideTheSchema(lineups, content);
+  }
+
+  /**
+   * Answers as {@link #keepLineups} with {@code content} that breaks the schema of a lineups file,
+   * as an ingestion that kept a file outside its schema.
+   */
+  public void keepLineupsOutsideTheSchema(RawRecordVersion lineups, String content) {
+    answer(
+        "/raw-records/" + lineups.id() + "/versions/" + lineups.version() + "/content",
+        200,
+        content);
   }
 
   /** Answers every {@code GET} with {@code status} and {@code body}, as a broken ingestion. */

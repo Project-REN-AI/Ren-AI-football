@@ -15,6 +15,7 @@ import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
 import ai.renai.scout.catalog.support.FakeMatchLinkStore;
 import ai.renai.scout.catalog.support.FakeRawRecordSource;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class MatchLinkingTest {
@@ -33,9 +35,13 @@ class MatchLinkingTest {
   private static final String FRANCE = "France";
   private static final String CROATIA = "Croatia";
   private static final String CACHED_READ = "/seasons/matches";
+  private static final String RIGHT_WING = "Right Wing";
+  private static final String LIONEL_MESSI = "Lionel Messi";
   private static final PageRequest ALL = new PageRequest(0, 200);
   private static final Instant NOW = Instant.parse("2026-12-18T10:00:00Z");
   private static final UUID BATCH_ID = UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+  private static final RawRecordVersion LINEUPS =
+      new RawRecordVersion(UUID.fromString("3f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b"), BigInteger.ONE);
   private static final ExternalReference WORLD_CUP_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2000");
   private static final ProvidedSeason WORLD_CUP_2022 =
@@ -62,6 +68,18 @@ class MatchLinkingTest {
       rawMatch(WORLD_CUP_2022.endDate(), "2022-12-18T16:00:00Z", SB_ARGENTINA, SB_FRANCE);
   private static final RawMatch RAW_THIRD_PLACE =
       rawMatch(LocalDate.parse("2022-12-17"), "2022-12-17T15:00:00Z", SB_CROATIA, SB_MOROCCO);
+  private static final ProvidedPlayer SB_MESSI =
+      new ProvidedPlayer(
+          statsBombReference("5503"), "Lionel Andrés Messi Cuccittini", null, ARGENTINA);
+  private static final ProvidedPlayer SB_MBAPPE =
+      new ProvidedPlayer(statsBombReference("3009"), "Kylian Mbappé Lottin", null, null);
+  private static final ProvidedPlayer SB_GRIEZMANN =
+      new ProvidedPlayer(statsBombReference("5487"), "Antoine Griezmann", null, FRANCE);
+  private static final RawMatch RAW_FINAL_WITH_SQUADS =
+      withSquads(
+          RAW_FINAL,
+          List.of(member(SB_MESSI, 10, RIGHT_WING)),
+          List.of(member(SB_MBAPPE, null, null), member(SB_GRIEZMANN, 7, "Left Center Midfield")));
 
   private final FakeClock clock = new FakeClock(NOW);
   private final FakeCatalogStore store = new FakeCatalogStore();
@@ -174,7 +192,14 @@ class MatchLinkingTest {
         EDITION_2018,
         FINAL_2018,
         new RawMatch(
-            FINAL_2018_DATE, FINAL_2018_KICK_OFF, SB_FRANCE, SB_CROATIA, opening, FINAL_2018_DATE));
+            FINAL_2018_DATE,
+            FINAL_2018_KICK_OFF,
+            SB_FRANCE,
+            SB_CROATIA,
+            opening,
+            FINAL_2018_DATE,
+            List.of(),
+            List.of()));
 
     MatchLink link = linking.link(batchOf(EDITION_2018, FINAL_2018));
 
@@ -277,7 +302,9 @@ class MatchLinkingTest {
             SB_FRANCE,
             SB_CROATIA,
             final2004Date,
-            final2004Date));
+            final2004Date,
+            List.of(),
+            List.of()));
     source.keep(
         edition2004,
         final2005,
@@ -287,7 +314,9 @@ class MatchLinkingTest {
             SB_ARGENTINA,
             SB_MOROCCO,
             final2005Date,
-            final2005Date));
+            final2005Date,
+            List.of(),
+            List.of()));
 
     consecutive.link(batchOf(edition2003, final2004));
     MatchLink second = consecutive.link(batchOf(edition2004, final2005));
@@ -317,7 +346,9 @@ class MatchLinkingTest {
             SB_FRANCE,
             SB_CROATIA,
             FINAL_2018_DATE,
-            FINAL_2018_DATE));
+            FINAL_2018_DATE,
+            List.of(),
+            List.of()));
     linking.link(batchOf(EDITION_2018, FINAL_2018));
     source.keep(EDITION_2022, FINAL, RAW_FINAL);
 
@@ -455,6 +486,193 @@ class MatchLinkingTest {
         .containsExactly(true, true);
   }
 
+  @Test
+  void createsEachPlayerOfTheSquadsWithItsStatsBombReferenceAndItsSquadMembership() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    Match match = onlyMatch(season);
+    Player messi = player(SB_MESSI);
+    Player mbappe = player(SB_MBAPPE);
+    Player griezmann = player(SB_GRIEZMANN);
+    assertThat(
+            List.of(
+                link.state(),
+                link.created(),
+                List.of(messi, mbappe),
+                store.squad(match.homeTeam(), season.id(), ALL).items(),
+                store.squad(match.awayTeam(), season.id(), ALL).items(),
+                store.playerSquads(messi.id(), ALL).items()))
+        .containsExactly(
+            MatchLinkState.LINKED,
+            List.of(
+                new LinkedEntity(Entity.PLAYER, messi.id()),
+                new LinkedEntity(Entity.PLAYER, mbappe.id()),
+                new LinkedEntity(Entity.PLAYER, griezmann.id())),
+            List.of(
+                new Player(messi.id(), SB_MESSI.name(), null, ARGENTINA),
+                new Player(mbappe.id(), SB_MBAPPE.name(), null, null)),
+            List.of(new SquadMembership(messi, match.homeTeam(), season.id(), 10, RIGHT_WING)),
+            List.of(
+                new SquadMembership(
+                    griezmann, match.awayTeam(), season.id(), 7, "Left Center Midfield"),
+                new SquadMembership(mbappe, match.awayTeam(), season.id(), null, null)),
+            List.of(
+                new PlayerSquadMembership(match.homeTeam(), ARGENTINA, season, 10, RIGHT_WING)));
+  }
+
+  @Test
+  void keepsOnePlayerOfTheSamePlayerInTwoMatchesWithBothSquadMemberships() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2018,
+        FINAL_2018,
+        new RawMatch(
+            FINAL_2018_DATE,
+            FINAL_2018_KICK_OFF,
+            SB_FRANCE,
+            SB_CROATIA,
+            FINAL_2018_DATE,
+            FINAL_2018_DATE,
+            List.of(member(SB_GRIEZMANN, 7, "Center Forward")),
+            List.of()));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    MatchLink first = linking.link(batchOf(EDITION_2018, FINAL_2018));
+
+    MatchLink second = linking.link(batchOf(EDITION_2022, FINAL));
+
+    Player griezmann = player(SB_GRIEZMANN);
+    LinkedEntity entity = new LinkedEntity(Entity.PLAYER, griezmann.id());
+    assertThat(
+            List.of(
+                first.created().contains(entity),
+                second.linked().contains(entity),
+                second.created().contains(entity),
+                store.referencedIn(STATSBOMB_PROVIDER).stream()
+                    .filter(referenced -> referenced.entity() == Entity.PLAYER)
+                    .count(),
+                store.playerSquads(griezmann.id(), ALL).items().stream()
+                    .map(membership ->
+                        membership.season().startDate().getYear() + " " + membership.position())
+                    .toList()))
+        .containsExactly(
+            true, true, false, 3L, List.of("2022 Left Center Midfield", "2018 Center Forward"));
+  }
+
+  @Test
+  void listsPlayerThatAppearsTwiceInTheBatchOnce() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(
+            RAW_FINAL,
+            List.of(member(SB_MESSI, 10, RIGHT_WING), member(SB_MESSI, 19, RIGHT_WING)),
+            List.of()));
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    Player messi = player(SB_MESSI);
+    assertThat(
+            List.of(
+                link.created(),
+                store.playerSquads(messi.id(), ALL).items().stream()
+                    .map(PlayerSquadMembership::shirtNumber)
+                    .toList()))
+        .containsExactly(List.of(new LinkedEntity(Entity.PLAYER, messi.id())), List.of(19));
+  }
+
+  @Test
+  void linkingTheSameBatchWithSquadsTwiceLeavesTheSamePlayersAndSquads() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    MatchLink first = linking.link(batchOf(EDITION_2022, FINAL));
+    List<Object> before = squadSnapshot(worldCup);
+
+    MatchLink second = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(List.of(squadSnapshot(worldCup), second.created(), second.linked().subList(4, 7)))
+        .containsExactly(before, List.of(), first.created());
+  }
+
+  @Test
+  void updatesTheNameOfThePlayerTheCatalogHasAndKeepsWhatTheSourceOmits() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    UUID known = ids.next();
+    LocalDate born = LocalDate.parse("1987-06-24");
+    store.savePlayer(new Player(known, "Leo Messi", born, ARGENTINA), SB_MESSI.reference());
+    ProvidedPlayer omitting = new ProvidedPlayer(SB_MESSI.reference(), LIONEL_MESSI, null, null);
+    source.keep(
+        EDITION_2022, FINAL, withSquads(RAW_FINAL, List.of(member(omitting, 10, null)), List.of()));
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                store.playerReferencedBy(SB_MESSI.reference()),
+                link.linked().getLast(),
+                link.created()))
+        .containsExactly(
+            Optional.of(new Player(known, LIONEL_MESSI, born, ARGENTINA)),
+            new LinkedEntity(Entity.PLAYER, known),
+            List.of());
+  }
+
+  @Test
+  void replacesWhatTheCatalogKnowsOfThePlayerWithWhatTheSourceGives() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    UUID known = ids.next();
+    store.savePlayer(
+        new Player(known, "Leo Messi", LocalDate.parse("1987-06-25"), "Spain"),
+        SB_MESSI.reference());
+    ProvidedPlayer giving =
+        new ProvidedPlayer(
+            SB_MESSI.reference(), LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA);
+    source.keep(
+        EDITION_2022, FINAL, withSquads(RAW_FINAL, List.of(member(giving, 10, null)), List.of()));
+
+    linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(store.playerReferencedBy(SB_MESSI.reference()))
+        .contains(new Player(known, LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA));
+  }
+
+  @Test
+  void evictsTheCachedReadsOfThePlayersOfTheSquadsOnceTheLinkIsCommitted() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    UUID known = ids.next();
+    store.savePlayer(new Player(known, "Leo Messi", null, null), SB_MESSI.reference());
+    Owner player = Owner.of(Entity.PLAYER, known);
+    cache.fill((Miss) cache.lookup(player, CACHED_READ), "{}");
+    boolean cachedBefore = cache.lookup(player, CACHED_READ) instanceof Hit;
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+
+    linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(List.of(cachedBefore, cache.lookup(player, CACHED_READ) instanceof Miss))
+        .containsExactly(true, true);
+  }
+
+  @Test
+  void createsNoPlayerWhenTheMatchIsNotLinked() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    SourceEdition unmapped = edition("51");
+    source.keep(unmapped, FINAL, RAW_FINAL_WITH_SQUADS);
+    List<Object> before = squadSnapshot(worldCup);
+
+    MatchLink link = linking.link(batchOf(unmapped, FINAL));
+
+    assertThat(
+            List.of(
+                link.state(),
+                store.playerReferencedBy(SB_MESSI.reference()),
+                squadSnapshot(worldCup)))
+        .containsExactly(MatchLinkState.UNLINKED, Optional.empty(), before);
+  }
+
   private List<Object> unlinked(MatchLink link, UUID competition) {
     return List.of(
         code(link),
@@ -522,6 +740,26 @@ class MatchLinkingTest {
         .toList();
   }
 
+  private Player player(ProvidedPlayer provided) {
+    return store.playerReferencedBy(provided.reference()).orElseThrow();
+  }
+
+  private List<Object> squadSnapshot(UUID competition) {
+    List<Object> snapshot = snapshot(competition);
+    for (Season season : store.seasons(competition, ALL).items()) {
+      for (Team team : store.teams(season.id(), ALL).items()) {
+        snapshot.add(store.squad(team.id(), season.id(), ALL));
+      }
+    }
+    for (ReferencedEntity referenced : store.referencedIn(STATSBOMB_PROVIDER)) {
+      if (referenced.entity() == Entity.PLAYER) {
+        snapshot.add(store.player(referenced.id()));
+        snapshot.add(store.playerSquads(referenced.id(), ALL));
+      }
+    }
+    return snapshot;
+  }
+
   private List<Object> snapshot(UUID competition) {
     List<Object> snapshot = new ArrayList<>();
     for (Season season : store.seasons(competition, ALL).items()) {
@@ -552,11 +790,33 @@ class MatchLinkingTest {
         home,
         away,
         WORLD_CUP_2022.startDate(),
-        WORLD_CUP_2022.endDate());
+        WORLD_CUP_2022.endDate(),
+        List.of(),
+        List.of());
+  }
+
+  private static RawMatch withSquads(
+      RawMatch match,
+      List<ProvidedSquadMembership> homeSquad,
+      List<ProvidedSquadMembership> awaySquad) {
+    return new RawMatch(
+        match.date(),
+        match.startsAt(),
+        match.homeTeam(),
+        match.awayTeam(),
+        match.seasonStart(),
+        match.seasonEnd(),
+        homeSquad,
+        awaySquad);
+  }
+
+  private static ProvidedSquadMembership member(
+      ProvidedPlayer player, @Nullable Integer shirtNumber, @Nullable String position) {
+    return new ProvidedSquadMembership(player, shirtNumber, position);
   }
 
   private static IngestionBatchIngested batchOf(SourceEdition edition, ExternalReference match) {
-    return new IngestionBatchIngested(BATCH_ID, match, edition);
+    return new IngestionBatchIngested(BATCH_ID, match, edition, LINEUPS);
   }
 
   private static SourceEdition edition(String season) {

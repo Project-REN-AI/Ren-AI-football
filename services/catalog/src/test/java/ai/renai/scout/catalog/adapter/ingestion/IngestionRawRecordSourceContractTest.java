@@ -7,6 +7,7 @@ import ai.renai.scout.catalog.domain.RawRecordSource;
 import ai.renai.scout.catalog.domain.SourceEdition;
 import ai.renai.scout.catalog.support.IngestionWireMock;
 import ai.renai.scout.catalog.support.RawRecordSourceContract;
+import ai.renai.scout.catalog.support.StatsBombLineupsFile;
 import ai.renai.scout.catalog.support.StatsBombMatchesFile;
 import java.net.URI;
 import java.time.Duration;
@@ -50,6 +51,8 @@ class IngestionRawRecordSourceContractTest extends RawRecordSourceContract {
                 .with(secondReference, second)
                 .content(),
             "[]"));
+    INGESTION.keepLineups(lineupsOf(firstReference), new StatsBombLineupsFile(first).content());
+    INGESTION.keepLineups(lineupsOf(secondReference), new StatsBombLineupsFile(second).content());
     return source(INGESTION.baseUrl());
   }
 

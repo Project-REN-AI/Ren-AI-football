@@ -6,11 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
+import ai.renai.scout.catalog.domain.ProvidedPlayer;
+import ai.renai.scout.catalog.domain.ProvidedSquadMembership;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.domain.RawMatch;
 import ai.renai.scout.catalog.domain.RawRecordFailure;
 import ai.renai.scout.catalog.domain.RawRecordSource;
+import ai.renai.scout.catalog.domain.RawRecordVersion;
 import ai.renai.scout.catalog.domain.SourceEdition;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -40,7 +45,22 @@ public abstract class RawRecordSourceContract {
           new ProvidedTeam(new ExternalReference(STATSBOMB, "779"), "Argentina"),
           new ProvidedTeam(new ExternalReference(STATSBOMB, "771"), "France"),
           LocalDate.parse("2022-12-17"),
-          LocalDate.parse("2022-12-18"));
+          LocalDate.parse("2022-12-18"),
+          List.of(
+              new ProvidedSquadMembership(
+                  new ProvidedPlayer(
+                      new ExternalReference(STATSBOMB, "5503"),
+                      "Lionel Andrés Messi Cuccittini",
+                      null,
+                      "Argentina"),
+                  10,
+                  "Right Wing")),
+          List.of(
+              new ProvidedSquadMembership(
+                  new ProvidedPlayer(
+                      new ExternalReference(STATSBOMB, "3009"), "Kylian Mbappé Lottin", null, null),
+                  10,
+                  null)));
   private static final RawMatch THIRD_PLACE_MATCH =
       new RawMatch(
           LocalDate.parse("2022-12-17"),
@@ -48,12 +68,15 @@ public abstract class RawRecordSourceContract {
           new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), "Croatia"),
           new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
           LocalDate.parse("2022-12-17"),
-          LocalDate.parse("2022-12-18"));
+          LocalDate.parse("2022-12-18"),
+          List.of(),
+          List.of());
 
   /**
    * Returns a source whose Raw Records keep, as the only edition, {@code edition} with the matches
    * {@code first}, with the reference {@code firstReference}, and {@code second}, with {@code
-   * secondReference}, both of the same edition dates.
+   * secondReference}, both of the same edition dates, with the lineups of each at the version that
+   * {@link #lineupsOf} returns for its reference.
    */
   protected abstract RawRecordSource keeping(
       SourceEdition edition,
@@ -106,9 +129,18 @@ public abstract class RawRecordSourceContract {
         .isInstanceOf(RawRecordFailure.class);
   }
 
-  /** Returns the batch of the match with the reference {@code match} of {@code edition}. */
+  /**
+   * Returns the batch of the match with the reference {@code match} of {@code edition}, naming the
+   * version that {@link #lineupsOf} returns for {@code match} as its lineups.
+   */
   protected static IngestionBatchIngested batch(SourceEdition edition, ExternalReference match) {
     return new IngestionBatchIngested(
-        UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"), match, edition);
+        UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"), match, edition, lineupsOf(match));
+  }
+
+  /** Returns the version of the Raw Record of the lineups of the match with {@code match}. */
+  protected static RawRecordVersion lineupsOf(ExternalReference match) {
+    return new RawRecordVersion(
+        UUID.nameUUIDFromBytes(match.id().getBytes(StandardCharsets.UTF_8)), BigInteger.TWO);
   }
 }

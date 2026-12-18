@@ -18,9 +18,13 @@ import java.util.function.Supplier;
  * is the one of that season with the same {@link NormalizedTeamName}; the {@link Match} is the one
  * of that season between those teams on the local date of the match. What has no pair is created
  * with only the reference of the Data Provider of the batch, and what is found gets that reference
- * when neither it nor the reference is linked to another. Linking the same batch again leaves the
- * catalog as it was. It never takes the {@link CatalogLock}, and each change it commits is told,
- * after the commit, as {@link CatalogChanged}.
+ * when neither it nor the reference is linked to another. With the match it records the squad of
+ * each team: each {@link Player} is the one the reference of the Data Provider is linked to, given
+ * the name the Data Provider gives it now and the date of birth and nationality it gives, keeping
+ * what the catalog knows when it gives none, or a new player with that reference; each {@link
+ * SquadMembership} of the player in that team and season takes the shirt number and position of the
+ * match. Linking the same batch again leaves the catalog as it was. It never takes the {@link
+ * CatalogLock}, and each change it commits is told, after the commit, as {@link CatalogChanged}.
  */
 public final class MatchLinking {
 
@@ -185,6 +189,8 @@ public final class MatchLinking {
                 createMatch(linkedSeason, homeTeam, awayTeam);
                 return MatchLinkState.CREATED;
               });
+      recordSquad(raw.homeSquad(), homeTeam, linkedSeason);
+      recordSquad(raw.awaySquad(), awayTeam, linkedSeason);
       return new MatchLink(
           ids.next(), batch.batch(), batch.match(), state, null, linked, created, now);
     }
@@ -335,6 +341,39 @@ public final class MatchLinking {
       store.saveMatch(match, batch.match());
       created.add(new LinkedEntity(CatalogChanged.Entity.MATCH, match.id()));
       changes.add(CatalogChanged.match(match.id(), season.id(), season.competition()));
+    }
+
+    private void recordSquad(List<ProvidedSquadMembership> squad, UUID team, Season season) {
+      for (ProvidedSquadMembership membership : squad) {
+        Player player = recordPlayer(membership.player());
+        store.saveSquadMembership(
+            new SquadMembership(
+                player, team, season.id(), membership.shirtNumber(), membership.position()));
+      }
+    }
+
+    private Player recordPlayer(ProvidedPlayer provided) {
+      Optional<Player> found = store.playerReferencedBy(provided.reference());
+      Player player =
+          found
+              .map(known ->
+                  new Player(
+                      known.id(),
+                      provided.name(),
+                      provided.dateOfBirth() != null ? provided.dateOfBirth() : known.dateOfBirth(),
+                      provided.nationality() != null
+                          ? provided.nationality()
+                          : known.nationality()))
+              .orElseGet(() ->
+                  new Player(
+                      ids.next(), provided.name(), provided.dateOfBirth(), provided.nationality()));
+      store.savePlayer(player, provided.reference());
+      LinkedEntity entity = new LinkedEntity(CatalogChanged.Entity.PLAYER, player.id());
+      if (!linked.contains(entity) && !created.contains(entity)) {
+        (found.isPresent() ? linked : created).add(entity);
+        changes.add(CatalogChanged.player(player.id()));
+      }
+      return player;
     }
 
     private boolean free(

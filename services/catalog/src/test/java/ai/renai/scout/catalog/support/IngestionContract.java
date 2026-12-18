@@ -31,6 +31,12 @@ public final class IngestionContract {
         CONTRACTS.resolve("ingestion").resolve("ingestion-batch-ingested.schema.json"), value);
   }
 
+  /** Returns why {@code content} breaks the schema of a lineups file of the Open Data. */
+  public static List<String> lineupsFileViolations(String content) {
+    return OpenApiContract.schemaViolations(
+        CONTRACTS.resolve("statsbomb-open-data").resolve("lineups.schema.json"), content);
+  }
+
   /** Returns why {@code content} breaks the schema of a matches file of the Open Data. */
   public static List<String> matchesFileViolations(String content) {
     return OpenApiContract.schemaViolations(

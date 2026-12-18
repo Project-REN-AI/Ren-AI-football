@@ -25,9 +25,17 @@ import tools.jackson.databind.json.JsonMapper;
  * contracts/statsbomb-open-data/matches.schema.json}). The {@code match_date} is the local date of
  * the match and, with no time zone in the file, the {@code kick_off} is taken in UTC; the names of
  * the teams are kept as the file writes them, and the dates of the edition are the first and the
- * last {@code match_date} of the file. An answer other than {@code 200}, one that cannot be read,
- * one without the edition or the match, and a match that lacks a field the catalog needs or carries
- * it with another type ({@code missing-field}, never a value made up in its place) is a {@link
+ * last {@code match_date} of the file. It then reads the version of the lineups Raw Record the
+ * batch names and translates the squad of each team, the anti-corruption layer of the lineups file
+ * ({@code contracts/statsbomb-open-data/lineups.schema.json}): each player by its {@code player_id}
+ * with its {@code player_name}, the {@code name} of its {@code country} as the nationality and no
+ * date of birth, the {@code jersey_number} as the shirt number and the {@code position} of the
+ * first of its {@code positions}, the one it started the match in or came on at. An answer other
+ * than {@code 200}, one that cannot be read, one without the edition or the match, a lineups file
+ * outside its schema, a match or a player that lacks a field the catalog needs or carries it with
+ * another type ({@code missing-field}, never a value made up in its place), lineups of a team
+ * outside the match ({@code team-not-in-match}), more than one lineup of a team ({@code
+ * duplicate-lineup}) or none of a team of the match ({@code lineup-missing}) is a {@link
  * RawRecordFailure}.
  */
 public final class IngestionRawRecordSource implements RawRecordSource {
@@ -58,7 +66,15 @@ public final class IngestionRawRecordSource implements RawRecordSource {
                 + "/versions/"
                 + record.path("latest").path("version").asString()
                 + "/content");
-    return StatsBombMatches.translate(matches, batch.match());
+    RawMatch match = StatsBombMatches.translate(matches, batch.match());
+    JsonNode lineups =
+        get(
+            "raw-records/"
+                + batch.lineups().id()
+                + "/versions/"
+                + batch.lineups().version()
+                + "/content");
+    return StatsBombLineups.translate(lineups, match);
   }
 
   private JsonNode matchesRecord(SourceEdition edition) {

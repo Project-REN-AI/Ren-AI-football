@@ -9,6 +9,7 @@ import ai.renai.scout.catalog.adapter.footballdata.FootballDataResiliencePropert
 import ai.renai.scout.catalog.adapter.id.UuidV7Generator;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogStore;
 import ai.renai.scout.catalog.adapter.persistence.PostgresCatalogSyncStore;
+import ai.renai.scout.catalog.adapter.persistence.PostgresMatchLinkStore;
 import ai.renai.scout.catalog.adapter.redis.CatalogCacheConnections;
 import ai.renai.scout.catalog.adapter.redis.RedisCatalogCache;
 import ai.renai.scout.catalog.adapter.redis.RedisCatalogLock;
@@ -22,6 +23,7 @@ import ai.renai.scout.catalog.domain.Clock;
 import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.DataProvider;
 import ai.renai.scout.catalog.domain.IdGenerator;
+import ai.renai.scout.catalog.domain.MatchLinkStore;
 import ai.renai.scout.catalog.domain.TokenBucket;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.security.SecureRandom;
@@ -39,11 +41,12 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * Wires the ports of the domain to their adapters. Each adapter backs off when the context already
- * has a bean of its port, such as a Fake that a test imports; the catalog store and the sync store
- * need the {@link DataSource} of the Postgres database. The Data Provider is football-data.org,
- * which the service reads only when it has the key, through the token bucket of that key in Redis,
- * with retry and a circuit breaker. The lock and the cache of the catalog are in the same Redis;
- * the cache reaches it on connections of its own, which give up after 500 ms.
+ * has a bean of its port, such as a Fake that a test imports; the catalog store, the sync store and
+ * the store of the Match Links need the {@link DataSource} of the Postgres database. The Data
+ * Provider is football-data.org, which the service reads only when it has the key, through the
+ * token bucket of that key in Redis, with retry and a circuit breaker. The lock and the cache of
+ * the catalog are in the same Redis; the cache reaches it on connections of its own, which give up
+ * after 500 ms.
  */
 @AutoConfiguration(after = {DataSourceAutoConfiguration.class, DataRedisAutoConfiguration.class})
 @EnableConfigurationProperties({
@@ -104,6 +107,13 @@ public class CatalogPortsAutoConfiguration {
   @Bean
   CatalogChangedHandler catalogChangedHandler(CatalogCache cache) {
     return new CatalogChangedHandler(cache);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  @ConditionalOnBean(DataSource.class)
+  MatchLinkStore matchLinkStore(DataSource dataSource) {
+    return new PostgresMatchLinkStore(dataSource);
   }
 
   @Bean

@@ -36,11 +36,13 @@
     <google-java-format.version>2.0.0</google-java-format.version>
     <jacoco.version>0.8.16</jacoco.version>
     <jspecify.version>1.0.1</jspecify.version>
+    <lz4-java.version>1.11.4</lz4-java.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <nullaway.version>0.14.4</nullaway.version>
     <opentelemetry-instrumentation.version>2.34.0-alpha</opentelemetry-instrumentation.version>
     <opentelemetry-proto.version>1.12.0-alpha</opentelemetry-proto.version>
     <resilience4j.version>2.4.0</resilience4j.version>
+    <snappy-java.version>1.1.10.9</snappy-java.version>
     <spotless.version>3.12.0</spotless.version>
     <excludedGroups>smoke</excludedGroups>
   </properties>
@@ -53,6 +55,16 @@
         <version>${cucumber.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>at.yawk.lz4</groupId>
+        <artifactId>lz4-java</artifactId>
+        <version>${lz4-java.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.xerial.snappy</groupId>
+        <artifactId>snappy-java</artifactId>
+        <version>${snappy-java.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -81,6 +93,10 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
@@ -131,6 +147,11 @@
       <artifactId>jspecify</artifactId>
       <version>${jspecify.version}</version>
     </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <version>${json-schema-validator.version}</version>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -160,12 +181,7 @@
       <version>${checkstyle.version}</version>
       <scope>test</scope>
     </dependency>
-    <dependency>
-      <groupId>com.networknt</groupId>
-      <artifactId>json-schema-validator</artifactId>
-      <version>${json-schema-validator.version}</version>
-      <scope>test</scope>
-    </dependency>
+
     <dependency>
       <groupId>tools.jackson.dataformat</groupId>
       <artifactId>jackson-dataformat-yaml</artifactId>
@@ -179,6 +195,11 @@
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-kafka</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -219,6 +240,24 @@
         <artifactId>build-helper-maven-plugin</artifactId>
         <version>${build-helper-maven-plugin.version}</version>
         <executions>
+          <execution>
+            <id>contracts</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>add-resource</goal>
+            </goals>
+            <configuration>
+              <resources>
+                <resource>
+                  <directory>../../contracts/ingestion</directory>
+                  <targetPath>contracts/ingestion</targetPath>
+                  <includes>
+                    <include>ingestion-batch-ingested.schema.json</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
           <execution>
             <id>acceptance</id>
             <phase>validate</phase>

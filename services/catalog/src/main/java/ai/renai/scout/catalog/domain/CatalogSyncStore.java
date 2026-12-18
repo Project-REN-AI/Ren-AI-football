@@ -25,4 +25,11 @@ public interface CatalogSyncStore {
    * the id {@code competition}, or empty when no finished sync did.
    */
   Optional<Instant> lastSynced(UUID competition);
+
+  /**
+   * Returns the id of the competition that the sync that started last among those that {@code
+   * SYNCED} the competition with the code {@code competition} brought into the catalog, or empty
+   * when no sync did.
+   */
+  Optional<UUID> syncedCompetition(String competition);
 }

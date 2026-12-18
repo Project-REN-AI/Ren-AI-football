@@ -163,6 +163,34 @@ public abstract class CatalogSyncStoreContract {
         .containsExactly(Optional.empty(), Optional.of(START.plusSeconds(90)));
   }
 
+  @Test
+  void syncedCompetitionIsTheOneTheSyncThatStartedLastBroughtUnderTheCode() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    UUID renewed = UUID.fromString("01900000-0000-7000-8000-0000000000c3");
+    store.save(synced(SECOND_ID, START.plusSeconds(3_600), renewed));
+    store.save(FINISHED);
+
+    assertThat(store.syncedCompetition("PL")).contains(renewed);
+  }
+
+  @Test
+  void syncedCompetitionCountsStartedSyncAndIgnoresCompetitionsThatFailed() {
+    CatalogSyncStore store = newCatalogSyncStore();
+    store.save(FINISHED);
+    store.save(
+        new CatalogSync(
+            SECOND_ID,
+            SyncTrigger.MANUAL,
+            START.plusSeconds(3_600),
+            null,
+            List.of("PL"),
+            List.of(
+                new CompetitionOutcome("PL", CompetitionOutcome.Status.SYNCED, null, BUNDESLIGA))));
+
+    assertThat(List.of(store.syncedCompetition("PL"), store.syncedCompetition(BL1)))
+        .containsExactly(Optional.of(BUNDESLIGA), Optional.empty());
+  }
+
   private static CatalogSync synced(UUID id, Instant startedAt, UUID competition) {
     return new CatalogSync(
         id,

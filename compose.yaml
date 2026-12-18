@@ -167,6 +167,8 @@ services:
       SPRING_DATASOURCE_USERNAME: catalog
       SPRING_DATA_REDIS_HOST: redis
       FOOTBALL_DATA_API_KEY: ${FOOTBALL_DATA_API_KEY:-}
+      INGESTION_API_BASE_URL: http://ingestion:8000
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "127.0.0.1:8084:8080"
     depends_on:
@@ -176,6 +178,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+        required: false
     healthcheck:
       <<: *example-healthcheck
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]

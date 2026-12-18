@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -28,6 +30,7 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.time.InstantSource;
 import java.util.Calendar;
 import java.util.Collections;
@@ -84,9 +87,15 @@ class ArchitectureTest {
           .that()
           .resideInAPackage(DOMAIN)
           .should()
-          .onlyDependOnClassesThat()
-          .resideInAnyPackage(
-              DOMAIN, "java.lang..", "java.util..", "java.time..", "java.math..", "org.jspecify..")
+          .onlyDependOnClassesThat(
+              resideInAnyPackage(
+                      DOMAIN,
+                      "java.lang..",
+                      "java.util..",
+                      "java.time..",
+                      "java.math..",
+                      "org.jspecify..")
+                  .or(belongToAnyOf(Normalizer.class)))
           .allowEmptyShould(false);
 
   @ArchTest

@@ -74,6 +74,7 @@ public final class PostgresCatalogStore implements CatalogStore {
       "select n.team_id, n.name, n.since, n.until from team_names n";
   private static final String LIMIT_OFFSET = " limit :limit offset :offset";
   private static final String ID = "id";
+  private static final String ENTITY_TYPE = "type";
   private static final String NAME = "name";
   private static final String SEASON_PARAMETER = "season";
   private static final String TEAM_PARAMETER = "team";
@@ -433,6 +434,19 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
+  public Optional<ExternalReference> referenceOf(Entity entity, UUID id, String dataProvider) {
+    return jdbc.sql(
+            "select external_id from external_references where entity_type = :type"
+                + " and entity_id = :id and data_provider = :dataProvider")
+        .param(ENTITY_TYPE, type(entity))
+        .param(ID, id)
+        .param(DATA_PROVIDER, dataProvider)
+        .query(String.class)
+        .optional()
+        .map(externalId -> new ExternalReference(dataProvider, externalId));
+  }
+
+  @Override
   public List<ReferencedEntity> referencedIn(String dataProvider) {
     return jdbc.sql(
             "select r.entity_type, r.entity_id, exists (select 1 from external_references o"
@@ -460,7 +474,7 @@ public final class PostgresCatalogStore implements CatalogStore {
             jdbc.sql("delete from " + dependent).param(ID, id).update();
           }
           jdbc.sql("delete from external_references where entity_type = :type and entity_id = :id")
-              .param("type", type(entity))
+              .param(ENTITY_TYPE, type(entity))
               .param(ID, id)
               .update();
           return jdbc.sql("delete from " + table(entity) + " where id = :id").param(ID, id).update()
@@ -517,7 +531,7 @@ public final class PostgresCatalogStore implements CatalogStore {
     jdbc.sql(
             "delete from external_references where entity_type = :type and entity_id = :id"
                 + " and data_provider = :dataProvider")
-        .param("type", type(entity))
+        .param(ENTITY_TYPE, type(entity))
         .param(ID, id)
         .param(DATA_PROVIDER, dataProvider)
         .update();
@@ -579,9 +593,7 @@ public final class PostgresCatalogStore implements CatalogStore {
 
   private static Map<String, Object> referenceKey(String type, ExternalReference reference) {
     return Map.of(
-        "type", type,
-        "dataProvider", reference.dataProvider(),
-        "externalId", reference.id());
+        ENTITY_TYPE, type, "dataProvider", reference.dataProvider(), "externalId", reference.id());
   }
 
   private static OffsetDateTime utc(Instant instant) {

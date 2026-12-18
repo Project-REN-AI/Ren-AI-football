@@ -28,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class PostgresCatalogSyncStore implements CatalogSyncStore {
 
+  private static final String COMPETITION = "competition";
   private static final String SYNC_COLUMNS =
       "select id, trigger, started_at, finished_at from catalog_syncs";
 
@@ -72,7 +73,7 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
                     + " values (:id, :position, :competition, :status, :failure, :competitionId)")
             .param("id", sync.id())
             .param("position", position)
-            .param("competition", sync.competitions().get(position))
+            .param(COMPETITION, sync.competitions().get(position))
             .param("status", outcome.map(o -> o.status().name()).orElse(null))
             .param("failure", outcome.map(CompetitionOutcome::failure).orElse(null))
             .param("competitionId", outcome.map(CompetitionOutcome::competitionId).orElse(null))
@@ -98,10 +99,22 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
                 + " join catalog_sync_competitions c on c.sync_id = s.id"
                 + " where c.competition_id = :competition and c.status = 'SYNCED'"
                 + " and s.finished_at is not null order by s.finished_at desc limit 1")
-        .param("competition", competition)
+        .param(COMPETITION, competition)
         .query(OffsetDateTime.class)
         .optional()
         .map(OffsetDateTime::toInstant);
+  }
+
+  @Override
+  public Optional<UUID> syncedCompetition(String competition) {
+    return jdbc.sql(
+            "select c.competition_id from catalog_syncs s"
+                + " join catalog_sync_competitions c on c.sync_id = s.id"
+                + " where c.competition = :competition and c.status = 'SYNCED'"
+                + " and c.competition_id is not null order by s.started_at desc, s.id desc limit 1")
+        .param(COMPETITION, competition)
+        .query(UUID.class)
+        .optional();
   }
 
   private Optional<CatalogSync> read(String query, @Nullable UUID id) {
@@ -127,7 +140,7 @@ public final class PostgresCatalogSyncStore implements CatalogSyncStore {
                 + " where sync_id = :id order by position")
         .param("id", row.id())
         .query((ResultSet competition) -> {
-          String code = competition.getString("competition");
+          String code = competition.getString(COMPETITION);
           competitions.add(code);
           String status = competition.getString("status");
           if (status != null) {

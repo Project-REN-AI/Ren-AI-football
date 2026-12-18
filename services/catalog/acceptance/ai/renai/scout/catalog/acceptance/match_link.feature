@@ -51,7 +51,7 @@ Feature: Match link
       | Brazil | Czechoslovakia | 1962-06-17T14:30:00Z |
     And the season 1962 of the competition "WC" has only the teams "Brazil, Chile, Czechoslovakia, Yugoslavia"
 
-  @pending @issue-290
+  @issue-290
   Scenario: links the Team that StatsBomb names otherwise through the alias of the configuration
     Given football-data.org also serves these matches of the competition "WC":
       | home           | away     | starts at            |
@@ -69,7 +69,7 @@ Feature: Match link
       | Ghana          | Uruguay  | 2022-12-02T16:00:00Z |
     And the season 2022 of the competition "WC" has no team "South Korea"
 
-  @pending @issue-290
+  @issue-290
   Scenario: neither creates nor links the Match that two Matches of the catalog could be
     Given football-data.org also serves these matches of the competition "WC":
       | home    | away    | starts at            |

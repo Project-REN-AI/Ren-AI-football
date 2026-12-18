@@ -25,8 +25,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class MatchLinkingTest {
 
@@ -36,6 +40,8 @@ class MatchLinkingTest {
   private static final String ARGENTINA = "Argentina";
   private static final String FRANCE = "France";
   private static final String CROATIA = "Croatia";
+  private static final String KOREA_REPUBLIC = "Korea Republic";
+  private static final String SOUTH_KOREA = "South Korea";
   private static final String CACHED_READ = "/seasons/matches";
   private static final String RIGHT_WING = "Right Wing";
   private static final String LIONEL_MESSI = "Lionel Messi";
@@ -53,6 +59,7 @@ class MatchLinkingTest {
           LocalDate.parse("2022-11-20"),
           LocalDate.parse("2022-12-18"));
   private static final Instant FINAL_KICK_OFF = Instant.parse("2022-12-18T15:00:00Z");
+  private static final String FINAL_STATSBOMB_KICK_OFF = "2022-12-18T16:00:00Z";
   private static final LocalDate FINAL_2018_DATE = LocalDate.parse("2018-07-15");
   private static final Instant FINAL_2018_KICK_OFF = Instant.parse("2018-07-15T15:00:00Z");
   private static final SourceEdition EDITION_2022 = edition("106");
@@ -67,8 +74,38 @@ class MatchLinkingTest {
       new ProvidedTeam(statsBombReference("785"), CROATIA);
   private static final ProvidedTeam SB_MOROCCO =
       new ProvidedTeam(statsBombReference("788"), "Morocco");
+  private static final ProvidedTeam SB_SOUTH_KOREA =
+      new ProvidedTeam(statsBombReference("791"), SOUTH_KOREA);
   private static final RawMatch RAW_FINAL =
-      rawMatch(WORLD_CUP_2022.endDate(), "2022-12-18T16:00:00Z", SB_ARGENTINA, SB_FRANCE);
+      rawMatch(WORLD_CUP_2022.endDate(), FINAL_STATSBOMB_KICK_OFF, SB_ARGENTINA, SB_FRANCE);
+  private static final String SAME_TEAM = "same-team";
+  private static final String BRAZIL = "Brazil";
+  private static final String HRVATSKA = "Hrvatska";
+  private static final String REPUBLIC_OF_KOREA = "Republic of Korea";
+  private static final String CHILE = "Chile";
+  private static final TeamAliases SIDE_ALIASES =
+      new TeamAliases(
+          Map.of(
+              NormalizedTeamName.of("Albiceleste"), ARGENTINA,
+              NormalizedTeamName.of("La Albiceleste"), ARGENTINA,
+              NormalizedTeamName.of("Les Bleus"), FRANCE,
+              NormalizedTeamName.of("Selecao"), BRAZIL,
+              NormalizedTeamName.of("Canarinha"), BRAZIL,
+              NormalizedTeamName.of("La Roja"), CHILE));
+  private static final ExternalReference SECOND_2018 = statsBombReference("8657");
+  private static final ProvidedTeam ARGENTINA_2018 =
+      new ProvidedTeam(statsBombReference("1001"), ARGENTINA);
+  private static final ProvidedTeam BRAZIL_2018 =
+      new ProvidedTeam(statsBombReference("1003"), BRAZIL);
+  private static final ProvidedTeam CHILE_2018 =
+      new ProvidedTeam(statsBombReference("1004"), CHILE);
+  private static final ProvidedTeam PERU_2018 =
+      new ProvidedTeam(statsBombReference("1005"), "Peru");
+  private static final ProvidedTeam SELECCION =
+      new ProvidedTeam(ARGENTINA_2018.reference(), "Seleccion");
+  private static final String NAMESAKE_ELSEWHERE = "NAMESAKE_ELSEWHERE";
+  private static final RawMatch RAW_FINAL_WITH_KOREA =
+      rawMatch(WORLD_CUP_2022.endDate(), FINAL_STATSBOMB_KICK_OFF, SB_ARGENTINA, SB_SOUTH_KOREA);
   private static final RawMatch RAW_THIRD_PLACE =
       rawMatch(LocalDate.parse("2022-12-17"), "2022-12-17T15:00:00Z", SB_CROATIA, SB_MOROCCO);
   private static final ProvidedPlayer SB_MESSI =
@@ -97,20 +134,7 @@ class MatchLinkingTest {
   private final CatalogChangedHandler changes = new CatalogChangedHandler(cache);
   private final CompetitionCatalog catalog =
       new CompetitionCatalog(store, syncs, ids, clock, changes);
-  private final MatchLinking linking =
-      new MatchLinking(
-          store,
-          syncs,
-          links,
-          source,
-          ids,
-          clock,
-          changes,
-          Map.of(
-              EDITION_2022, new MappedSeason(WC, 2022),
-              EDITION_2018, new MappedSeason(WC, 2018)),
-          pause,
-          INITIAL_BACKOFF);
+  private final MatchLinking linking = linkingWith(TeamAliases.none());
 
   @Test
   void linksTheMatchTheCatalogHasInsteadOfCreatingAnother() {
@@ -180,7 +204,7 @@ class MatchLinkingTest {
         FINAL,
         rawMatch(
             WORLD_CUP_2022.endDate(),
-            "2022-12-18T16:00:00Z",
+            FINAL_STATSBOMB_KICK_OFF,
             new ProvidedTeam(statsBombReference("212"), "ATLETICO MADRID"),
             new ProvidedTeam(statsBombReference("231"), "Paris Saint Germain")));
 
@@ -296,6 +320,7 @@ class MatchLinkingTest {
             Map.of(
                 edition2003, new MappedSeason(WC, 2003),
                 edition2004, new MappedSeason(WC, 2004)),
+            TeamAliases.none(),
             pause,
             INITIAL_BACKOFF);
     ExternalReference final2004 = statsBombReference("18236");
@@ -400,7 +425,7 @@ class MatchLinkingTest {
     UUID worldCup =
         syncWorldCup(
             fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF),
-            fdMatch("2", "France FC", "Chile", Instant.parse("2022-12-01T15:00:00Z")));
+            fdMatch("2", "France FC", CHILE, Instant.parse("2022-12-01T15:00:00Z")));
     source.keep(EDITION_2022, FINAL, RAW_FINAL);
     List<Object> before = snapshot(worldCup);
 
@@ -741,6 +766,290 @@ class MatchLinkingTest {
         .containsExactly(MatchLinkState.UNLINKED, Optional.empty(), before);
   }
 
+  @Test
+  void linksTheTeamWhoseNameDoesNotPairThroughItsAlias() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, KOREA_REPUBLIC, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_KOREA);
+
+    MatchLink link =
+        linkingWith(aliases(SOUTH_KOREA, KOREA_REPUBLIC)).link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    Match match = onlyMatch(season);
+    assertThat(
+            List.of(
+                link.state(),
+                link.created(),
+                teamNames(season),
+                store.teamReferencedBy(SB_SOUTH_KOREA.reference()).map(Team::id)))
+        .containsExactly(
+            MatchLinkState.LINKED,
+            List.of(),
+            List.of(ARGENTINA, KOREA_REPUBLIC),
+            Optional.of(match.awayTeam()));
+  }
+
+  @Test
+  void ignoresTheAliasOfTheNameThatAlreadyPairs() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+
+    MatchLink link = linkingWith(aliases(FRANCE, ARGENTINA)).link(batchOf(EDITION_2022, FINAL));
+
+    Match match = onlyMatch(onlySeason(worldCup, 2022));
+    assertThat(
+            List.of(
+                link.state(),
+                store.teamReferencedBy(SB_FRANCE.reference()).map(Team::id),
+                store.teamReferencedBy(SB_ARGENTINA.reference()).map(Team::id)))
+        .containsExactly(
+            MatchLinkState.LINKED, Optional.of(match.awayTeam()), Optional.of(match.homeTeam()));
+  }
+
+  @Test
+  void neitherCreatesNorLinksWhenTheAliasNamesTwoTeamsOfTheSeason() {
+    UUID worldCup =
+        syncWorldCup(
+            fdMatch("1", ARGENTINA, KOREA_REPUBLIC, FINAL_KICK_OFF),
+            fdMatch("2", "Korea Republic FC", CHILE, Instant.parse("2022-12-01T15:00:00Z")));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_KOREA);
+    List<Object> before = snapshot(worldCup);
+
+    MatchLink link =
+        linkingWith(aliases(SOUTH_KOREA, KOREA_REPUBLIC)).link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                unlinked(link, worldCup),
+                String.valueOf(link.reason()).contains(SOUTH_KOREA),
+                String.valueOf(link.reason()).contains(KOREA_REPUBLIC)))
+        .containsExactly(List.of("ambiguous-team", true, before), true, true);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sidesOfTheMatch")
+  void neverAddsToTheSeasonAnotherTeamOfItsNamesNorTheSameTeamOnBothSides(
+      String sides,
+      ProvidedTeam home,
+      ProvidedTeam away,
+      MatchLinkState state,
+      String code,
+      List<String> teams) {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    linkTheTeamsOf2018();
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        rawMatch(WORLD_CUP_2022.endDate(), FINAL_STATSBOMB_KICK_OFF, home, away));
+    final List<Object> before = snapshot(worldCup);
+
+    MatchLink link = linkingWith(SIDE_ALIASES).link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                link.state(),
+                code(link),
+                teamNames(onlySeason(worldCup, 2022)),
+                snapshot(worldCup).equals(before)))
+        .containsExactly(state, code, teams, state == MatchLinkState.UNLINKED);
+  }
+
+  static Stream<Arguments> sidesOfTheMatch() {
+    Stream<Arguments> sides =
+        Stream.of(Side.values())
+            .flatMap(home -> Stream.of(Side.values()).flatMap(away -> sides(home, away)));
+    Stream<Arguments> namesakes =
+        Stream.concat(
+            Stream.of(Side.values())
+                .map(away -> sameTeam(NAMESAKE_ELSEWHERE, away.name(), SELECCION, away.other())),
+            Stream.of(
+                sameTeam(Side.FOUND.name(), NAMESAKE_ELSEWHERE, Side.FOUND.other(), SELECCION)));
+    return Stream.concat(sides, namesakes);
+  }
+
+  private static Stream<Arguments> sides(Side home, Side away) {
+    Arguments different =
+        Arguments.of(
+            home + " x " + away + ", different teams",
+            home.team(),
+            away.other(),
+            home.inSeason && away.inSeason ? MatchLinkState.LINKED : MatchLinkState.CREATED,
+            "",
+            Stream.of(ARGENTINA, FRANCE, home.landing, away.otherLanding)
+                .distinct()
+                .sorted()
+                .toList());
+    return home.inSeason == away.inSeason
+        ? Stream.of(different, sameTeam(home.name(), away.name(), home.team(), away.sameTeam()))
+        : Stream.of(different);
+  }
+
+  private static Arguments sameTeam(
+      String homeSide, String awaySide, ProvidedTeam home, ProvidedTeam away) {
+    return Arguments.of(
+        homeSide + " x " + awaySide + ", the same team",
+        home,
+        away,
+        MatchLinkState.UNLINKED,
+        SAME_TEAM,
+        List.of(ARGENTINA, FRANCE));
+  }
+
+  @Test
+  void namesInTheReasonTheTeamOfTheSeasonBothSidesWouldBe() {
+    syncWorldCup(fdMatch("1", CROATIA, SB_MOROCCO.name(), FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        rawMatch(
+            WORLD_CUP_2022.endDate(),
+            FINAL_STATSBOMB_KICK_OFF,
+            new ProvidedTeam(statsBombReference("786"), HRVATSKA),
+            SB_CROATIA));
+
+    MatchLink link = linkingWith(aliases(HRVATSKA, CROATIA)).link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(link.reason())
+        .isEqualTo("same-team: Hrvatska and Croatia would both be the team Croatia of the season");
+  }
+
+  @Test
+  void namesInTheReasonTheTeamOfTheSeasonTheSideWouldRepeat() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    linkTheTeamsOf2018();
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        rawMatch(WORLD_CUP_2022.endDate(), FINAL_STATSBOMB_KICK_OFF, SELECCION, SB_FRANCE));
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(link.reason())
+        .isEqualTo(
+            "same-team: Seleccion would add Argentina to the season, which already has the team"
+                + " Argentina");
+  }
+
+  @Test
+  void createsNoPlayerWhenBothSidesWouldBeTheSameTeam() {
+    UUID worldCup = syncWorldCup(fdMatch("1", CROATIA, SB_MOROCCO.name(), FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(
+            rawMatch(
+                WORLD_CUP_2022.endDate(),
+                FINAL_STATSBOMB_KICK_OFF,
+                new ProvidedTeam(statsBombReference("786"), HRVATSKA),
+                SB_CROATIA),
+            List.of(member(SB_MESSI, 10, RIGHT_WING)),
+            List.of(member(SB_MBAPPE, null, null))));
+    List<Object> before = squadSnapshot(worldCup);
+
+    MatchLink link = linkingWith(aliases(HRVATSKA, CROATIA)).link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                code(link),
+                store.playerReferencedBy(SB_MESSI.reference()),
+                store.playerReferencedBy(SB_MBAPPE.reference()),
+                squadSnapshot(worldCup)))
+        .containsExactly(SAME_TEAM, Optional.empty(), Optional.empty(), before);
+  }
+
+  @Test
+  void recordsTheSquadOfTheSideResolvedThroughItsAliasInThatTeam() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, KOREA_REPUBLIC, FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(RAW_FINAL_WITH_KOREA, List.of(), List.of(member(SB_MBAPPE, null, null))));
+
+    linkingWith(aliases(SOUTH_KOREA, KOREA_REPUBLIC)).link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    Match match = onlyMatch(season);
+    assertThat(store.playerSquads(player(SB_MBAPPE).id(), ALL).items())
+        .containsExactly(
+            new PlayerSquadMembership(match.awayTeam(), KOREA_REPUBLIC, season, null, null));
+  }
+
+  @Test
+  void linksTwoTeamsOfTheSeasonWhoseNamesNormalizeAlikeByTheirReferences() {
+    UUID worldCup = syncWorldCup(fdMatch("1", "Nacional", "Club Nacional", FINAL_KICK_OFF));
+    ProvidedTeam nacional = new ProvidedTeam(statsBombReference("901"), "Nacional");
+    ProvidedTeam clubNacional = new ProvidedTeam(statsBombReference("902"), "Club Nacional");
+    Match match = onlyMatch(onlySeason(worldCup, 2022));
+    store.saveTeam(store.team(match.homeTeam()).orElseThrow(), nacional.reference());
+    store.saveTeam(store.team(match.awayTeam()).orElseThrow(), clubNacional.reference());
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        rawMatch(WORLD_CUP_2022.endDate(), FINAL_STATSBOMB_KICK_OFF, nacional, clubNacional));
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(List.of(link.state(), store.matchReferencedBy(FINAL).map(Match::id)))
+        .containsExactly(MatchLinkState.LINKED, Optional.of(match.id()));
+  }
+
+  @Test
+  void createsTheTeamWhenNoTeamOfTheSeasonHasTheNameItsAliasGives() {
+    UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_KOREA);
+
+    MatchLink link =
+        linkingWith(aliases(SOUTH_KOREA, REPUBLIC_OF_KOREA)).link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    assertThat(List.of(link.state(), teamNames(season), matchesOf(season).size()))
+        .containsExactly(MatchLinkState.CREATED, List.of(ARGENTINA, FRANCE, REPUBLIC_OF_KOREA), 2);
+  }
+
+  private MatchLinking linkingWith(TeamAliases aliases) {
+    return new MatchLinking(
+        store,
+        syncs,
+        links,
+        source,
+        ids,
+        clock,
+        changes,
+        Map.of(
+            EDITION_2022, new MappedSeason(WC, 2022),
+            EDITION_2018, new MappedSeason(WC, 2018)),
+        aliases,
+        pause,
+        INITIAL_BACKOFF);
+  }
+
+  private static TeamAliases aliases(String provided, String target) {
+    return new TeamAliases(Map.of(NormalizedTeamName.of(provided), target));
+  }
+
+  private void linkTheTeamsOf2018() {
+    source.keep(EDITION_2018, FINAL_2018, rawMatchOf2018(BRAZIL_2018, CHILE_2018));
+    source.keep(EDITION_2018, SECOND_2018, rawMatchOf2018(ARGENTINA_2018, PERU_2018));
+    linking.link(batchOf(EDITION_2018, FINAL_2018));
+    linking.link(batchOf(EDITION_2018, SECOND_2018));
+  }
+
+  private static RawMatch rawMatchOf2018(ProvidedTeam home, ProvidedTeam away) {
+    return new RawMatch(
+        FINAL_2018_DATE,
+        FINAL_2018_KICK_OFF,
+        home,
+        away,
+        FINAL_2018_DATE,
+        FINAL_2018_DATE,
+        List.of(),
+        List.of());
+  }
+
+  private static ProvidedTeam namedTeam(String name) {
+    return new ProvidedTeam(statsBombReference("named " + name), name);
+  }
+
   private List<Object> unlinked(MatchLink link, UUID competition) {
     return List.of(
         code(link),
@@ -893,5 +1202,47 @@ class MatchLinkingTest {
 
   private static ExternalReference statsBombReference(String id) {
     return new ExternalReference(STATSBOMB_PROVIDER, id);
+  }
+
+  private enum Side {
+    FOUND(ARGENTINA, "Argentina FC", FRANCE, true),
+    ALIAS_TO_FOUND("Albiceleste", "La Albiceleste", "Les Bleus", true),
+    FOUND_ELSEWHERE("Selecao Brasileira", "Brasil", "Chilenos", false),
+    ALIAS_TO_NEW("Selecao", "Canarinha", "La Roja", false),
+    NEW(BRAZIL, "Brazil FC", CHILE, false);
+
+    private final String teamName;
+    private final String sameTeamName;
+    private final String otherName;
+    private final boolean inSeason;
+    private final String landing;
+    private final String otherLanding;
+
+    Side(String teamName, String sameTeamName, String otherName, boolean inSeason) {
+      this.teamName = teamName;
+      this.sameTeamName = sameTeamName;
+      this.otherName = otherName;
+      this.inSeason = inSeason;
+      this.landing = inSeason ? ARGENTINA : BRAZIL;
+      this.otherLanding = inSeason ? FRANCE : CHILE;
+    }
+
+    ProvidedTeam team() {
+      return provided(teamName, BRAZIL_2018);
+    }
+
+    ProvidedTeam sameTeam() {
+      return provided(sameTeamName, BRAZIL_2018);
+    }
+
+    ProvidedTeam other() {
+      return provided(otherName, CHILE_2018);
+    }
+
+    private ProvidedTeam provided(String name, ProvidedTeam referencedElsewhere) {
+      return this == FOUND_ELSEWHERE
+          ? new ProvidedTeam(referencedElsewhere.reference(), name)
+          : namedTeam(name);
+    }
   }
 }

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
+import ai.renai.scout.catalog.domain.DatedMatch;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.LinkedEntity;
@@ -52,6 +53,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class PostgresCatalogStoreTest extends CatalogStoreContract {
 
+  private static final String LIONEL_MESSI = "Lionel Messi";
+  private static final String ARGENTINA_NAME = "Argentina";
+  private static final String FINAL_DATE = "2022-12-18";
   private static final CatalogPostgres POSTGRES = new CatalogPostgres();
   private static final String WORLD_CUP_2022 = "106";
   private static final String ARGENTINA = "779";
@@ -122,9 +126,9 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     store.saveCompetition(worldCup, statsBomb("43"));
     Season season =
         new Season(
-            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse("2022-12-18"));
+            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
     store.saveSeason(season, statsBomb(WORLD_CUP_2022));
-    Team argentina = Team.named(uuid(3), "Argentina", KICK_OFF);
+    Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
     Team france = Team.named(uuid(4), "France", KICK_OFF);
     Team croatia = Team.named(uuid(5), "Croatia", KICK_OFF);
     for (Team team : List.of(argentina, france, croatia)) {
@@ -137,7 +141,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     Match semiFinal = match(uuid(7), season, argentina, croatia);
     store.saveMatch(theFinal, finalReference);
     store.saveMatch(semiFinal, semiFinalReference);
-    Player messi = new Player(uuid(8), "Lionel Messi", null, null);
+    Player messi = new Player(uuid(8), LIONEL_MESSI, null, null);
     Player mbappe = new Player(uuid(9), "Kylian Mbappé", null, null);
     Player modric = new Player(uuid(10), "Luka Modrić", null, null);
     SquadMembership messiInArgentina =
@@ -145,7 +149,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     SquadMembership mbappeInFrance =
         new SquadMembership(mbappe, france.id(), season.id(), 10, null);
     for (Player player : List.of(messi, mbappe, modric)) {
-      store.savePlayer(player, statsBomb(player.name()));
+      savePlayerBeforeTheMigration(database, player, statsBomb(player.name()));
     }
     store.saveSquadMembership(messiInArgentina);
     store.saveSquadMembership(mbappeInFrance);
@@ -165,7 +169,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     POSTGRES.migrate(database);
 
     List<SquadMembership> takenOutWithMbappe =
-        store.replaceMatchSquads(finalReference, List.of(messiInArgentina));
+        store.replaceMatchSquads(dated(finalReference), List.of(messiInArgentina));
     assertThat(
             List.of(
                 takenOutWithMbappe,
@@ -203,7 +207,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     store.saveMatch(againstFulham, arsenalFulham);
     store.saveMatch(againstChelsea, arsenalChelsea);
     Player jorginho = new Player(uuid(8), "Jorginho", null, null);
-    store.savePlayer(jorginho, statsBomb("3961"));
+    savePlayerBeforeTheMigration(database, jorginho, statsBomb("3961"));
     SquadMembership atArsenal = new SquadMembership(jorginho, arsenal.id(), season.id(), 20, null);
     SquadMembership atChelsea = new SquadMembership(jorginho, chelsea.id(), season.id(), 5, null);
     store.saveSquadMembership(atArsenal);
@@ -217,10 +221,9 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
             store.squad(arsenal.id(), season.id(), new PageRequest(0, 50)).items(),
             store.squad(chelsea.id(), season.id(), new PageRequest(0, 50)).items());
 
-    List<SquadMembership> keptByTheAmbiguousMatch =
-        store.replaceMatchSquads(arsenalFulham, List.of());
+    List<SquadMembership> keptByTheAmbiguousMatch = store.removeMatchSquads(arsenalFulham);
     List<SquadMembership> removedOnceLinkedAgain =
-        store.replaceMatchSquads(arsenalChelsea, List.of(atChelsea));
+        store.replaceMatchSquads(dated(arsenalChelsea), List.of(atChelsea));
 
     assertThat(
             List.of(
@@ -231,34 +234,111 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
                 store.squad(chelsea.id(), season.id(), new PageRequest(0, 50)).items()))
         .containsExactly(
             List.of(List.of(atArsenal), List.of(atChelsea)),
-            List.of(),
+            List.of(atArsenal),
             List.of(atArsenal),
             0L,
             List.of(atChelsea));
   }
 
   @Test
+  void migrationCountsWhatTheCatalogKnewAsGivenByTheMostRecentMatchThatBroughtIt() {
+    String database = POSTGRES.newDatabase();
+    POSTGRES.migrate(database, "8");
+    CatalogStore store =
+        new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    final PostgresMatchLinkStore links =
+        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+    store.saveCompetition(worldCup, statsBomb("43"));
+    Season season =
+        new Season(
+            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
+    store.saveSeason(season, statsBomb(WORLD_CUP_2022));
+    Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
+    Team croatia = Team.named(uuid(4), "Croatia", KICK_OFF);
+    for (Team team : List.of(argentina, croatia)) {
+      store.saveTeam(team, statsBomb(team.currentName().name()));
+      store.addTeamToSeason(season.id(), team.id());
+    }
+    ExternalReference semiFinal = statsBomb("3869519");
+    Match semiFinalMatch =
+        new Match(
+            uuid(5),
+            season.id(),
+            argentina.id(),
+            croatia.id(),
+            Instant.parse("2022-12-13T19:00:00Z"),
+            MatchStatus.FINISHED,
+            null);
+    store.saveMatch(semiFinalMatch, semiFinal);
+    Player messi = new Player(uuid(6), LIONEL_MESSI, LocalDate.parse("1987-06-24"), null);
+    savePlayerBeforeTheMigration(database, messi, statsBomb(MESSI));
+    store.saveSquadMembership(new SquadMembership(messi, argentina.id(), season.id(), 10, null));
+    links.save(link(uuid(7), semiFinal, MatchLinkState.LINKED, semiFinalMatch.id(), messi));
+    POSTGRES.migrate(database);
+    DatedMatch groupMatch = new DatedMatch(statsBomb("3857300"), LocalDate.parse("2022-11-22"));
+
+    store.replaceMatchSquads(
+        groupMatch,
+        List.of(
+            new SquadMembership(
+                new Player(messi.id(), "Leo Messi", LocalDate.parse("1987-06-25"), ARGENTINA_NAME),
+                argentina.id(),
+                season.id(),
+                19,
+                "Right Wing")));
+    Player afterTheOlderMatch = store.player(messi.id()).orElseThrow();
+    store.replaceMatchSquads(
+        new DatedMatch(statsBomb("3869685"), LocalDate.parse(FINAL_DATE)),
+        List.of(
+            new SquadMembership(
+                new Player(messi.id(), "Lionel Andrés Messi", null, null),
+                argentina.id(),
+                season.id(),
+                null,
+                null)));
+
+    assertThat(
+            List.of(
+                afterTheOlderMatch,
+                store.player(messi.id()).orElseThrow(),
+                store.squad(argentina.id(), season.id(), new PageRequest(0, 50)).items().stream()
+                    .map(membership -> membership.shirtNumber() + " " + membership.position())
+                    .toList()))
+        .containsExactly(
+            new Player(messi.id(), LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA_NAME),
+            new Player(
+                messi.id(), "Lionel Andrés Messi", LocalDate.parse("1987-06-24"), ARGENTINA_NAME),
+            List.of("10 Right Wing"));
+  }
+
+  @Test
   void linkThatTakesOutThePlayerWaitsForTheLinkThatBringsHimAndKeepsHim() throws Exception {
     Concurrent squads = concurrentSquads();
-    squads.store().replaceMatchSquads(statsBomb("m1"), List.of(squads.member()));
+    squads.store().replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member()));
 
     List<Object> outcome =
         squads.whileHolding(
-            () -> squads.store().replaceMatchSquads(statsBomb("m2"), List.of(squads.member())),
-            () -> squads.store().replaceMatchSquads(statsBomb("m1"), List.of()));
+            () ->
+                squads.store().replaceMatchSquads(dated(statsBomb("m2")), List.of(squads.member())),
+            () -> squads.store().removeMatchSquads(statsBomb("m1")));
 
-    assertThat(outcome).containsExactly(List.of(), List.of(), List.of(squads.member()));
+    assertThat(outcome)
+        .containsExactly(List.of(), List.of(squads.member()), List.of(squads.member()));
   }
 
   @Test
   void linkThatBringsThePlayerWaitsForTheLinkThatTakesHimOutAndKeepsHim() throws Exception {
     Concurrent squads = concurrentSquads();
-    squads.store().replaceMatchSquads(statsBomb("m1"), List.of(squads.member()));
+    squads.store().replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member()));
 
     List<Object> outcome =
         squads.whileHolding(
-            () -> squads.store().replaceMatchSquads(statsBomb("m1"), List.of()),
-            () -> squads.store().replaceMatchSquads(statsBomb("m2"), List.of(squads.member())));
+            () -> squads.store().removeMatchSquads(statsBomb("m1")),
+            () ->
+                squads
+                    .store()
+                    .replaceMatchSquads(dated(statsBomb("m2")), List.of(squads.member())));
 
     assertThat(outcome)
         .containsExactly(List.of(squads.member()), List.of(), List.of(squads.member()));
@@ -267,7 +347,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
   @Test
   void deletingThePlayerWaitsForTheLinkThatBringsHimAndRemovesWhatItBrought() throws Exception {
     Concurrent squads = concurrentSquads();
-    squads.store().replaceMatchSquads(statsBomb("m1"), List.of(squads.member()));
+    squads.store().replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member()));
 
     assertThat(deletingThePlayerWhileLinking(squads)).containsExactly(List.of(), true, List.of());
   }
@@ -281,7 +361,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
 
   private static List<Object> deletingThePlayerWhileLinking(Concurrent squads) throws Exception {
     return squads.whileHolding(
-        () -> squads.store().replaceMatchSquads(statsBomb("m2"), List.of(squads.member())),
+        () -> squads.store().replaceMatchSquads(dated(statsBomb("m2")), List.of(squads.member())),
         () -> squads.store().delete(Entity.PLAYER, squads.member().player().id()));
   }
 
@@ -291,8 +371,9 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
 
     List<Object> outcome =
         squads.whileHolding(
-            () -> squads.store().replaceMatchSquads(statsBomb("m1"), List.of(squads.member())),
-            () -> squads.store().replaceMatchSquads(statsBomb("m1"), List.of()));
+            () ->
+                squads.store().replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member())),
+            () -> squads.store().removeMatchSquads(statsBomb("m1")));
 
     assertThat(outcome).containsExactly(List.of(), List.of(squads.member()), List.of());
   }
@@ -309,16 +390,17 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
           new SquadMembership(
               player, squads.member().team(), squads.member().season(), number + 1, null));
     }
-    store.replaceMatchSquads(statsBomb("m9"), List.of(squad.get(2)));
+    store.replaceMatchSquads(dated(statsBomb("m9")), List.of(squad.get(2)));
 
     List<Object> outcome =
         squads.whileHolding(
-            () -> store.replaceMatchSquads(statsBomb("mW"), List.of(squad.get(0))),
-            () -> store.replaceMatchSquads(statsBomb("mX"), squad),
+            () -> store.replaceMatchSquads(dated(statsBomb("mW")), List.of(squad.get(0))),
+            () -> store.replaceMatchSquads(dated(statsBomb("mX")), squad),
             () -> {
-              store.replaceMatchSquads(statsBomb("mZ"), List.of(squad.get(1)));
+              store.replaceMatchSquads(dated(statsBomb("mZ")), List.of(squad.get(1)));
               return async(() ->
-                  store.replaceMatchSquads(statsBomb("mY"), List.of(squad.get(1), squad.get(2))));
+                  store.replaceMatchSquads(
+                      dated(statsBomb("mY")), List.of(squad.get(1), squad.get(2))));
             });
 
     assertThat(outcome).containsExactly(List.of(), List.of(), List.of(), squad);
@@ -328,13 +410,13 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
   void deletingThePlayerAndRelinkingHisMatchWhileAnotherLinkHoldsHimAllCommit() throws Exception {
     Concurrent squads = concurrentSquads();
     CatalogStore store = squads.store();
-    store.replaceMatchSquads(statsBomb("m1"), List.of(squads.member()));
+    store.replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member()));
 
     List<Object> outcome =
         squads.whileHolding(
-            () -> store.replaceMatchSquads(statsBomb("m2"), List.of(squads.member())),
+            () -> store.replaceMatchSquads(dated(statsBomb("m2")), List.of(squads.member())),
             () -> store.delete(Entity.PLAYER, squads.member().player().id()),
-            () -> async(() -> store.replaceMatchSquads(statsBomb("m1"), List.of())));
+            () -> async(() -> store.removeMatchSquads(statsBomb("m1"))));
 
     assertThat(outcome).containsExactly(List.of(), true, List.of(), List.of());
   }
@@ -393,7 +475,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
   private static List<Object> deletingWhileLinking(
       Concurrent squads, Runnable linkSaves, Entity entity, UUID id) throws Exception {
     CatalogStore store = squads.store();
-    store.replaceMatchSquads(statsBomb("m1"), List.of(squads.member()));
+    store.replaceMatchSquads(dated(statsBomb("m1")), List.of(squads.member()));
     CountDownLatch saved = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     final CompletableFuture<List<SquadMembership>> link =
@@ -402,7 +484,7 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
               linkSaves.run();
               saved.countDown();
               Concurrent.awaitQuietly(release);
-              return store.replaceMatchSquads(statsBomb("m2"), List.of(squads.member()));
+              return store.replaceMatchSquads(dated(statsBomb("m2")), List.of(squads.member()));
             }));
     assertThat(saved.await(30, TimeUnit.SECONDS)).isTrue();
     CompletableFuture<Boolean> deleted = async(() -> store.delete(entity, id));
@@ -497,12 +579,12 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     store.saveCompetition(worldCup, statsBomb("43"));
     Season season =
         new Season(
-            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse("2022-12-18"));
+            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
     store.saveSeason(season, statsBomb(WORLD_CUP_2022));
-    Team argentina = Team.named(uuid(3), "Argentina", KICK_OFF);
+    Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
     store.saveTeam(argentina, statsBomb(ARGENTINA));
     store.addTeamToSeason(season.id(), argentina.id());
-    Player messi = new Player(uuid(8), "Lionel Messi", null, null);
+    Player messi = new Player(uuid(8), LIONEL_MESSI, null, null);
     store.savePlayer(messi, statsBomb(MESSI));
     return new Concurrent(
         database, store, new SquadMembership(messi, argentina.id(), season.id(), 10, null));
@@ -602,5 +684,29 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
       linked.add(new LinkedEntity(Entity.PLAYER, player.id()));
     }
     return new MatchLink(id, batchOf(match), state, null, linked, List.of(), KICK_OFF);
+  }
+
+  private static void savePlayerBeforeTheMigration(
+      String database, Player player, ExternalReference reference) {
+    JdbcClient sql = JdbcClient.create(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    sql.sql(
+            "insert into players (id, name, date_of_birth, nationality)"
+                + " values (:id, :name, :dateOfBirth, :nationality)")
+        .param("id", player.id())
+        .param("name", player.name())
+        .param("dateOfBirth", player.dateOfBirth())
+        .param("nationality", player.nationality())
+        .update();
+    sql.sql(
+            "insert into external_references (entity_type, data_provider, external_id, entity_id)"
+                + " values ('player', :dataProvider, :externalId, :id)")
+        .param("dataProvider", reference.dataProvider())
+        .param("externalId", reference.id())
+        .param("id", player.id())
+        .update();
+  }
+
+  private static DatedMatch dated(ExternalReference match) {
+    return new DatedMatch(match, LocalDate.parse("2025-08-16"));
   }
 }

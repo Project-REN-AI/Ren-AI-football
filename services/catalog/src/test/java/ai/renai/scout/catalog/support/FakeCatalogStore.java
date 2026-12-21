@@ -5,6 +5,7 @@ import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogWriteConflict;
 import ai.renai.scout.catalog.domain.Competition;
+import ai.renai.scout.catalog.domain.DatedMatch;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.Page;
@@ -22,11 +23,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /** In-memory {@link CatalogStore}. */
 public final class FakeCatalogStore implements CatalogStore {
@@ -205,28 +208,110 @@ public final class FakeCatalogStore implements CatalogStore {
 
   @Override
   public synchronized List<SquadMembership> replaceMatchSquads(
-      ExternalReference match, List<SquadMembership> squad) {
+      DatedMatch match, List<SquadMembership> squad) {
+    return replace(match.reference(), match, squad);
+  }
+
+  @Override
+  public synchronized List<SquadMembership> removeMatchSquads(ExternalReference match) {
+    return replace(match, null, List.of());
+  }
+
+  private List<SquadMembership> replace(
+      ExternalReference match, @Nullable DatedMatch dated, List<SquadMembership> squad) {
     return atomically(() -> {
-      Set<SquadKey> before = new HashSet<>();
+      Set<SquadKey> touched = new HashSet<>();
       broughtMemberships.removeIf(brought -> {
-        boolean ofMatch = brought.match().equals(match);
+        boolean ofMatch = brought.match().reference().equals(match);
         if (ofMatch) {
-          before.add(brought.key());
+          touched.add(brought.key());
         }
         return ofMatch;
       });
-      for (SquadMembership membership : squad) {
-        saveSquadMembership(membership);
-        broughtMemberships.add(new BroughtMembership(keyOf(membership), match));
-      }
-      List<SquadMembership> removed = new ArrayList<>();
-      for (SquadKey key : before) {
-        if (broughtMemberships.stream().noneMatch(brought -> brought.key().equals(key))) {
-          removed.add(withPlayerAsSaved(squadMemberships.remove(key)));
+      final Set<SquadKey> before = new HashSet<>(touched);
+      Map<SquadKey, SquadMembership> brought = new LinkedHashMap<>();
+      squad.forEach(membership -> brought.put(keyOf(membership), membership));
+      for (SquadMembership membership : brought.values()) {
+        SquadKey key = keyOf(membership);
+        if (!squadMemberships.containsKey(key)) {
+          saveSquadMembership(membership);
         }
+        broughtMemberships.add(
+            new BroughtMembership(
+                key,
+                Objects.requireNonNull(dated),
+                membership.player(),
+                membership.shirtNumber(),
+                membership.position()));
+        touched.add(key);
       }
-      return removed;
+      touched.stream().map(SquadKey::player).distinct().forEach(this::describeAsTheMostRecent);
+      List<SquadKey> takenOut =
+          before.stream()
+              .filter(key -> broughtMemberships.stream().noneMatch(each -> each.key().equals(key)))
+              .toList();
+      List<SquadMembership> left = new ArrayList<>();
+      for (SquadKey key : takenOut) {
+        left.add(withPlayerAsSaved(squadMemberships.remove(key)));
+      }
+      touched.stream().filter(squadMemberships::containsKey).forEach(this::takeTheMostRecent);
+      before.stream()
+          .filter(key -> !brought.containsKey(key) && squadMemberships.containsKey(key))
+          .forEach(key -> left.add(withPlayerAsSaved(squadMemberships.get(key))));
+      return left;
     });
+  }
+
+  private void describeAsTheMostRecent(UUID player) {
+    List<Player> mostRecentFirst =
+        broughtMemberships.stream()
+            .filter(brought -> brought.key().player().equals(player))
+            .sorted(Comparator.comparing(BroughtMembership::match).reversed())
+            .map(BroughtMembership::player)
+            .toList();
+    playerTable
+        .byId(player)
+        .ifPresent(saved ->
+            playerTable.replace(
+                player,
+                new Player(
+                    player,
+                    mostRecentFirst.stream().findFirst().map(Player::name).orElse(saved.name()),
+                    mostRecentFirst.stream()
+                        .map(Player::dateOfBirth)
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(saved.dateOfBirth()),
+                    mostRecentFirst.stream()
+                        .map(Player::nationality)
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(saved.nationality()))));
+  }
+
+  private void takeTheMostRecent(SquadKey key) {
+    List<BroughtMembership> mostRecentFirst =
+        broughtMemberships.stream()
+            .filter(brought -> brought.key().equals(key))
+            .sorted(Comparator.comparing(BroughtMembership::match).reversed())
+            .toList();
+    SquadMembership saved = squadMemberships.get(key);
+    squadMemberships.put(
+        key,
+        new SquadMembership(
+            saved.player(),
+            saved.team(),
+            saved.season(),
+            mostRecentFirst.stream()
+                .map(BroughtMembership::shirtNumber)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(saved.shirtNumber()),
+            mostRecentFirst.stream()
+                .map(BroughtMembership::position)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(saved.position())));
   }
 
   private static SquadKey keyOf(SquadMembership membership) {
@@ -398,7 +483,12 @@ public final class FakeCatalogStore implements CatalogStore {
 
   private record SquadKey(UUID player, UUID team, UUID season) {}
 
-  private record BroughtMembership(SquadKey key, ExternalReference match) {}
+  private record BroughtMembership(
+      SquadKey key,
+      DatedMatch match,
+      Player player,
+      @Nullable Integer shirtNumber,
+      @Nullable String position) {}
 
   private static final class Entities<E> {
 
@@ -428,6 +518,10 @@ public final class FakeCatalogStore implements CatalogStore {
       }
       rows.put(id, entity);
       references.put(reference, id);
+    }
+
+    void replace(UUID id, E entity) {
+      rows.put(id, entity);
     }
 
     void remove(UUID id) {

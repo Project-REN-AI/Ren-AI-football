@@ -35,6 +35,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class MatchLinkingTest {
 
+  private static final String SPAIN = "Spain";
+  private static final String LEO_MESSI = "Leo Messi";
+  private static final String MESSI_BIRTH_DATE = "1987-06-24";
   private static final String FOOTBALL_DATA = "football-data";
   private static final String STATSBOMB_PROVIDER = "statsbomb";
   private static final String WC = "WC";
@@ -61,6 +64,7 @@ class MatchLinkingTest {
           LocalDate.parse("2022-12-18"));
   private static final Instant FINAL_KICK_OFF = Instant.parse("2022-12-18T15:00:00Z");
   private static final String FINAL_STATSBOMB_KICK_OFF = "2022-12-18T16:00:00Z";
+  private static final LocalDate SEMI_FINAL_DATE = LocalDate.parse("2022-12-13");
   private static final LocalDate FINAL_2018_DATE = LocalDate.parse("2018-07-15");
   private static final Instant FINAL_2018_KICK_OFF = Instant.parse("2018-07-15T15:00:00Z");
   private static final SourceEdition EDITION_2022 = edition("106");
@@ -119,10 +123,12 @@ class MatchLinkingTest {
   private static final ExternalReference SEMI_FINAL = statsBombReference("3869519");
   private static final RawMatch RAW_SEMI_FINAL_WITH_MESSI =
       withSquads(
-          rawMatch(LocalDate.parse("2022-12-13"), "2022-12-13T19:00:00Z", SB_ARGENTINA, SB_CROATIA),
+          rawMatch(SEMI_FINAL_DATE, "2022-12-13T19:00:00Z", SB_ARGENTINA, SB_CROATIA),
           List.of(member(SB_MESSI, 10, RIGHT_WING)),
           List.of());
   private static final String LEFT_CENTER_MIDFIELD = "Left Center Midfield";
+  private static final String CENTER_FORWARD = "Center Forward";
+  private static final ExternalReference SAME_DAY_AS_THE_SEMI_FINAL = statsBombReference("3869520");
   private static final RawMatch RAW_FINAL_WITH_SQUADS =
       withSquads(
           RAW_FINAL,
@@ -638,7 +644,7 @@ class MatchLinkingTest {
             SB_CROATIA,
             FINAL_2018_DATE,
             FINAL_2018_DATE,
-            List.of(member(SB_GRIEZMANN, 7, "Center Forward")),
+            List.of(member(SB_GRIEZMANN, 7, CENTER_FORWARD)),
             List.of()));
     source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
     MatchLink first = linking.link(batchOf(EDITION_2018, FINAL_2018));
@@ -703,8 +709,8 @@ class MatchLinkingTest {
   void updatesTheNameOfThePlayerTheCatalogHasAndKeepsWhatTheSourceOmits() {
     syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
     UUID known = ids.next();
-    LocalDate born = LocalDate.parse("1987-06-24");
-    store.savePlayer(new Player(known, "Leo Messi", born, ARGENTINA), SB_MESSI.reference());
+    LocalDate born = LocalDate.parse(MESSI_BIRTH_DATE);
+    store.savePlayer(new Player(known, LEO_MESSI, born, ARGENTINA), SB_MESSI.reference());
     ProvidedPlayer omitting = new ProvidedPlayer(SB_MESSI.reference(), LIONEL_MESSI, null, null);
     source.keep(
         EDITION_2022, FINAL, withSquads(RAW_FINAL, List.of(member(omitting, 10, null)), List.of()));
@@ -727,25 +733,282 @@ class MatchLinkingTest {
     syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
     UUID known = ids.next();
     store.savePlayer(
-        new Player(known, "Leo Messi", LocalDate.parse("1987-06-25"), "Spain"),
-        SB_MESSI.reference());
+        new Player(known, LEO_MESSI, LocalDate.parse("1987-06-25"), SPAIN), SB_MESSI.reference());
     ProvidedPlayer giving =
         new ProvidedPlayer(
-            SB_MESSI.reference(), LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA);
+            SB_MESSI.reference(), LIONEL_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), ARGENTINA);
     source.keep(
         EDITION_2022, FINAL, withSquads(RAW_FINAL, List.of(member(giving, 10, null)), List.of()));
 
     linking.link(batchOf(EDITION_2022, FINAL));
 
     assertThat(store.playerReferencedBy(SB_MESSI.reference()))
-        .contains(new Player(known, LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA));
+        .contains(new Player(known, LIONEL_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), ARGENTINA));
+  }
+
+  @ParameterizedTest
+  @MethodSource("ordersOfTheMatchesOfMessi")
+  void takesEachValueOfThePlayerAndOfHisSquadsFromTheMostRecentMatchThatGivesItInAnyOrder(
+      List<Integer> order) {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+
+    order.forEach(index -> linking.link(batches.get(index)));
+
+    Player messi = player(SB_MESSI);
+    assertThat(
+            List.of(
+                messi,
+                store.playerSquads(messi.id(), ALL).items().stream()
+                    .map(membership ->
+                        List.of(
+                            membership.season().startDate().getYear(),
+                            membership.teamName(),
+                            String.valueOf(membership.shirtNumber()),
+                            String.valueOf(membership.position())))
+                    .toList()))
+        .containsExactly(
+            new Player(messi.id(), SB_MESSI.name(), LocalDate.parse(MESSI_BIRTH_DATE), ARGENTINA),
+            List.of(
+                List.of(2022, ARGENTINA, "10", CENTER_FORWARD),
+                List.of(2018, ARGENTINA, "19", "Center Attacking Midfield")));
+  }
+
+  private static Stream<List<Integer>> ordersOfTheMatchesOfMessi() {
+    return orders(List.of(0, 1, 2, 3)).stream();
+  }
+
+  private static List<List<Integer>> orders(List<Integer> items) {
+    if (items.isEmpty()) {
+      return List.of(List.of());
+    }
+    List<List<Integer>> orders = new ArrayList<>();
+    for (Integer first : items) {
+      List<Integer> rest = items.stream().filter(item -> !item.equals(first)).toList();
+      for (List<Integer> order : orders(rest)) {
+        List<Integer> whole = new ArrayList<>(List.of(first));
+        whole.addAll(order);
+        orders.add(whole);
+      }
+    }
+    return orders;
+  }
+
+  private List<IngestionBatchIngested> keepTheMatchesOfMessi() {
+    source.keep(
+        EDITION_2022,
+        SEMI_FINAL,
+        withSquads(
+            rawMatch(SEMI_FINAL_DATE, "2022-12-13T19:00:00Z", SB_ARGENTINA, SB_CROATIA),
+            List.of(
+                member(
+                    new ProvidedPlayer(
+                        SB_MESSI.reference(), LEO_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), SPAIN),
+                    10,
+                    RIGHT_WING)),
+            List.of()));
+    source.keep(
+        EDITION_2022,
+        SAME_DAY_AS_THE_SEMI_FINAL,
+        withSquads(
+            rawMatch(SEMI_FINAL_DATE, "2022-12-13T15:00:00Z", SB_ARGENTINA, SB_MOROCCO),
+            List.of(
+                member(
+                    new ProvidedPlayer(SB_MESSI.reference(), LIONEL_MESSI, null, ARGENTINA),
+                    null,
+                    CENTER_FORWARD)),
+            List.of()));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(
+            RAW_FINAL,
+            List.of(
+                member(
+                    new ProvidedPlayer(SB_MESSI.reference(), SB_MESSI.name(), null, null),
+                    null,
+                    null)),
+            List.of()));
+    source.keep(
+        EDITION_2018,
+        FINAL_2018,
+        new RawMatch(
+            FINAL_2018_DATE,
+            FINAL_2018_KICK_OFF,
+            SB_ARGENTINA,
+            SB_FRANCE,
+            FINAL_2018_DATE,
+            FINAL_2018_DATE,
+            List.of(
+                member(
+                    new ProvidedPlayer(
+                        SB_MESSI.reference(), "Messi", LocalDate.parse("1987-06-25"), "Italy"),
+                    19,
+                    "Center Attacking Midfield")),
+            List.of()));
+    return List.of(
+        batchOf(EDITION_2022, SEMI_FINAL),
+        batchOf(EDITION_2022, SAME_DAY_AS_THE_SEMI_FINAL),
+        batchOf(EDITION_2022, FINAL),
+        batchOf(EDITION_2018, FINAL_2018));
+  }
+
+  @Test
+  void relinkingTheMostRecentMatchWithoutThePlayerGivesHimTheValuesOfTheNextOneThatBringsHim() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+    batches.forEach(linking::link);
+    Player before = player(SB_MESSI);
+    UUID argentina = store.teamReferencedBy(SB_ARGENTINA.reference()).orElseThrow().id();
+    List<Owner> owners =
+        List.of(Owner.of(Entity.PLAYER, before.id()), Owner.of(Entity.TEAM, argentina));
+    owners.forEach(owner -> cache.fill((Miss) cache.lookup(owner, CACHED_READ), "{}"));
+    source.keep(
+        EDITION_2022,
+        SAME_DAY_AS_THE_SEMI_FINAL,
+        rawMatch(SEMI_FINAL_DATE, "2022-12-13T15:00:00Z", SB_ARGENTINA, SB_MOROCCO));
+
+    linking.link(batches.get(1));
+
+    assertThat(
+            List.of(
+                player(SB_MESSI),
+                squadOf2022(before),
+                owners.stream()
+                    .map(owner -> cache.lookup(owner, CACHED_READ) instanceof Miss)
+                    .toList()))
+        .containsExactly(
+            new Player(before.id(), SB_MESSI.name(), LocalDate.parse(MESSI_BIRTH_DATE), SPAIN),
+            List.of("10 " + RIGHT_WING),
+            List.of(true, true));
+  }
+
+  @Test
+  void relinkingTheMostRecentMatchWithoutThePlayerGivesHimTheNameOfTheNextOneThatBringsHim() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+    batches.forEach(linking::link);
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+
+    linking.link(batches.get(2));
+
+    assertThat(player(SB_MESSI).name()).isEqualTo(LIONEL_MESSI);
+  }
+
+  @Test
+  void failedLinkOfTheMostRecentMatchGivesThePlayerTheValuesOfTheNextOneThatBringsHim() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+    linking.link(batches.get(0));
+    linking.link(batches.get(1));
+    source.failNext(3, unreachable);
+
+    MatchLink failed = linking.link(batches.get(1));
+
+    Player messi = player(SB_MESSI);
+    assertThat(List.of(failed.state(), messi.name(), String.valueOf(messi.nationality())))
+        .containsExactly(MatchLinkState.FAILED, LEO_MESSI, SPAIN);
+  }
+
+  @Test
+  void relinkingTheMatchOnAnEarlierDateGivesThePlayerTheValuesOfTheMostRecentOneNow() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+    linking.link(batches.get(0));
+    linking.link(batches.get(1));
+    source.keep(
+        EDITION_2022,
+        SAME_DAY_AS_THE_SEMI_FINAL,
+        withSquads(
+            rawMatch(
+                LocalDate.parse("2022-12-12"), "2022-12-12T15:00:00Z", SB_ARGENTINA, SB_MOROCCO),
+            List.of(
+                member(
+                    new ProvidedPlayer(SB_MESSI.reference(), "Corrected Messi", null, null),
+                    null,
+                    null)),
+            List.of()));
+
+    linking.link(batches.get(1));
+
+    assertThat(player(SB_MESSI).name()).isEqualTo(LEO_MESSI);
+  }
+
+  @Test
+  void evictsTheCachedReadsOfEveryTeamOfThePlayerWhoseNameTheMostRecentMatchChanges() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    List<IngestionBatchIngested> batches = keepTheMatchesOfMessi();
+    source.keep(
+        EDITION_2022,
+        SEMI_FINAL,
+        withSquads(
+            rawMatch(SEMI_FINAL_DATE, "2022-12-13T19:00:00Z", SB_ARGENTINA, SB_CROATIA),
+            List.of(),
+            List.of(
+                member(
+                    new ProvidedPlayer(SB_MESSI.reference(), LEO_MESSI, null, SPAIN),
+                    10,
+                    RIGHT_WING))));
+    linking.link(batches.get(0));
+    UUID croatia = store.teamReferencedBy(SB_CROATIA.reference()).orElseThrow().id();
+    Owner owner = Owner.of(Entity.TEAM, croatia);
+    cache.fill((Miss) cache.lookup(owner, CACHED_READ), "{}");
+
+    linking.link(batches.get(2));
+
+    assertThat(List.of(player(SB_MESSI).name(), cache.lookup(owner, CACHED_READ) instanceof Miss))
+        .containsExactly(SB_MESSI.name(), true);
+  }
+
+  @Test
+  void evictsTheCachedReadsOfEveryTeamOfThePlayerWhoseNameTheFailedLinkTakesBack() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(
+        EDITION_2018,
+        FINAL_2018,
+        new RawMatch(
+            FINAL_2018_DATE,
+            FINAL_2018_KICK_OFF,
+            SB_ARGENTINA,
+            SB_FRANCE,
+            FINAL_2018_DATE,
+            FINAL_2018_DATE,
+            List.of(),
+            List.of(
+                member(new ProvidedPlayer(SB_MESSI.reference(), "Messi", null, null), 19, null))));
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(RAW_FINAL, List.of(member(SB_MESSI, 10, RIGHT_WING)), List.of()));
+    linking.link(batchOf(EDITION_2018, FINAL_2018));
+    linking.link(batchOf(EDITION_2022, FINAL));
+    UUID france = store.teamReferencedBy(SB_FRANCE.reference()).orElseThrow().id();
+    Owner owner = Owner.of(Entity.TEAM, france);
+    cache.fill((Miss) cache.lookup(owner, CACHED_READ), "{}");
+    source.failNext(3, unreachable);
+
+    MatchLink failed = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(
+            List.of(
+                failed.state(),
+                player(SB_MESSI).name(),
+                cache.lookup(owner, CACHED_READ) instanceof Miss))
+        .containsExactly(MatchLinkState.FAILED, "Messi", true);
+  }
+
+  private List<String> squadOf2022(Player player) {
+    return store.playerSquads(player.id(), ALL).items().stream()
+        .filter(membership -> membership.season().startDate().getYear() == 2022)
+        .map(membership -> membership.shirtNumber() + " " + membership.position())
+        .toList();
   }
 
   @Test
   void evictsTheCachedReadsOfThePlayersOfTheSquadsOnceTheLinkIsCommitted() {
     syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
     UUID known = ids.next();
-    store.savePlayer(new Player(known, "Leo Messi", null, null), SB_MESSI.reference());
+    store.savePlayer(new Player(known, LEO_MESSI, null, null), SB_MESSI.reference());
     Owner player = Owner.of(Entity.PLAYER, known);
     cache.fill((Miss) cache.lookup(player, CACHED_READ), "{}");
     boolean cachedBefore = cache.lookup(player, CACHED_READ) instanceof Hit;

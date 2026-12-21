@@ -3,6 +3,7 @@ package ai.renai.scout.catalog.adapter.persistence;
 
 import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
+import ai.renai.scout.catalog.domain.CatalogWriteConflict;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.Match;
@@ -24,6 +25,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,10 +33,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -79,10 +86,17 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static final String SEASON_PARAMETER = "season";
   private static final String TEAM_PARAMETER = "team";
   private static final String PLAYER_PARAMETER = "player";
+  private static final String MATCH_PARAMETER = "match";
   private static final String TEAM_ID = "team_id";
+  private static final String SEASON_ID = "season_id";
   private static final String LIMIT = "limit";
   private static final String OFFSET = "offset";
   private static final String DATA_PROVIDER = "dataProvider";
+  private static final String FOREIGN_KEY_VIOLATION = "23503";
+  private static final Comparator<SquadKey> SQUAD_KEY_ORDER =
+      Comparator.comparing(SquadKey::team)
+          .thenComparing(SquadKey::season)
+          .thenComparing(SquadKey::player);
 
   private final JdbcClient jdbc;
   private final TransactionTemplate writing;
@@ -100,7 +114,27 @@ public final class PostgresCatalogStore implements CatalogStore {
 
   @Override
   public <T> T atomically(Supplier<T> changes) {
-    return Objects.requireNonNull(writing.execute(status -> changes.get()));
+    try {
+      return Objects.requireNonNull(writing.execute(status -> changes.get()));
+    } catch (ConcurrencyFailureException conflict) {
+      throw new CatalogWriteConflict(
+          "Postgres gave up the transaction for a concurrent one", conflict);
+    } catch (DataIntegrityViolationException violation) {
+      if (FOREIGN_KEY_VIOLATION.equals(sqlStateOf(violation))) {
+        throw new CatalogWriteConflict(
+            "a concurrent transaction removed a row this one refers to", violation);
+      }
+      throw violation;
+    }
+  }
+
+  private static @Nullable String sqlStateOf(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SQLException sql) {
+        return sql.getSQLState();
+      }
+    }
+    return null;
   }
 
   @Override
@@ -335,6 +369,119 @@ public final class PostgresCatalogStore implements CatalogStore {
   }
 
   @Override
+  public List<SquadMembership> replaceMatchSquads(
+      ExternalReference match, List<SquadMembership> squad) {
+    return Objects.requireNonNull(
+        writing.execute(status -> {
+          lockTransactionally(
+              "squad_membership_matches " + match.dataProvider() + " " + match.id());
+          List<SquadKey> before =
+              jdbc.sql(
+                      "select team_id, season_id, player_id from squad_membership_matches"
+                          + " where data_provider = :dataProvider and match_external_id = :match")
+                  .param(DATA_PROVIDER, match.dataProvider())
+                  .param(MATCH_PARAMETER, match.id())
+                  .query(PostgresCatalogStore::squadKeyRow)
+                  .list();
+          Map<SquadKey, SquadMembership> brought = new TreeMap<>(SQUAD_KEY_ORDER);
+          for (SquadMembership membership : squad) {
+            brought.put(keyOf(membership), membership);
+          }
+          SortedSet<SquadKey> touched = new TreeSet<>(SQUAD_KEY_ORDER);
+          touched.addAll(before);
+          touched.addAll(brought.keySet());
+          lockSquadKeys(touched);
+          lockSquadMemberships(
+              "(team_id, season_id, player_id) in (select * from unnest(cast(:teams as uuid[]),"
+                  + " cast(:seasons as uuid[]), cast(:players as uuid[])))",
+              Map.of(
+                  "teams", touched.stream().map(SquadKey::team).toArray(UUID[]::new),
+                  "seasons", touched.stream().map(SquadKey::season).toArray(UUID[]::new),
+                  "players", touched.stream().map(SquadKey::player).toArray(UUID[]::new)));
+          jdbc.sql(
+                  "delete from squad_membership_matches"
+                      + " where data_provider = :dataProvider and match_external_id = :match")
+              .param(DATA_PROVIDER, match.dataProvider())
+              .param(MATCH_PARAMETER, match.id())
+              .update();
+          for (SquadMembership membership : brought.values()) {
+            saveSquadMembership(membership);
+            jdbc.sql(
+                    "insert into squad_membership_matches"
+                        + " (team_id, season_id, player_id, data_provider, match_external_id)"
+                        + " values (:team, :season, :player, :dataProvider, :match)"
+                        + " on conflict do nothing")
+                .params(squadKey(membership.team(), membership.season(), membership.player().id()))
+                .param(DATA_PROVIDER, match.dataProvider())
+                .param(MATCH_PARAMETER, match.id())
+                .update();
+          }
+          List<SquadMembership> removed = new ArrayList<>();
+          for (SquadKey key : touched) {
+            if (brought.containsKey(key)) {
+              continue;
+            }
+            jdbc.sql(
+                    "with removed as (delete from squad_memberships sm"
+                        + " where sm.team_id = :team and sm.season_id = :season"
+                        + " and sm.player_id = :player and not exists (select 1"
+                        + " from squad_membership_matches b where b.team_id = sm.team_id"
+                        + " and b.season_id = sm.season_id and b.player_id = sm.player_id)"
+                        + " returning sm.*)"
+                        + " select p.id, p.name, p.date_of_birth, p.nationality, sm.team_id,"
+                        + " sm.season_id, sm.shirt_number, sm.position from removed sm"
+                        + " join players p on p.id = sm.player_id")
+                .params(squadKey(key.team(), key.season(), key.player()))
+                .query(PostgresCatalogStore::squadMembershipRow)
+                .optional()
+                .ifPresent(removed::add);
+          }
+          return removed;
+        }));
+  }
+
+  private void lockSquadKeys(SortedSet<SquadKey> keys) {
+    for (SquadKey key : keys) {
+      lockTransactionally(
+          "squad_memberships " + key.team() + " " + key.season() + " " + key.player());
+    }
+  }
+
+  private void lockSquadMemberships(String rows, Map<String, ?> params) {
+    jdbc.sql(
+            "select 1 from squad_memberships where "
+                + rows
+                + " order by team_id, season_id, player_id for update")
+        .params(params)
+        .query(Integer.class)
+        .list();
+  }
+
+  private void lockTransactionally(String name) {
+    jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:lock, 0))")
+        .param("lock", name)
+        .query(Object.class)
+        .list();
+  }
+
+  private static Map<String, Object> squadKey(UUID team, UUID season, UUID player) {
+    return Map.of(TEAM_PARAMETER, team, SEASON_PARAMETER, season, PLAYER_PARAMETER, player);
+  }
+
+  private static SquadKey squadKeyRow(ResultSet row, int number) throws SQLException {
+    return new SquadKey(
+        row.getObject(TEAM_ID, UUID.class),
+        row.getObject(SEASON_ID, UUID.class),
+        row.getObject("player_id", UUID.class));
+  }
+
+  private static SquadKey keyOf(SquadMembership membership) {
+    return new SquadKey(membership.team(), membership.season(), membership.player().id());
+  }
+
+  private record SquadKey(UUID team, UUID season, UUID player) {}
+
+  @Override
   public Page<SquadMembership> squad(UUID team, UUID season, PageRequest request) {
     return page(
         SQUAD_COLUMNS
@@ -467,9 +614,15 @@ public final class PostgresCatalogStore implements CatalogStore {
   public boolean delete(Entity entity, UUID id) {
     return Boolean.TRUE.equals(
         writing.execute(status -> {
+          jdbc.sql("select 1 from " + table(entity) + " where id = :id for update")
+              .param(ID, id)
+              .query(Integer.class)
+              .list();
           if (inUse(entity, id)) {
             return false;
           }
+          squadColumnOf(entity)
+              .ifPresent(column -> lockSquadMemberships(column + " = :id", Map.of(ID, id)));
           for (String dependent : dependentsOf(entity)) {
             jdbc.sql("delete from " + dependent).param(ID, id).update();
           }
@@ -501,14 +654,30 @@ public final class PostgresCatalogStore implements CatalogStore {
   private static List<String> dependentsOf(Entity entity) {
     return switch (entity) {
       case SEASON ->
-          List.of("squad_memberships where season_id = :id", "season_teams where season_id = :id");
+          List.of(
+              "squad_membership_matches where season_id = :id",
+              "squad_memberships where season_id = :id",
+              "season_teams where season_id = :id");
       case TEAM ->
           List.of(
+              "squad_membership_matches where team_id = :id",
               "squad_memberships where team_id = :id",
               "season_teams where team_id = :id",
               "team_names where team_id = :id");
-      case PLAYER -> List.of("squad_memberships where player_id = :id");
+      case PLAYER ->
+          List.of(
+              "squad_membership_matches where player_id = :id",
+              "squad_memberships where player_id = :id");
       case COMPETITION, MATCH -> List.of();
+    };
+  }
+
+  private static Optional<String> squadColumnOf(Entity entity) {
+    return switch (entity) {
+      case SEASON -> Optional.of(SEASON_ID);
+      case TEAM -> Optional.of(TEAM_ID);
+      case PLAYER -> Optional.of("player_id");
+      case COMPETITION, MATCH -> Optional.empty();
     };
   }
 
@@ -637,7 +806,7 @@ public final class PostgresCatalogStore implements CatalogStore {
     return new SquadMembership(
         playerRow(row, number),
         row.getObject(TEAM_ID, UUID.class),
-        row.getObject("season_id", UUID.class),
+        row.getObject(SEASON_ID, UUID.class),
         row.getObject("shirt_number", Integer.class),
         row.getString("position"));
   }
@@ -656,7 +825,7 @@ public final class PostgresCatalogStore implements CatalogStore {
     MatchResult.Goals regularTime = goals(row, "regular_time");
     return new Match(
         row.getObject(ID, UUID.class),
-        row.getObject("season_id", UUID.class),
+        row.getObject(SEASON_ID, UUID.class),
         row.getObject("home_team_id", UUID.class),
         row.getObject("away_team_id", UUID.class),
         row.getObject("starts_at", OffsetDateTime.class).toInstant(),

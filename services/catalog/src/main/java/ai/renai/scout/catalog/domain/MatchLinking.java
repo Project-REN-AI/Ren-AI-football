@@ -30,16 +30,20 @@ import java.util.function.Supplier;
  * is linked to, given the name the Data Provider gives it now and the date of birth and nationality
  * it gives, keeping what the catalog knows when it gives none, or a new player with that reference;
  * each {@link SquadMembership} of the player in that team and season takes the shirt number and
- * position of the match. Linking the same batch again leaves the catalog as it was. It never takes
- * the {@link CatalogLock}, and each change it commits is told, after the commit, as {@link
- * CatalogChanged}. Reading the Raw Records is tried up to three times, waiting between tries for a
- * backoff that doubles each time.
+ * position of the match. The squad memberships the match brings replace those it brought before,
+ * and a link that is neither {@code LINKED} nor {@code CREATED} brings none; a membership that no
+ * match brings any more is removed, and its player kept. Linking the same batch again leaves the
+ * catalog as it was. It never takes the {@link CatalogLock}, and each change it commits is told,
+ * after the commit, as {@link CatalogChanged}. Reading the Raw Records is tried up to three times,
+ * and so is committing the link when the {@link CatalogStore} gives it up for a {@link
+ * CatalogWriteConflict}, waiting between tries for a backoff that doubles each time.
  */
 public final class MatchLinking {
 
   private static final String SAME_TEAM = "same-team";
   private static final int ENTITIES_PER_READ = 200;
   private static final int READ_ATTEMPTS = 3;
+  private static final int COMMIT_ATTEMPTS = 3;
   private static final ZoneOffset WESTERNMOST = ZoneOffset.ofHours(-12);
   private static final ZoneOffset EASTERNMOST = ZoneOffset.ofHours(14);
 
@@ -92,13 +96,18 @@ public final class MatchLinking {
   /**
    * Links the match of {@code batch} and returns its {@link MatchLink}, kept together with the
    * changes to the catalog: {@code CREATED} when the match was created, {@code LINKED} when the
-   * catalog had it, {@code UNLINKED} with the reason, changing nothing, when the edition is not
-   * mapped, the mapped competition is not in the catalog, two or more seasons, teams or matches
+   * catalog had it, {@code UNLINKED} with the reason, changing nothing else, when the edition is
+   * not mapped, the mapped competition is not in the catalog, two or more seasons, teams or matches
    * could be the one, or, with the code {@code same-team} and the name of the team of the season it
    * would land on, a side would add to the season a team whose normalized name the season already
-   * has or both sides would land on one team, and {@code FAILED} with the reason, changing nothing,
-   * when {@code source} cannot describe the match in any of the three tries or the thread is
-   * interrupted while it waits to try again, whose interrupt flag it then sets again.
+   * has or both sides would land on one team, and {@code FAILED} with the reason, changing nothing
+   * else, when {@code source} cannot describe the match in any of the three tries or the thread is
+   * interrupted while it waits to try again, whose interrupt flag it then sets again. An {@code
+   * UNLINKED} or {@code FAILED} link removes the squad memberships the match brought.
+   *
+   * @throws CatalogWriteConflict if the store gave up the link for a concurrent change in each of
+   *     the three tries, or the thread is interrupted while it waits to try again, whose interrupt
+   *     flag it then sets again; nothing is kept then
    */
   public MatchLink link(IngestionBatchIngested batch) {
     RawMatch raw;
@@ -114,19 +123,55 @@ public final class MatchLinking {
     Instant now = clock.now();
     List<CatalogChanged> changes = new ArrayList<>();
     MatchLink kept =
-        store.atomically(() -> {
+        commit(() -> {
           changes.clear();
-          MatchLink link;
+          Linking linking = new Linking(batch, raw, now, changes);
           try {
-            link = new Linking(batch, raw, now, changes).run();
+            return keep(linking.run(), linking.squad(), changes);
           } catch (UnlinkedMatch unlinked) {
-            link = unresolved(batch, MatchLinkState.UNLINKED, unlinked.reason(), now);
+            return keep(
+                unresolved(batch, MatchLinkState.UNLINKED, unlinked.reason(), now),
+                List.of(),
+                changes);
           }
-          links.save(link);
-          return link;
         });
     changeHandler.handle(changes);
     return kept;
+  }
+
+  private MatchLink commit(Supplier<MatchLink> changes) {
+    Duration backoff = initialBackoff;
+    for (int attempt = 1; attempt < COMMIT_ATTEMPTS; attempt++) {
+      try {
+        return store.atomically(changes);
+      } catch (CatalogWriteConflict conflict) {
+        try {
+          pause.pause(backoff);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          CatalogWriteConflict given =
+              new CatalogWriteConflict(
+                  "the linking was interrupted before committing the link again", interrupted);
+          given.addSuppressed(conflict);
+          throw given;
+        }
+        backoff = backoff.multipliedBy(2);
+      }
+    }
+    return store.atomically(changes);
+  }
+
+  private MatchLink keep(
+      MatchLink link, List<SquadMembership> squad, List<CatalogChanged> changes) {
+    for (SquadMembership removed : store.replaceMatchSquads(link.match(), squad)) {
+      changes.add(CatalogChanged.player(removed.player().id()));
+      store
+          .season(removed.season())
+          .ifPresent(season ->
+              changes.add(CatalogChanged.team(removed.team(), season.id(), season.competition())));
+    }
+    links.save(link);
+    return link;
   }
 
   private RawMatch read(IngestionBatchIngested batch) throws InterruptedException {
@@ -144,7 +189,12 @@ public final class MatchLinking {
 
   private MatchLink failed(IngestionBatchIngested batch, String reason) {
     MatchLink failed = unresolved(batch, MatchLinkState.FAILED, reason, clock.now());
-    links.save(failed);
+    List<CatalogChanged> changes = new ArrayList<>();
+    commit(() -> {
+      changes.clear();
+      return keep(failed, List.of(), changes);
+    });
+    changeHandler.handle(changes);
     return failed;
   }
 
@@ -187,6 +237,7 @@ public final class MatchLinking {
     private final List<CatalogChanged> changes;
     private final List<LinkedEntity> linked = new ArrayList<>();
     private final List<LinkedEntity> created = new ArrayList<>();
+    private final List<SquadMembership> brought = new ArrayList<>();
 
     Linking(IngestionBatchIngested batch, RawMatch raw, Instant now, List<CatalogChanged> changes) {
       this.batch = batch;
@@ -243,6 +294,10 @@ public final class MatchLinking {
       recordSquad(raw.homeSquad(), homeTeam, linkedSeason);
       recordSquad(raw.awaySquad(), awayTeam, linkedSeason);
       return new MatchLink(ids.next(), batch, state, null, linked, created, now);
+    }
+
+    List<SquadMembership> squad() {
+      return brought;
     }
 
     private TeamLanding landing(
@@ -468,10 +523,10 @@ public final class MatchLinking {
       changes.add(CatalogChanged.match(match.id(), season.id(), season.competition()));
     }
 
-    private void recordSquad(List<ProvidedSquadMembership> squad, UUID team, Season season) {
-      for (ProvidedSquadMembership membership : squad) {
+    private void recordSquad(List<ProvidedSquadMembership> provided, UUID team, Season season) {
+      for (ProvidedSquadMembership membership : provided) {
         Player player = recordPlayer(membership.player());
-        store.saveSquadMembership(
+        brought.add(
             new SquadMembership(
                 player, team, season.id(), membership.shirtNumber(), membership.position()));
       }

@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import ai.renai.scout.catalog.domain.CatalogCache.Hit;
 import ai.renai.scout.catalog.domain.CatalogCache.Miss;
@@ -115,11 +116,18 @@ class MatchLinkingTest {
       new ProvidedPlayer(statsBombReference("3009"), "Kylian Mbappé Lottin", null, null);
   private static final ProvidedPlayer SB_GRIEZMANN =
       new ProvidedPlayer(statsBombReference("5487"), "Antoine Griezmann", null, FRANCE);
+  private static final ExternalReference SEMI_FINAL = statsBombReference("3869519");
+  private static final RawMatch RAW_SEMI_FINAL_WITH_MESSI =
+      withSquads(
+          rawMatch(LocalDate.parse("2022-12-13"), "2022-12-13T19:00:00Z", SB_ARGENTINA, SB_CROATIA),
+          List.of(member(SB_MESSI, 10, RIGHT_WING)),
+          List.of());
+  private static final String LEFT_CENTER_MIDFIELD = "Left Center Midfield";
   private static final RawMatch RAW_FINAL_WITH_SQUADS =
       withSquads(
           RAW_FINAL,
           List.of(member(SB_MESSI, 10, RIGHT_WING)),
-          List.of(member(SB_MBAPPE, null, null), member(SB_GRIEZMANN, 7, "Left Center Midfield")));
+          List.of(member(SB_MBAPPE, null, null), member(SB_GRIEZMANN, 7, LEFT_CENTER_MIDFIELD)));
 
   private final FakeClock clock = new FakeClock(NOW);
   private final FakeCatalogStore store = new FakeCatalogStore();
@@ -764,6 +772,186 @@ class MatchLinkingTest {
                 store.playerReferencedBy(SB_MESSI.reference()),
                 squadSnapshot(worldCup)))
         .containsExactly(MatchLinkState.UNLINKED, Optional.empty(), before);
+  }
+
+  @Test
+  void relinkingTheMatchWithTheCorrectedLineupRemovesThePlayerItLostFromTheSquadAndKeepsHim() {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    linking.link(batchOf(EDITION_2022, FINAL));
+    Player mbappe = player(SB_MBAPPE);
+    source.keep(
+        EDITION_2022,
+        FINAL,
+        withSquads(
+            RAW_FINAL,
+            List.of(member(SB_MESSI, 10, RIGHT_WING)),
+            List.of(member(SB_GRIEZMANN, 7, LEFT_CENTER_MIDFIELD))));
+
+    MatchLink relinked = linking.link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    Match match = onlyMatch(season);
+    assertThat(
+            List.of(
+                relinked.state(),
+                squadNames(match.homeTeam(), season),
+                squadNames(match.awayTeam(), season),
+                store.playerSquads(mbappe.id(), ALL).total(),
+                store.player(mbappe.id())))
+        .containsExactly(
+            MatchLinkState.LINKED,
+            List.of(SB_MESSI.name()),
+            List.of(SB_GRIEZMANN.name()),
+            0L,
+            Optional.of(mbappe));
+  }
+
+  @Test
+  void keepsThePlayerTheCorrectedLineupLostWhileAnotherLinkedMatchOfTheSeasonBringsHim() {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    source.keep(EDITION_2022, SEMI_FINAL, RAW_SEMI_FINAL_WITH_MESSI);
+    linking.link(batchOf(EDITION_2022, FINAL));
+    linking.link(batchOf(EDITION_2022, SEMI_FINAL));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+
+    linking.link(batchOf(EDITION_2022, FINAL));
+    List<String> afterTheFinal = squadNames(argentinaTeam(), onlySeason(worldCup, 2022));
+    source.keep(
+        EDITION_2022, SEMI_FINAL, withSquads(RAW_SEMI_FINAL_WITH_MESSI, List.of(), List.of()));
+    linking.link(batchOf(EDITION_2022, SEMI_FINAL));
+
+    assertThat(
+            List.of(
+                afterTheFinal,
+                squadNames(argentinaTeam(), onlySeason(worldCup, 2022)),
+                store.player(player(SB_MESSI).id()).isPresent()))
+        .containsExactly(List.of(SB_MESSI.name()), List.of(), true);
+  }
+
+  @Test
+  void unlinkedLinkTakesOutTheSquadsOfItsMatchAndEvictsTheirCachedReads() {
+    UUID worldCup = withTheFinalAndTheSemiFinalLinked();
+    SourceEdition unmapped = edition("51");
+    source.keep(unmapped, FINAL, RAW_FINAL_WITH_SQUADS);
+
+    MatchLink unlinked = linking.link(batchOf(unmapped, FINAL));
+
+    assertThat(takenOut(worldCup, unlinked))
+        .containsExactly(MatchLinkState.UNLINKED, List.of(), List.of(SB_MESSI.name()), true, true);
+  }
+
+  @Test
+  void failedLinkTakesOutTheSquadsOfItsMatchAndEvictsTheirCachedReads() {
+    UUID worldCup = withTheFinalAndTheSemiFinalLinked();
+    source.failNext(3, unreachable);
+
+    MatchLink failed = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(takenOut(worldCup, failed))
+        .containsExactly(MatchLinkState.FAILED, List.of(), List.of(SB_MESSI.name()), true, true);
+  }
+
+  private UUID withTheFinalAndTheSemiFinalLinked() {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    source.keep(EDITION_2022, SEMI_FINAL, RAW_SEMI_FINAL_WITH_MESSI);
+    linking.link(batchOf(EDITION_2022, FINAL));
+    linking.link(batchOf(EDITION_2022, SEMI_FINAL));
+    cache.fill((Miss) cache.lookup(franceOwner(), CACHED_READ), "{}");
+    cache.fill((Miss) cache.lookup(mbappeOwner(), CACHED_READ), "{}");
+    return worldCup;
+  }
+
+  private List<Object> takenOut(UUID worldCup, MatchLink link) {
+    Season season = onlySeason(worldCup, 2022);
+    UUID france = store.teamReferencedBy(SB_FRANCE.reference()).orElseThrow().id();
+    return List.of(
+        link.state(),
+        squadNames(france, season),
+        squadNames(argentinaTeam(), season),
+        store.player(player(SB_MBAPPE).id()).isPresent(),
+        cache.lookup(franceOwner(), CACHED_READ) instanceof Miss
+            && cache.lookup(mbappeOwner(), CACHED_READ) instanceof Miss);
+  }
+
+  private Owner franceOwner() {
+    return Owner.of(Entity.TEAM, store.teamReferencedBy(SB_FRANCE.reference()).orElseThrow().id());
+  }
+
+  private Owner mbappeOwner() {
+    return Owner.of(Entity.PLAYER, player(SB_MBAPPE).id());
+  }
+
+  private UUID argentinaTeam() {
+    return store.teamReferencedBy(SB_ARGENTINA.reference()).orElseThrow().id();
+  }
+
+  private List<String> squadNames(UUID team, Season season) {
+    return store.squad(team, season.id(), ALL).items().stream()
+        .map(membership -> membership.player().name())
+        .toList();
+  }
+
+  @Test
+  void commitsTheLinkAgainAfterBackingOffWhenTheStoreGivesItUpForConcurrentWriters() {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    store.conflictNext(2);
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    Season season = onlySeason(worldCup, 2022);
+    assertThat(
+            List.of(
+                link.state(),
+                links.current(FINAL),
+                clock.now(),
+                squadNames(onlyMatch(season).homeTeam(), season)))
+        .containsExactly(
+            MatchLinkState.LINKED,
+            Optional.of(link),
+            NOW.plusSeconds(1 + 2),
+            List.of(SB_MESSI.name()));
+  }
+
+  @Test
+  void keepsNothingAndThrowsWhenTheStoreGivesUpTheLinkInEachOfTheThreeTries() {
+    final UUID worldCup = syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    List<Object> before = squadSnapshot(worldCup);
+    store.conflictNext(3);
+
+    Throwable thrown = catchThrowable(() -> linking.link(batchOf(EDITION_2022, FINAL)));
+
+    assertThat(List.of(thrown.getClass(), links.current(FINAL), squadSnapshot(worldCup)))
+        .containsExactly(CatalogWriteConflict.class, Optional.empty(), before);
+  }
+
+  @Test
+  void throwsTheConflictWithoutTryingAgainWhenInterruptedWhileBackingOff() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.keep(EDITION_2022, FINAL, RAW_FINAL_WITH_SQUADS);
+    store.conflictNext(1);
+    Thread.currentThread().interrupt();
+
+    Throwable thrown = catchThrowable(() -> linking.link(batchOf(EDITION_2022, FINAL)));
+
+    assertThat(List.of(Thread.interrupted(), thrown.getClass(), links.current(FINAL)))
+        .containsExactly(true, CatalogWriteConflict.class, Optional.empty());
+  }
+
+  @Test
+  void commitsTheFailedLinkAgainWhenTheStoreGivesItUpForConcurrentWriters() {
+    syncWorldCup(fdMatch("1", ARGENTINA, FRANCE, FINAL_KICK_OFF));
+    source.breakDown(new RawRecordFailure("missing-field", "a match lacks kick_off"));
+    store.conflictNext(1);
+
+    MatchLink link = linking.link(batchOf(EDITION_2022, FINAL));
+
+    assertThat(List.of(link.state(), links.current(FINAL)))
+        .containsExactly(MatchLinkState.FAILED, Optional.of(link));
   }
 
   @Test

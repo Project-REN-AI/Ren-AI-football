@@ -80,4 +80,12 @@ public final class CatalogPostgres {
   public void migrate(String database) {
     Flyway.configure().dataSource(dataSource(database, ROLE)).load().migrate();
   }
+
+  /**
+   * Applies the Flyway migrations of the service up to the version {@code target} to {@code
+   * database}, as the {@code catalog} role.
+   */
+  public void migrate(String database, String target) {
+    Flyway.configure().dataSource(dataSource(database, ROLE)).target(target).load().migrate();
+  }
 }

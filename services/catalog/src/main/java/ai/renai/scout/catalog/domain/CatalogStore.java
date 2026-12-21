@@ -16,6 +16,9 @@ public interface CatalogStore {
   /**
    * Runs {@code changes} so that either every change it makes to this store is kept or, when it
    * throws, none is, and returns what it returns.
+   *
+   * @throws CatalogWriteConflict if the store gave up the changes because they conflicted with
+   *     changes running at the same time; none is kept then
    */
   <T> T atomically(Supplier<T> changes);
 
@@ -113,6 +116,15 @@ public interface CatalogStore {
   void saveSquadMembership(SquadMembership membership);
 
   /**
+   * Keeps {@code squad}, memberships of players, teams and seasons already saved, as the squad
+   * memberships the match with the reference {@code match} brings, in place of those it brought
+   * before: keeps each as {@link #saveSquadMembership(SquadMembership)} does, then removes each
+   * membership the match brought before, does not bring now and no other match brings. Returns the
+   * memberships it removed, each with its player as saved. Either every change is kept or none is.
+   */
+  List<SquadMembership> replaceMatchSquads(ExternalReference match, List<SquadMembership> squad);
+
+  /**
    * Returns the page {@code request} asks for of the squad memberships of the team with the id
    * {@code team} in the season with the id {@code season}, each with its player as saved, by the
    * name of the player and then by its id.
@@ -165,9 +177,9 @@ public interface CatalogStore {
   /**
    * Removes the {@code entity} with {@code id} with every reference of it, and with the squad
    * memberships and the teams of a season of a removed team or season and the squad memberships of
-   * a removed player, and returns {@code true}. Removes nothing and returns {@code false} when
-   * nothing is saved under {@code id}, while a match is of the season or between the team, or while
-   * a season is of the competition.
+   * a removed player, together with what each match brought of those memberships, and returns
+   * {@code true}. Removes nothing and returns {@code false} when nothing is saved under {@code id},
+   * while a match is of the season or between the team, or while a season is of the competition.
    */
   boolean delete(CatalogChanged.Entity entity, UUID id);
 

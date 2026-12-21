@@ -40,6 +40,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,13 @@ class MatchLinkHttpTest {
   private static final String ITEMS = "items";
   private static final String SHIRT_NUMBER = "shirtNumber";
   private static final String POSITION = "position";
+  private static final String PLAYERS = "/players/";
+  private static final String MODRIC_NAME = "Luka Modrić";
+  private static final ExternalReference CROATIA_TEAM = new ExternalReference(STATSBOMB, "785");
+  private static final ProvidedPlayer MODRIC =
+      new ProvidedPlayer(new ExternalReference(STATSBOMB, "5463"), MODRIC_NAME, null, CROATIA);
+  private static final LocalDate WORLD_CUP_START = LocalDate.parse("2022-11-20");
+  private static final LocalDate WORLD_CUP_END = LocalDate.parse("2022-12-18");
 
   @LocalServerPort private int port;
   @Autowired private FakeCatalogCache cache;
@@ -117,18 +125,7 @@ class MatchLinkHttpTest {
   void readAfterTheLinkShowsTheCreatedMatchWhileCatalogSyncHoldsTheLock()
       throws IOException, InterruptedException {
     UUID season = syncWorldCup();
-    source.keep(
-        EDITION,
-        THIRD_PLACE,
-        new RawMatch(
-            LocalDate.parse("2022-12-17"),
-            Instant.parse("2022-12-17T15:00:00Z"),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), CROATIA),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
-            LocalDate.parse("2022-11-20"),
-            LocalDate.parse("2022-12-18"),
-            List.of(),
-            List.of()));
+    source.keep(EDITION, THIRD_PLACE, thirdPlace(List.of(), List.of()));
     UUID sync = UUID.fromString("01900000-0000-7000-8000-0000000000f1");
     boolean acquired = lock.acquire(sync);
     HttpResponse<String> before = get("/seasons/" + season + "/matches");
@@ -167,19 +164,11 @@ class MatchLinkHttpTest {
   @Test
   void readsThePlayerAndTheSquadsOfTheLinkedMatch() throws IOException, InterruptedException {
     UUID season = syncWorldCup();
-    ProvidedPlayer modric =
-        new ProvidedPlayer(new ExternalReference(STATSBOMB, "5463"), "Luka Modrić", null, CROATIA);
     source.keep(
         EDITION,
         THIRD_PLACE,
-        new RawMatch(
-            LocalDate.parse("2022-12-17"),
-            Instant.parse("2022-12-17T15:00:00Z"),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), CROATIA),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
-            LocalDate.parse("2022-11-20"),
-            LocalDate.parse("2022-12-18"),
-            List.of(new ProvidedSquadMembership(modric, 10, "Center Midfield")),
+        thirdPlace(
+            List.of(new ProvidedSquadMembership(MODRIC, 10, "Center Midfield")),
             List.of(
                 new ProvidedSquadMembership(
                     new ProvidedPlayer(
@@ -194,10 +183,10 @@ class MatchLinkHttpTest {
             EDITION,
             LINEUPS));
 
-    UUID player = store.playerReferencedBy(modric.reference()).orElseThrow().id();
-    UUID team = store.teamReferencedBy(new ExternalReference(STATSBOMB, "785")).orElseThrow().id();
-    HttpResponse<String> one = get("/players/" + player);
-    HttpResponse<String> squads = get("/players/" + player + "/squads");
+    UUID player = store.playerReferencedBy(MODRIC.reference()).orElseThrow().id();
+    UUID team = store.teamReferencedBy(CROATIA_TEAM).orElseThrow().id();
+    HttpResponse<String> one = get(PLAYERS + player);
+    HttpResponse<String> squads = get(PLAYERS + player + "/squads");
     HttpResponse<String> squad = get("/teams/" + team + "/squad?season=" + season);
     JsonNode membership = JSON.readTree(squads.body()).path(ITEMS).path(0);
     JsonNode member = JSON.readTree(squad.body()).path(ITEMS).path(0);
@@ -221,11 +210,80 @@ class MatchLinkHttpTest {
                     CatalogApiContract.violations(READ, "/teams/{id}/squad", squad))))
         .containsExactly(
             List.of(200, 200, 200),
-            "Luka Modrić",
+            MODRIC_NAME,
             CROATIA,
             List.of(CROATIA, season.toString(), 10, "Center Midfield"),
             List.of(player.toString(), 10, "Center Midfield"),
             List.of(List.of(), List.of(), List.of()));
+  }
+
+  @Test
+  void readOfTheCachedSquadAfterTheRelinkShowsThePlayerTheCorrectedLineupRemovedGone()
+      throws IOException, InterruptedException {
+    UUID season = syncWorldCup();
+    ProvidedPlayer brozovic =
+        new ProvidedPlayer(
+            new ExternalReference(STATSBOMB, "5470"), "Marcelo Brozović", null, CROATIA);
+    source.keep(EDITION, THIRD_PLACE, thirdPlace(unnumbered(MODRIC, brozovic), List.of()));
+    IngestionBatchIngested batch =
+        new IngestionBatchIngested(
+            UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"), THIRD_PLACE, EDITION, LINEUPS);
+    linking.link(batch);
+    UUID team = store.teamReferencedBy(CROATIA_TEAM).orElseThrow().id();
+    UUID removed = store.playerReferencedBy(brozovic.reference()).orElseThrow().id();
+    String squadPath = "/teams/" + team + "/squad?season=" + season;
+    String squadsPath = PLAYERS + removed + "/squads";
+    List<String> squadBefore = squadNames(get(squadPath));
+    long squadsBefore = JSON.readTree(get(squadsPath).body()).path("total").asLong();
+    int cachedBefore = cache.size();
+    source.keep(EDITION, THIRD_PLACE, thirdPlace(unnumbered(MODRIC), List.of()));
+
+    linking.link(batch);
+
+    HttpResponse<String> squad = get(squadPath);
+    HttpResponse<String> squads = get(squadsPath);
+    assertThat(
+            List.of(
+                squadBefore,
+                squadsBefore,
+                cachedBefore >= 2,
+                squadNames(squad),
+                JSON.readTree(squads.body()).path("total").asLong(),
+                get(PLAYERS + removed).statusCode(),
+                CatalogApiContract.violations(READ, "/teams/{id}/squad", squad)))
+        .containsExactly(
+            List.of(MODRIC_NAME, "Marcelo Brozović"),
+            1L,
+            true,
+            List.of(MODRIC_NAME),
+            0L,
+            200,
+            List.of());
+  }
+
+  private static RawMatch thirdPlace(
+      List<ProvidedSquadMembership> croatia, List<ProvidedSquadMembership> morocco) {
+    return new RawMatch(
+        LocalDate.parse("2022-12-17"),
+        Instant.parse("2022-12-17T15:00:00Z"),
+        new ProvidedTeam(CROATIA_TEAM, CROATIA),
+        new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
+        WORLD_CUP_START,
+        WORLD_CUP_END,
+        croatia,
+        morocco);
+  }
+
+  private static List<ProvidedSquadMembership> unnumbered(ProvidedPlayer... players) {
+    return Stream.of(players)
+        .map(player -> new ProvidedSquadMembership(player, null, null))
+        .toList();
+  }
+
+  private static List<String> squadNames(HttpResponse<String> squad) {
+    return StreamSupport.stream(JSON.readTree(squad.body()).path(ITEMS).spliterator(), false)
+        .map(member -> member.path("player").path(NAME).asString())
+        .toList();
   }
 
   private UUID syncWorldCup() {
@@ -236,9 +294,7 @@ class MatchLinkHttpTest {
                     new ExternalReference(FOOTBALL_DATA, "2000"),
                     "FIFA World Cup",
                     "World",
-                    List.of(
-                        new ProvidedSeason(
-                            SEASON, LocalDate.parse("2022-11-20"), LocalDate.parse("2022-12-18"))),
+                    List.of(new ProvidedSeason(SEASON, WORLD_CUP_START, WORLD_CUP_END)),
                     List.of(
                         new ProvidedMatch(
                             new ExternalReference(FOOTBALL_DATA, "391881"),

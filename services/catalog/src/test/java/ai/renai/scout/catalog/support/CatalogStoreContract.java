@@ -45,6 +45,7 @@ public abstract class CatalogStoreContract {
           UUID.fromString("01900000-0000-7000-8000-000000000003"), "Primeira Liga", "Portugal");
   private static final String FOOTBALL_DATA = "football-data";
   private static final String STATSBOMB = "statsbomb";
+  private static final String CHANGES_FAILED = "the changes failed";
   private static final String UNKNOWN_EXTERNAL_ID = "9999";
   private static final ExternalReference PREMIER_LEAGUE_REFERENCE =
       new ExternalReference(FOOTBALL_DATA, "2021");
@@ -137,6 +138,8 @@ public abstract class CatalogStoreContract {
           LocalDate.parse("1991-12-20"),
           null);
   private static final ExternalReference SAKA_REFERENCE = new ExternalReference(STATSBOMB, "3468");
+  private static final ExternalReference OPENING_MATCH = new ExternalReference(STATSBOMB, "3901");
+  private static final ExternalReference SECOND_MATCH = new ExternalReference(STATSBOMB, "3902");
 
   /** Returns a store that no test has saved into yet. */
   protected abstract CatalogStore newCatalogStore();
@@ -330,7 +333,7 @@ public abstract class CatalogStoreContract {
     store.saveTeam(ARSENAL_TEAM, ARSENAL_REFERENCE);
     store.saveTeam(CHELSEA_TEAM, CHELSEA_REFERENCE);
     store.saveMatch(FINISHED_MATCH, FINISHED_MATCH_REFERENCE);
-    throw new IllegalArgumentException("the changes failed");
+    throw new IllegalArgumentException(CHANGES_FAILED);
   }
 
   @Test
@@ -544,7 +547,7 @@ public abstract class CatalogStoreContract {
   private static String renameAndAddToSeasonThenFail(CatalogStore store) {
     store.saveTeam(ARSENAL_TEAM.renamed(ARSENAL_FC, RENAMING_SYNC), ARSENAL_REFERENCE);
     store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
-    throw new IllegalArgumentException("the changes failed");
+    throw new IllegalArgumentException(CHANGES_FAILED);
   }
 
   private CatalogStore withPremierLeague() {
@@ -899,10 +902,124 @@ public abstract class CatalogStoreContract {
         .containsExactly(Optional.empty(), 0L);
   }
 
+  @Test
+  void replacingTheSquadsOfMatchRemovesAndReturnsTheMembershipItNoLongerBrings() {
+    CatalogStore store = withPlayers();
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, RIGHT_WING);
+    SquadMembership rice = new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), 41, null);
+    store.replaceMatchSquads(OPENING_MATCH, List.of(saka, rice));
+    Player renamed = new Player(RICE.id(), "Declan Rice", LocalDate.parse("1999-01-14"), null);
+    store.savePlayer(renamed, new ExternalReference(STATSBOMB, "1"));
+
+    List<SquadMembership> removed = store.replaceMatchSquads(OPENING_MATCH, List.of(saka));
+
+    assertThat(
+            List.of(
+                removed,
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items(),
+                store.player(RICE.id())))
+        .containsExactly(
+            List.of(new SquadMembership(renamed, ARSENAL, SEASON_2025.id(), 41, null)),
+            List.of(saka),
+            Optional.of(renamed));
+  }
+
+  @Test
+  void keepsTheMembershipAnotherMatchStillBrings() {
+    CatalogStore store = withPlayers();
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null);
+    store.replaceMatchSquads(OPENING_MATCH, List.of(saka));
+    store.replaceMatchSquads(SECOND_MATCH, List.of(saka));
+
+    List<SquadMembership> keptByTheSecond = store.replaceMatchSquads(OPENING_MATCH, List.of());
+    List<SquadMembership> squadKept = store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items();
+    List<SquadMembership> removedByTheSecond = store.replaceMatchSquads(SECOND_MATCH, List.of());
+
+    assertThat(
+            List.of(
+                keptByTheSecond,
+                squadKept,
+                removedByTheSecond,
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).total()))
+        .containsExactly(List.of(), List.of(saka), List.of(saka), 0L);
+  }
+
+  @Test
+  void replacingTheSquadsOfMatchTakesTheShirtNumberAndPositionItGivesAndKeepsTheOtherTeams() {
+    CatalogStore store = withPlayers();
+    SquadMembership chelsea = new SquadMembership(RICE, CHELSEA, SEASON_2025.id(), 41, null);
+    SquadMembership moved = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 11, "Left Wing");
+    store.replaceMatchSquads(
+        OPENING_MATCH,
+        List.of(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, RIGHT_WING), chelsea));
+
+    store.replaceMatchSquads(OPENING_MATCH, List.of(moved, chelsea));
+
+    assertThat(
+            List.of(
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items(),
+                store.squad(CHELSEA, SEASON_2025.id(), FIRST_PAGE).items()))
+        .containsExactly(List.of(moved), List.of(chelsea));
+  }
+
+  @Test
+  void replacingTheSquadsOfMatchLeavesTheMembershipNoMatchBroughtAndThoseOfOtherMatches() {
+    CatalogStore store = withPlayers();
+    SquadMembership saved = new SquadMembership(JORGINHO, ARSENAL, SEASON_2025.id(), 20, null);
+    SquadMembership brought = new SquadMembership(RICE, ARSENAL, SEASON_2025.id(), 41, null);
+    store.saveSquadMembership(saved);
+    store.replaceMatchSquads(SECOND_MATCH, List.of(brought));
+
+    List<SquadMembership> removed = store.replaceMatchSquads(OPENING_MATCH, List.of());
+
+    assertThat(List.of(removed, store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items()))
+        .containsExactly(List.of(), List.of(brought, saved));
+  }
+
+  @Test
+  void atomicallyKeepsWhatTheMatchBroughtWhenTheChangesThrow() {
+    CatalogStore store = withPlayers();
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null);
+    store.replaceMatchSquads(OPENING_MATCH, List.of(saka));
+
+    var _ = catchThrowable(() -> store.atomically(() -> takeOutTheOpeningMatchThenFail(store)));
+    List<SquadMembership> squadAfterTheFailure =
+        store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items();
+
+    assertThat(List.of(squadAfterTheFailure, store.replaceMatchSquads(OPENING_MATCH, List.of())))
+        .containsExactly(List.of(saka), List.of(saka));
+  }
+
+  @Test
+  void rejectsTheSquadsOfMatchWithMembershipOfUnsavedPlayerAndKeepsWhatItBrought() {
+    CatalogStore store = withPlayers();
+    SquadMembership saka = new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null);
+    store.replaceMatchSquads(OPENING_MATCH, List.of(saka));
+    Player unsaved =
+        new Player(UUID.fromString("01900000-0000-7000-8000-0000000000ee"), "Unsaved", null, null);
+
+    Throwable thrown =
+        catchThrowable(() ->
+            store.replaceMatchSquads(
+                OPENING_MATCH,
+                List.of(new SquadMembership(unsaved, ARSENAL, SEASON_2025.id(), null, null))));
+
+    assertThat(
+            List.of(
+                thrown instanceof RuntimeException,
+                store.squad(ARSENAL, SEASON_2025.id(), FIRST_PAGE).items()))
+        .containsExactly(true, List.of(saka));
+  }
+
+  private static String takeOutTheOpeningMatchThenFail(CatalogStore store) {
+    store.replaceMatchSquads(OPENING_MATCH, List.of());
+    throw new IllegalArgumentException(CHANGES_FAILED);
+  }
+
   private static String savePlayerInSquadThenFail(CatalogStore store) {
     store.savePlayer(SAKA, SAKA_REFERENCE);
     store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
-    throw new IllegalArgumentException("the changes failed");
+    throw new IllegalArgumentException(CHANGES_FAILED);
   }
 
   private CatalogStore withPlayers() {
@@ -982,7 +1099,8 @@ public abstract class CatalogStoreContract {
     CatalogStore store = withPremierLeagueSeason();
     store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
     store.savePlayer(SAKA, SAKA_REFERENCE);
-    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    store.replaceMatchSquads(
+        OPENING_MATCH, List.of(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null)));
 
     boolean deleted = store.delete(Entity.TEAM, ARSENAL);
 
@@ -1001,7 +1119,8 @@ public abstract class CatalogStoreContract {
     CatalogStore store = withPremierLeagueSeason();
     store.addTeamToSeason(SEASON_2025.id(), ARSENAL);
     store.savePlayer(SAKA, SAKA_REFERENCE);
-    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    store.replaceMatchSquads(
+        OPENING_MATCH, List.of(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null)));
 
     boolean deleted = store.delete(Entity.SEASON, SEASON_2025.id());
 
@@ -1033,7 +1152,8 @@ public abstract class CatalogStoreContract {
   void deletingPlayerRemovesItWithItsSquadMemberships() {
     CatalogStore store = withPremierLeagueSeason();
     store.savePlayer(SAKA, SAKA_REFERENCE);
-    store.saveSquadMembership(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null));
+    store.replaceMatchSquads(
+        OPENING_MATCH, List.of(new SquadMembership(SAKA, ARSENAL, SEASON_2025.id(), 7, null)));
 
     boolean deleted = store.delete(Entity.PLAYER, SAKA.id());
 

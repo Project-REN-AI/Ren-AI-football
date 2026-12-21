@@ -3,6 +3,7 @@ package ai.renai.scout.catalog.support;
 
 import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
+import ai.renai.scout.catalog.domain.CatalogWriteConflict;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.Match;
@@ -57,6 +58,9 @@ public final class FakeCatalogStore implements CatalogStore {
   private Entities<Match> matchTable = new Entities<>();
   private Entities<Player> playerTable = new Entities<>();
   private Map<SquadKey, SquadMembership> squadMemberships = new LinkedHashMap<>();
+  private Set<BroughtMembership> broughtMemberships = new HashSet<>();
+  private int conflictsToCome;
+  private int depth;
 
   @Override
   public synchronized <T> T atomically(Supplier<T> changes) {
@@ -67,12 +71,20 @@ public final class FakeCatalogStore implements CatalogStore {
     Entities<Match> matchesBefore = matchTable.copy();
     Entities<Player> playersBefore = playerTable.copy();
     Map<SquadKey, SquadMembership> squadMembershipsBefore = new LinkedHashMap<>(squadMemberships);
+    Set<BroughtMembership> broughtMembershipsBefore = new HashSet<>(broughtMemberships);
     boolean kept = false;
+    if (depth == 0 && conflictsToCome > 0) {
+      conflictsToCome--;
+      throw new CatalogWriteConflict(
+          "the fake gave up the changes", new IllegalStateException("conflictNext"));
+    }
+    depth++;
     try {
       T result = changes.get();
       kept = true;
       return result;
     } finally {
+      depth--;
       if (!kept) {
         competitionTable = competitionsBefore;
         seasonTable = seasonsBefore;
@@ -81,6 +93,7 @@ public final class FakeCatalogStore implements CatalogStore {
         matchTable = matchesBefore;
         playerTable = playersBefore;
         squadMemberships = squadMembershipsBefore;
+        broughtMemberships = broughtMembershipsBefore;
       }
     }
   }
@@ -191,6 +204,36 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
+  public synchronized List<SquadMembership> replaceMatchSquads(
+      ExternalReference match, List<SquadMembership> squad) {
+    return atomically(() -> {
+      Set<SquadKey> before = new HashSet<>();
+      broughtMemberships.removeIf(brought -> {
+        boolean ofMatch = brought.match().equals(match);
+        if (ofMatch) {
+          before.add(brought.key());
+        }
+        return ofMatch;
+      });
+      for (SquadMembership membership : squad) {
+        saveSquadMembership(membership);
+        broughtMemberships.add(new BroughtMembership(keyOf(membership), match));
+      }
+      List<SquadMembership> removed = new ArrayList<>();
+      for (SquadKey key : before) {
+        if (broughtMemberships.stream().noneMatch(brought -> brought.key().equals(key))) {
+          removed.add(withPlayerAsSaved(squadMemberships.remove(key)));
+        }
+      }
+      return removed;
+    });
+  }
+
+  private static SquadKey keyOf(SquadMembership membership) {
+    return new SquadKey(membership.player().id(), membership.team(), membership.season());
+  }
+
+  @Override
   public synchronized Page<SquadMembership> squad(UUID team, UUID season, PageRequest request) {
     List<SquadMembership> squad =
         squadMemberships.values().stream()
@@ -281,6 +324,7 @@ public final class FakeCatalogStore implements CatalogStore {
         .keySet()
         .removeIf(
             key -> key.season().equals(id) || key.team().equals(id) || key.player().equals(id));
+    broughtMemberships.removeIf(brought -> !squadMemberships.containsKey(brought.key()));
     return true;
   }
 
@@ -326,6 +370,15 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   /**
+   * Makes the next {@code times} outermost calls to {@link #atomically(Supplier)} give up their
+   * changes before running them and throw {@link CatalogWriteConflict}, as a store that gave them
+   * up for a concurrent writer does.
+   */
+  public synchronized void conflictNext(int times) {
+    conflictsToCome = times;
+  }
+
+  /**
    * Forgets every competition, season, team, player, squad membership, match and reference, as a
    * new store.
    */
@@ -337,11 +390,15 @@ public final class FakeCatalogStore implements CatalogStore {
     matchTable = new Entities<>();
     playerTable = new Entities<>();
     squadMemberships = new LinkedHashMap<>();
+    broughtMemberships = new HashSet<>();
+    conflictsToCome = 0;
   }
 
   private record SeasonTeam(UUID season, UUID team) {}
 
   private record SquadKey(UUID player, UUID team, UUID season) {}
+
+  private record BroughtMembership(SquadKey key, ExternalReference match) {}
 
   private static final class Entities<E> {
 

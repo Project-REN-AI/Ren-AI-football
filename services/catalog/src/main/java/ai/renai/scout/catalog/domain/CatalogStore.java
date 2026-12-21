@@ -116,13 +116,26 @@ public interface CatalogStore {
   void saveSquadMembership(SquadMembership membership);
 
   /**
-   * Keeps {@code squad}, memberships of players, teams and seasons already saved, as the squad
-   * memberships the match with the reference {@code match} brings, in place of those it brought
-   * before: keeps each as {@link #saveSquadMembership(SquadMembership)} does, then removes each
-   * membership the match brought before, does not bring now and no other match brings. Returns the
-   * memberships it removed, each with its player as saved. Either every change is kept or none is.
+   * Keeps {@code squad}, memberships of players, teams and seasons already saved, each with its
+   * player as {@code match} describes it, as the squad memberships {@code match} brings, in place
+   * of those it brought before, then removes each membership the match brought before, does not
+   * bring now and no other match brings. A membership not saved before is saved as {@code match}
+   * brings it. Then, of each player and each membership that {@code match} brings or brought
+   * before, each of the name, the date of birth and the nationality of the player, and of the shirt
+   * number and the position of the membership, is the one of the most recent match that brings the
+   * player, or the membership, and gives it, or, when none does, the one saved. Returns each
+   * membership {@code match} brought before and does not bring now, with its player as saved: first
+   * those it removed, as they were, then those another match still brings, as they are now. Either
+   * every change is kept or none is.
    */
-  List<SquadMembership> replaceMatchSquads(ExternalReference match, List<SquadMembership> squad);
+  List<SquadMembership> replaceMatchSquads(DatedMatch match, List<SquadMembership> squad);
+
+  /**
+   * Takes out the squad memberships the match with the reference {@code match} brought, as {@link
+   * #replaceMatchSquads(DatedMatch, List)} does when the match brings none, and returns what it
+   * returns.
+   */
+  List<SquadMembership> removeMatchSquads(ExternalReference match);
 
   /**
    * Returns the page {@code request} asks for of the squad memberships of the team with the id

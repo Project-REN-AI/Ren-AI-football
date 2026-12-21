@@ -14,12 +14,17 @@ import ai.renai.scout.catalog.domain.MappedSeason;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinking;
+import ai.renai.scout.catalog.domain.PageRequest;
+import ai.renai.scout.catalog.domain.Player;
+import ai.renai.scout.catalog.domain.ProvidedPlayer;
+import ai.renai.scout.catalog.domain.ProvidedSquadMembership;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.domain.RawMatch;
 import ai.renai.scout.catalog.domain.RawRecordVersion;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SourceEdition;
 import ai.renai.scout.catalog.domain.SyncTrigger;
+import ai.renai.scout.catalog.domain.Team;
 import ai.renai.scout.catalog.domain.TeamAliases;
 import ai.renai.scout.catalog.support.CatalogPostgres;
 import ai.renai.scout.catalog.support.FakeCatalogCache;
@@ -32,6 +37,8 @@ import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,6 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -59,6 +67,26 @@ class MatchLinkingPostgresTest {
   private static final LocalDate WORLD_CUP_START = LocalDate.parse("2022-11-20");
   private static final LocalDate WORLD_CUP_END = LocalDate.parse("2022-12-18");
   private static final Instant NOW = Instant.parse("2026-12-18T10:00:00Z");
+  private static final LocalDate FINAL_2018 = LocalDate.parse("2018-07-15");
+  private static final SourceEdition EDITION_2022 =
+      new SourceEdition(
+          new ExternalReference(STATSBOMB, "43"), new ExternalReference(STATSBOMB, "106"));
+  private static final SourceEdition EDITION_2018 =
+      new SourceEdition(
+          new ExternalReference(STATSBOMB, "43"), new ExternalReference(STATSBOMB, "3"));
+  private static final ProvidedTeam ARGENTINA =
+      new ProvidedTeam(new ExternalReference(STATSBOMB, "779"), "Argentina");
+  private static final ProvidedTeam FRANCE =
+      new ProvidedTeam(new ExternalReference(STATSBOMB, "771"), "France");
+  private static final ProvidedTeam CROATIA =
+      new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), "Croatia");
+  private static final ProvidedTeam MOROCCO =
+      new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco");
+  private static final ExternalReference MESSI = new ExternalReference(STATSBOMB, "5503");
+  private static final ExternalReference DI_MARIA_REFERENCE =
+      new ExternalReference(STATSBOMB, "5506");
+  private static final String DI_MARIA = "Ángel Di María";
+  private static final String FULL_NAME = "Lionel Andrés Messi Cuccittini";
 
   @Container static final PostgreSQLContainer CONTAINER = POSTGRES.container();
 
@@ -146,6 +174,189 @@ class MatchLinkingPostgresTest {
                 String.valueOf(linked.reason()).startsWith("competition-not-in-catalog:"),
                 clock.now()))
         .containsExactly(true, MatchLinkState.UNLINKED, true, NOW.plusSeconds(1));
+  }
+
+  @Test
+  void simultaneousLinksOfTheSameMatchesLeaveTheValuesOfTheMostRecentMatchThatGivesEach()
+      throws Exception {
+    for (int round = 0; round < 3; round++) {
+      String database = POSTGRES.newDatabase();
+      POSTGRES.migrate(database);
+      DataSource dataSource = POSTGRES.dataSource(database, CatalogPostgres.ROLE);
+      PostgresCatalogStore store = new PostgresCatalogStore(dataSource);
+      Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+      store.saveCompetition(worldCup, new ExternalReference(FOOTBALL_DATA, "2000"));
+      Season season2022 = new Season(uuid(2), worldCup.id(), WORLD_CUP_START, WORLD_CUP_END);
+      store.saveSeason(season2022, new ExternalReference(STATSBOMB, "43-106"));
+      Season season2018 = new Season(uuid(3), worldCup.id(), FINAL_2018, FINAL_2018);
+      store.saveSeason(season2018, new ExternalReference(STATSBOMB, "43-3"));
+      List<ProvidedTeam> teams = List.of(ARGENTINA, FRANCE, CROATIA, MOROCCO);
+      for (int index = 0; index < teams.size(); index++) {
+        Team team = Team.named(uuid(10 + index), teams.get(index).name(), NOW);
+        store.saveTeam(team, teams.get(index).reference());
+        store.addTeamToSeason(season2022.id(), team.id());
+        store.addTeamToSeason(season2018.id(), team.id());
+      }
+      Player messi = new Player(uuid(20), "Messi before the links", null, null);
+      store.savePlayer(messi, MESSI);
+      store.savePlayer(new Player(uuid(21), DI_MARIA, null, null), DI_MARIA_REFERENCE);
+      FakeClock clock = new FakeClock(NOW);
+      FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
+      syncs.save(
+          new CatalogSync(
+              uuid(4),
+              SyncTrigger.MANUAL,
+              NOW,
+              NOW,
+              List.of("WC"),
+              List.of(CompetitionOutcome.synced("WC", worldCup.id()))));
+      FakeRawRecordSource source = new FakeRawRecordSource();
+      List<IngestionBatchIngested> batches = keepTheMatchesOfMessi(source);
+      MatchLinking linking =
+          new MatchLinking(
+              store,
+              syncs,
+              new PostgresMatchLinkStore(dataSource),
+              source,
+              new FakeIdGenerator(),
+              clock,
+              new CatalogChangedHandler(new FakeCatalogCache(clock)),
+              Map.of(
+                  EDITION_2022, new MappedSeason("WC", 2022),
+                  EDITION_2018, new MappedSeason("WC", 2018)),
+              TeamAliases.none(),
+              new FakePause(clock),
+              Duration.ofMillis(50));
+      CountDownLatch start = new CountDownLatch(1);
+
+      List<CompletableFuture<MatchLink>> links =
+          batches.stream()
+              .map(batch ->
+                  CompletableFuture.supplyAsync(
+                      () -> {
+                        awaitQuietly(start);
+                        return linking.link(batch);
+                      },
+                      THREADS))
+              .toList();
+      start.countDown();
+      List<MatchLinkState> states = new ArrayList<>();
+      for (CompletableFuture<MatchLink> link : links) {
+        states.add(link.get(60, TimeUnit.SECONDS).state());
+      }
+
+      UUID argentina = store.teamReferencedBy(ARGENTINA.reference()).orElseThrow().id();
+      assertThat(
+              List.of(
+                  states,
+                  store.player(messi.id()).orElseThrow(),
+                  store.playerSquads(messi.id(), new PageRequest(0, 50)).items().stream()
+                      .map(membership ->
+                          membership.season().startDate().getYear()
+                              + " "
+                              + membership.team().equals(argentina)
+                              + " "
+                              + membership.shirtNumber()
+                              + " "
+                              + membership.position())
+                      .toList()))
+          .containsExactly(
+              List.of(
+                  MatchLinkState.CREATED,
+                  MatchLinkState.CREATED,
+                  MatchLinkState.CREATED,
+                  MatchLinkState.CREATED),
+              new Player(messi.id(), FULL_NAME, LocalDate.parse("1987-06-24"), ARGENTINA.name()),
+              List.of("2022 true 10 Center Forward", "2018 true 19 Center Attacking Midfield"));
+    }
+  }
+
+  private static List<IngestionBatchIngested> keepTheMatchesOfMessi(FakeRawRecordSource source) {
+    LocalDate semiFinalDate = LocalDate.parse("2022-12-13");
+    ExternalReference semiFinal = new ExternalReference(STATSBOMB, "3869519");
+    ExternalReference sameDay = new ExternalReference(STATSBOMB, "3869520");
+    ExternalReference theFinal = new ExternalReference(STATSBOMB, "3869685");
+    ExternalReference final2018 = new ExternalReference(STATSBOMB, "8658");
+    source.keep(
+        EDITION_2022,
+        semiFinal,
+        rawMatch(
+            semiFinalDate,
+            CROATIA,
+            WORLD_CUP_START,
+            WORLD_CUP_END,
+            squad(
+                new ProvidedPlayer(MESSI, "Leo Messi", LocalDate.parse("1987-06-24"), "Spain"),
+                10,
+                "Right Wing")));
+    source.keep(
+        EDITION_2022,
+        sameDay,
+        rawMatch(
+            semiFinalDate,
+            MOROCCO,
+            WORLD_CUP_START,
+            WORLD_CUP_END,
+            squad(
+                new ProvidedPlayer(MESSI, "Lionel Messi", null, ARGENTINA.name()),
+                null,
+                "Center Forward")));
+    source.keep(
+        EDITION_2022,
+        theFinal,
+        rawMatch(
+            WORLD_CUP_END,
+            FRANCE,
+            WORLD_CUP_START,
+            WORLD_CUP_END,
+            squad(new ProvidedPlayer(MESSI, FULL_NAME, null, null), null, null)));
+    source.keep(
+        EDITION_2018,
+        final2018,
+        rawMatch(
+            FINAL_2018,
+            FRANCE,
+            FINAL_2018,
+            FINAL_2018,
+            squad(
+                new ProvidedPlayer(MESSI, "Messi", LocalDate.parse("1987-06-25"), "Italy"),
+                19,
+                "Center Attacking Midfield")));
+    return List.of(
+        batchOf(EDITION_2022, semiFinal),
+        batchOf(EDITION_2022, sameDay),
+        batchOf(EDITION_2022, theFinal),
+        batchOf(EDITION_2018, final2018));
+  }
+
+  private static RawMatch rawMatch(
+      LocalDate date,
+      ProvidedTeam away,
+      LocalDate seasonStart,
+      LocalDate seasonEnd,
+      List<ProvidedSquadMembership> squad) {
+    return new RawMatch(
+        date,
+        date.atTime(19, 0).toInstant(ZoneOffset.UTC),
+        ARGENTINA,
+        away,
+        seasonStart,
+        seasonEnd,
+        squad,
+        List.of());
+  }
+
+  private static List<ProvidedSquadMembership> squad(
+      ProvidedPlayer messi, @Nullable Integer shirtNumber, @Nullable String position) {
+    return List.of(
+        new ProvidedSquadMembership(
+            new ProvidedPlayer(DI_MARIA_REFERENCE, DI_MARIA, null, null), 11, null),
+        new ProvidedSquadMembership(messi, shirtNumber, position));
+  }
+
+  private static IngestionBatchIngested batchOf(SourceEdition edition, ExternalReference match) {
+    return new IngestionBatchIngested(
+        uuid(5), match, edition, new RawRecordVersion(uuid(6), BigInteger.ONE));
   }
 
   private static void awaitOneSessionWaitingOnLock(

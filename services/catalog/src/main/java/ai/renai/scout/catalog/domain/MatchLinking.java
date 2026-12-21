@@ -5,12 +5,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Links the Match of each Ingestion Batch the catalog consumes to the catalog, and keeps the {@link
@@ -27,10 +35,12 @@ import java.util.function.Supplier;
  * one team: two teams of the season are one only when they are the same team, while a team that
  * joins the season is compared by the normalized name it has or would get. With the match it
  * records the squad of each team: each {@link Player} is the one the reference of the Data Provider
- * is linked to, given the name the Data Provider gives it now and the date of birth and nationality
- * it gives, keeping what the catalog knows when it gives none, or a new player with that reference;
- * each {@link SquadMembership} of the player in that team and season takes the shirt number and
- * position of the match. The squad memberships the match brings replace those it brought before,
+ * is linked to, or a new player with that reference; its name, date of birth and nationality are
+ * each the ones of the most recent {@link DatedMatch} that brings it and gives them, and each
+ * {@link SquadMembership} of the player in that team and season takes the shirt number and the
+ * position of the most recent match of the season that brings it and gives them, so that linking
+ * the same matches in any order leaves the same catalog, and what a match omits never takes out
+ * what the catalog knows. The squad memberships the match brings replace those it brought before,
  * and a link that is neither {@code LINKED} nor {@code CREATED} brings none; a membership that no
  * match brings any more is removed, and its player kept. Linking the same batch again leaves the
  * catalog as it was. It never takes the {@link CatalogLock}, and each change it commits is told,
@@ -46,6 +56,8 @@ public final class MatchLinking {
   private static final int COMMIT_ATTEMPTS = 3;
   private static final ZoneOffset WESTERNMOST = ZoneOffset.ofHours(-12);
   private static final ZoneOffset EASTERNMOST = ZoneOffset.ofHours(14);
+  private static final Comparator<ExternalReference> PLAYER_LOCK_ORDER =
+      Comparator.comparing(ExternalReference::dataProvider).thenComparing(ExternalReference::id);
 
   private final CatalogStore store;
   private final CatalogSyncStore syncs;
@@ -127,11 +139,18 @@ public final class MatchLinking {
           changes.clear();
           Linking linking = new Linking(batch, raw, now, changes);
           try {
-            return keep(linking.run(), linking.squad(), changes);
+            MatchLink resolved = linking.run();
+            return keep(
+                resolved,
+                linking.squad(),
+                store.replaceMatchSquads(
+                    new DatedMatch(batch.match(), raw.date()), linking.squad()),
+                changes);
           } catch (UnlinkedMatch unlinked) {
             return keep(
                 unresolved(batch, MatchLinkState.UNLINKED, unlinked.reason(), now),
                 List.of(),
+                store.removeMatchSquads(batch.match()),
                 changes);
           }
         });
@@ -162,13 +181,24 @@ public final class MatchLinking {
   }
 
   private MatchLink keep(
-      MatchLink link, List<SquadMembership> squad, List<CatalogChanged> changes) {
-    for (SquadMembership removed : store.replaceMatchSquads(link.match(), squad)) {
-      changes.add(CatalogChanged.player(removed.player().id()));
+      MatchLink link,
+      List<SquadMembership> brought,
+      List<SquadMembership> takenOut,
+      List<CatalogChanged> changes) {
+    Set<UUID> described = new LinkedHashSet<>();
+    brought.forEach(membership -> described.add(membership.player().id()));
+    takenOut.forEach(membership -> described.add(membership.player().id()));
+    List<SquadMembership> squads = new ArrayList<>(takenOut);
+    for (UUID player : described) {
+      changes.add(CatalogChanged.player(player));
+      squads.addAll(store.squadMembershipsOf(player));
+    }
+    for (SquadMembership membership : squads) {
       store
-          .season(removed.season())
+          .season(membership.season())
           .ifPresent(season ->
-              changes.add(CatalogChanged.team(removed.team(), season.id(), season.competition())));
+              changes.add(
+                  CatalogChanged.team(membership.team(), season.id(), season.competition())));
     }
     links.save(link);
     return link;
@@ -192,7 +222,7 @@ public final class MatchLinking {
     List<CatalogChanged> changes = new ArrayList<>();
     commit(() -> {
       changes.clear();
-      return keep(failed, List.of(), changes);
+      return keep(failed, List.of(), store.removeMatchSquads(batch.match()), changes);
     });
     changeHandler.handle(changes);
     return failed;
@@ -238,6 +268,7 @@ public final class MatchLinking {
     private final List<LinkedEntity> linked = new ArrayList<>();
     private final List<LinkedEntity> created = new ArrayList<>();
     private final List<SquadMembership> brought = new ArrayList<>();
+    private final Set<UUID> createdPlayers = new HashSet<>();
 
     Linking(IngestionBatchIngested batch, RawMatch raw, Instant now, List<CatalogChanged> changes) {
       this.batch = batch;
@@ -291,8 +322,9 @@ public final class MatchLinking {
                 createMatch(linkedSeason, homeTeam, awayTeam);
                 return MatchLinkState.CREATED;
               });
-      recordSquad(raw.homeSquad(), homeTeam, linkedSeason);
-      recordSquad(raw.awaySquad(), awayTeam, linkedSeason);
+      Map<ExternalReference, Player> players = recordPlayers();
+      recordSquad(raw.homeSquad(), homeTeam, linkedSeason, players);
+      recordSquad(raw.awaySquad(), awayTeam, linkedSeason, players);
       return new MatchLink(ids.next(), batch, state, null, linked, created, now);
     }
 
@@ -523,37 +555,47 @@ public final class MatchLinking {
       changes.add(CatalogChanged.match(match.id(), season.id(), season.competition()));
     }
 
-    private void recordSquad(List<ProvidedSquadMembership> provided, UUID team, Season season) {
+    private void recordSquad(
+        List<ProvidedSquadMembership> provided,
+        UUID team,
+        Season season,
+        Map<ExternalReference, Player> players) {
       for (ProvidedSquadMembership membership : provided) {
-        Player player = recordPlayer(membership.player());
+        Player player = Objects.requireNonNull(players.get(membership.player().reference()));
+        LinkedEntity entity = new LinkedEntity(CatalogChanged.Entity.PLAYER, player.id());
+        if (!linked.contains(entity) && !created.contains(entity)) {
+          (createdPlayers.contains(player.id()) ? created : linked).add(entity);
+        }
         brought.add(
             new SquadMembership(
                 player, team, season.id(), membership.shirtNumber(), membership.position()));
       }
     }
 
+    private Map<ExternalReference, Player> recordPlayers() {
+      Map<ExternalReference, ProvidedPlayer> provided = new TreeMap<>(PLAYER_LOCK_ORDER);
+      for (ProvidedSquadMembership membership :
+          Stream.concat(raw.homeSquad().stream(), raw.awaySquad().stream()).toList()) {
+        provided.put(membership.player().reference(), membership.player());
+      }
+      Map<ExternalReference, Player> players = new HashMap<>();
+      provided.forEach((reference, player) -> players.put(reference, recordPlayer(player)));
+      return players;
+    }
+
     private Player recordPlayer(ProvidedPlayer provided) {
       Optional<Player> found = store.playerReferencedBy(provided.reference());
-      Player player =
-          found
-              .map(known ->
-                  new Player(
-                      known.id(),
-                      provided.name(),
-                      provided.dateOfBirth() != null ? provided.dateOfBirth() : known.dateOfBirth(),
-                      provided.nationality() != null
-                          ? provided.nationality()
-                          : known.nationality()))
-              .orElseGet(() ->
-                  new Player(
-                      ids.next(), provided.name(), provided.dateOfBirth(), provided.nationality()));
-      store.savePlayer(player, provided.reference());
-      LinkedEntity entity = new LinkedEntity(CatalogChanged.Entity.PLAYER, player.id());
-      if (!linked.contains(entity) && !created.contains(entity)) {
-        (found.isPresent() ? linked : created).add(entity);
-        changes.add(CatalogChanged.player(player.id()));
+      Player described =
+          new Player(
+              found.map(Player::id).orElseGet(ids::next),
+              provided.name(),
+              provided.dateOfBirth(),
+              provided.nationality());
+      if (found.isEmpty()) {
+        store.savePlayer(described, provided.reference());
+        createdPlayers.add(described.id());
       }
-      return player;
+      return described;
     }
 
     private boolean free(

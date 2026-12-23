@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/testcontainers/testcontainers-go"
@@ -37,7 +38,25 @@ const (
 	binaryPath   = "/live"
 	contractsDir = "/contracts"
 	httpPort     = "8080/tcp"
+
+	kafkaAlias        = "kafka"
+	kafkaAddress      = kafkaAlias + ":9092"
+	kafkaStartTimeout = 2 * time.Minute
 )
+
+var singleNodeKafka = map[string]string{
+	"KAFKA_NODE_ID":                                  "1",
+	"KAFKA_PROCESS_ROLES":                            "broker,controller",
+	"KAFKA_LISTENERS":                                "PLAINTEXT://:9092,CONTROLLER://:9093",
+	"KAFKA_ADVERTISED_LISTENERS":                     "PLAINTEXT://" + kafkaAddress,
+	"KAFKA_CONTROLLER_LISTENER_NAMES":                "CONTROLLER",
+	"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":           "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
+	"KAFKA_CONTROLLER_QUORUM_VOTERS":                 "1@localhost:9093",
+	"KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR":         "1",
+	"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
+	"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "1",
+	"KAFKA_HEAP_OPTS":                                "-Xms384m -Xmx384m",
+}
 
 var errNoResponse = errors.New("the service has not answered: no request was made")
 
@@ -218,6 +237,16 @@ func startService(t *testing.T) (string, error) {
 		return "", fmt.Errorf("start wiremock: %w", err)
 	}
 
+	kafka, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "kafka"),
+		testcontainers.WithEnv(singleNodeKafka),
+		network.WithNetworkName([]string{kafkaAlias}, private.Name),
+		testcontainers.WithWaitStrategyAndDeadline(kafkaStartTimeout, wait.ForLog("Kafka Server started")))
+	testcontainers.CleanupContainer(t, kafka)
+
+	if err != nil {
+		return "", fmt.Errorf("start kafka: %w", err)
+	}
+
 	live, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: binary, ContainerFilePath: binaryPath, FileMode: 0o755},
@@ -227,6 +256,7 @@ func startService(t *testing.T) (string, error) {
 			"CASSANDRA_HOSTS":             "cassandra",
 			"CATALOG_MANAGEMENT_BASE_URL": "http://catalog:8080",
 			"INGESTION_API_BASE_URL":      "http://ingestion:8080",
+			"KAFKA_BOOTSTRAP_SERVERS":     kafkaAddress,
 			"CONTRACTS_DIR":               contractsDir,
 			"WEB_ORIGIN":                  webOrigin,
 			"LIVE_HOSTS":                  publicHost,

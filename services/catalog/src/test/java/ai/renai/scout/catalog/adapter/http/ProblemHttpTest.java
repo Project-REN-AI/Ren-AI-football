@@ -11,6 +11,7 @@ import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
+import ai.renai.scout.catalog.support.RequestTrace;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
@@ -74,8 +75,6 @@ class ProblemHttpTest {
   private static final Path PROBLEM_PAGES = Path.of("..", "..", "docs", "problems");
   private static final String TYPE_BASE =
       "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/";
-  private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
-  private static final String TRACEPARENT = "00-" + TRACE_ID + "-00f067aa0ba902b7-01";
   private static final String COMPETITIONS_ROUTE = "/competitions";
   private static final String UNKNOWN_COMPETITION =
       COMPETITIONS_ROUTE + "/01900000-0000-7000-8000-0000000000aa";
@@ -91,6 +90,8 @@ class ProblemHttpTest {
   private static final Schema PROBLEM_SCHEMA =
       SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
           .getSchema(read(PROBLEM_CONTRACT.resolve("schema.json")));
+
+  private final RequestTrace trace = RequestTrace.next();
 
   @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
@@ -236,7 +237,7 @@ class ProblemHttpTest {
             errorLineHas("exception.type", LeakyFailureException.class.getName()),
             errorLineHas("exception.message", LEAKED_CAUSE),
             exchange ->
-                assertThat(singleErrorLine(exchange.output()).get("exception.stacktrace"))
+                assertThat(singleErrorLine(exchange).get("exception.stacktrace"))
                     .asString()
                     .contains("failUnexpectedly"));
   }
@@ -274,7 +275,7 @@ class ProblemHttpTest {
           .containsEntry("status", registered.get("status"))
           .containsEntry("title", registered.get("title"))
           .containsEntry("type", TYPE_BASE + code + ".md")
-          .containsEntry("traceId", TRACE_ID)
+          .containsEntry("traceId", exchange.trace().id())
           .containsEntry("instance", instance);
       assertThat(PROBLEM_PAGES.resolve(code + ".md")).isRegularFile();
     };
@@ -308,22 +309,22 @@ class ProblemHttpTest {
 
   private static ThrowingConsumer<Exchange> accessLogLineHasTheTraceIdAndStatus(int status) {
     return exchange ->
-        assertThat(accessLogLine(exchange.output()))
-            .containsEntry("trace_id", TRACE_ID)
+        assertThat(accessLogLine(exchange))
+            .containsEntry("trace_id", exchange.trace().id())
             .containsEntry("http.response.status_code", status);
   }
 
   private static ThrowingConsumer<Exchange> hasNoErrorLogLine() {
     return exchange -> {
-      accessLogLine(exchange.output());
-      assertThat(logLines(exchange.output())).noneMatch(line -> "ERROR".equals(line.get("level")));
+      accessLogLine(exchange);
+      assertThat(exchange.logLines()).noneMatch(line -> "ERROR".equals(line.get("level")));
     };
   }
 
   private static ThrowingConsumer<Exchange> errorLineHas(String attribute, Object value) {
     return exchange ->
-        assertThat(singleErrorLine(exchange.output()))
-            .containsEntry("trace_id", TRACE_ID)
+        assertThat(singleErrorLine(exchange))
+            .containsEntry("trace_id", exchange.trace().id())
             .containsEntry(attribute, value);
   }
 
@@ -356,10 +357,11 @@ class ProblemHttpTest {
     try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request =
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
-              .header("traceparent", TRACEPARENT)
+              .header("traceparent", trace.traceparent())
               .method(method, HttpRequest.BodyPublishers.noBody())
               .build();
-      return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
+      return new Exchange(
+          client.send(request, HttpResponse.BodyHandlers.ofString()), trace, output);
     }
   }
 
@@ -368,27 +370,33 @@ class ProblemHttpTest {
     try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request =
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-              .header("traceparent", TRACEPARENT)
+              .header("traceparent", trace.traceparent())
               .header("Content-Type", "application/json")
               .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
               .build();
-      return new Exchange(client.send(request, HttpResponse.BodyHandlers.ofString()), output);
+      return new Exchange(
+          client.send(request, HttpResponse.BodyHandlers.ofString()), trace, output);
     }
   }
 
-  private record Exchange(HttpResponse<String> response, CapturedOutput output) {
+  private record Exchange(
+      HttpResponse<String> response, RequestTrace trace, CapturedOutput output) {
 
     Map<String, Object> problem() {
       return JSON.readValue(response.body(), new TypeReference<>() {});
     }
+
+    List<Map<String, Object>> logLines() {
+      return trace.logLines(output);
+    }
   }
 
-  private static Map<String, Object> accessLogLine(CapturedOutput output) {
+  private static Map<String, Object> accessLogLine(Exchange exchange) {
     List<Map<String, Object>> lines =
         await()
             .until(
                 () ->
-                    logLines(output).stream()
+                    exchange.logLines().stream()
                         .filter(line -> "request completed".equals(line.get("message")))
                         .toList(),
                 found -> !found.isEmpty());
@@ -396,21 +404,12 @@ class ProblemHttpTest {
     return lines.getFirst();
   }
 
-  private static Map<String, Object> singleErrorLine(CapturedOutput output) {
-    accessLogLine(output);
+  private static Map<String, Object> singleErrorLine(Exchange exchange) {
+    accessLogLine(exchange);
     List<Map<String, Object>> lines =
-        logLines(output).stream().filter(line -> "ERROR".equals(line.get("level"))).toList();
+        exchange.logLines().stream().filter(line -> "ERROR".equals(line.get("level"))).toList();
     assertThat(lines).hasSize(1);
     return lines.getFirst();
-  }
-
-  private static List<Map<String, Object>> logLines(CapturedOutput output) {
-    return output
-        .getOut()
-        .lines()
-        .filter(line -> line.startsWith("{"))
-        .map(line -> JSON.readValue(line, new TypeReference<Map<String, Object>>() {}))
-        .toList();
   }
 
   @RestController

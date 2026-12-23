@@ -10,6 +10,7 @@ import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
+import ai.renai.scout.catalog.support.RequestTrace;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -17,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,8 +33,6 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
@@ -48,12 +48,10 @@ import tools.jackson.databind.json.JsonMapper;
 class TraceLogHttpTest {
 
   private static final String COMPETITIONS = "/competitions?limit=10";
-  private static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
-  private static final String PARENT_SPAN_ID = "b7ad6b7169203331";
-  private static final String TRACEPARENT = "00-" + TRACE_ID + "-" + PARENT_SPAN_ID + "-01";
   private static final Pattern RFC3339_UTC =
       Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z");
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  private final RequestTrace trace = RequestTrace.next();
 
   @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
@@ -66,19 +64,19 @@ class TraceLogHttpTest {
   @Test
   void accessLogLineCarriesTheTraceIdOfTheReceivedTraceparent(CapturedOutput output)
       throws IOException, InterruptedException {
-    send(request(COMPETITIONS).header("traceparent", TRACEPARENT));
+    send(tracedRequest());
 
     assertThat(singleAccessLogLine(output))
-        .containsEntry("trace_id", TRACE_ID)
+        .containsEntry("trace_id", trace.id())
         .extractingByKey("span_id", STRING)
         .matches("[0-9a-f]{16}")
-        .isNotEqualTo(PARENT_SPAN_ID);
+        .isNotEqualTo(RequestTrace.PARENT_SPAN_ID);
   }
 
   @Test
   void accessLogLineIsJsonWithTheServiceLevelTimestampAndRequestAttributes(CapturedOutput output)
       throws IOException, InterruptedException {
-    send(request(COMPETITIONS));
+    send(tracedRequest());
 
     assertThat(singleAccessLogLine(output))
         .containsEntry("service", "catalog")
@@ -93,9 +91,15 @@ class TraceLogHttpTest {
   @Test
   void requestWithoutTraceparentStartsFreshTrace(CapturedOutput output)
       throws IOException, InterruptedException {
-    send(request(COMPETITIONS));
+    String pathOfThisTest = "/competitions/" + trace.id();
 
-    assertThat(singleAccessLogLine(output))
+    send(request(pathOfThisTest));
+
+    assertThat(
+            single(() ->
+                accessLogLines(RequestTrace.logLinesOfEveryTrace(output)).stream()
+                    .filter(line -> pathOfThisTest.equals(line.get("url.path")))
+                    .toList()))
         .extractingByKey("trace_id", STRING)
         .matches("[0-9a-f]{32}")
         .isNotEqualTo("0".repeat(32));
@@ -105,12 +109,16 @@ class TraceLogHttpTest {
   void neverLogsTheRequestBodyOrTheAuthorizationHeader(CapturedOutput output)
       throws IOException, InterruptedException {
     send(
-        request(COMPETITIONS)
+        tracedRequest()
             .header("Authorization", "Bearer top-secret-token")
             .method("GET", HttpRequest.BodyPublishers.ofString("secret-body")));
 
     singleAccessLogLine(output);
     assertThat(output.getOut()).doesNotContain("top-secret-token").doesNotContain("secret-body");
+  }
+
+  private HttpRequest.Builder tracedRequest() {
+    return request(COMPETITIONS).header("traceparent", trace.traceparent());
   }
 
   private HttpRequest.Builder request(String pathAndQuery) {
@@ -123,24 +131,17 @@ class TraceLogHttpTest {
     }
   }
 
-  private static Map<String, Object> singleAccessLogLine(CapturedOutput output) {
-    List<Map<String, Object>> lines =
-        await().until(() -> accessLogLines(output), found -> !found.isEmpty());
+  private Map<String, Object> singleAccessLogLine(CapturedOutput output) {
+    return single(() -> accessLogLines(trace.logLines(output)));
+  }
+
+  private static Map<String, Object> single(Callable<List<Map<String, Object>>> found) {
+    List<Map<String, Object>> lines = await().until(found, candidates -> !candidates.isEmpty());
     assertThat(lines).hasSize(1);
     return lines.getFirst();
   }
 
-  private static List<Map<String, Object>> accessLogLines(CapturedOutput output) {
-    return output
-        .getOut()
-        .lines()
-        .filter(line -> line.startsWith("{"))
-        .map(TraceLogHttpTest::parse)
-        .filter(line -> "request completed".equals(line.get("message")))
-        .toList();
-  }
-
-  private static Map<String, Object> parse(String line) {
-    return JSON.readValue(line, new TypeReference<>() {});
+  private static List<Map<String, Object>> accessLogLines(List<Map<String, Object>> lines) {
+    return lines.stream().filter(line -> "request completed".equals(line.get("message"))).toList();
   }
 }

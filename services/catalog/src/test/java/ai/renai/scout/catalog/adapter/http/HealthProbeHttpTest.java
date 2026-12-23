@@ -10,6 +10,7 @@ import ai.renai.scout.catalog.support.FakeCatalogStore;
 import ai.renai.scout.catalog.support.FakeCatalogSyncStore;
 import ai.renai.scout.catalog.support.FakeClock;
 import ai.renai.scout.catalog.support.FakeIdGenerator;
+import ai.renai.scout.catalog.support.RequestTrace;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
@@ -17,7 +18,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
@@ -32,8 +32,6 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
@@ -48,11 +46,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Execution(ExecutionMode.SAME_THREAD)
 class HealthProbeHttpTest {
 
-  private static final String TRACEPARENT =
-      "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
   private static final String COMPETITIONS = "/competitions?limit=10";
   private static final String REQUEST_DURATION = "http.server.request.duration";
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  private final RequestTrace trace = RequestTrace.next();
 
   @Autowired private FakeCatalogCache cache;
   @LocalServerPort private int port;
@@ -97,7 +94,7 @@ class HealthProbeHttpTest {
     try (HttpClient client = HttpClient.newHttpClient()) {
       return client.send(
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
-              .header("traceparent", TRACEPARENT)
+              .header("traceparent", trace.traceparent())
               .build(),
           HttpResponse.BodyHandlers.ofString());
     }
@@ -109,18 +106,10 @@ class HealthProbeHttpTest {
         .toList();
   }
 
-  private static List<String> accessLogPaths(CapturedOutput output) {
-    return output
-        .getOut()
-        .lines()
-        .filter(line -> line.startsWith("{"))
-        .map(HealthProbeHttpTest::parse)
+  private List<String> accessLogPaths(CapturedOutput output) {
+    return trace.logLines(output).stream()
         .filter(entry -> "request completed".equals(entry.get("message")))
         .map(entry -> String.valueOf(entry.get("url.path")))
         .toList();
-  }
-
-  private static Map<String, Object> parse(String line) {
-    return JSON.readValue(line, new TypeReference<>() {});
   }
 }

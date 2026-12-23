@@ -17,6 +17,7 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/cassandra"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/identity"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/kafka"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/matchsource"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/app"
@@ -28,6 +29,7 @@ const (
 
 	cassandraHostsVariable = "CASSANDRA_HOSTS"
 	catalogURLVariable     = "CATALOG_MANAGEMENT_BASE_URL"
+	kafkaServersVariable   = "KAFKA_BOOTSTRAP_SERVERS"
 	ingestionURLVariable   = "INGESTION_API_BASE_URL"
 	contractsDirVariable   = "CONTRACTS_DIR"
 	webOriginVariable      = "WEB_ORIGIN"
@@ -63,10 +65,17 @@ func run() error {
 		return err
 	}
 
+	publisher, err := kafka.NewPublisher(settings.kafkaServers...)
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+
 	svc, err := app.New(ctx, os.Stdout, app.Ports{
 		Readiness: session,
 		Matches:   matches,
 		Replays:   cassandra.NewReplayStore(session, clock.System{}),
+		Publisher: publisher,
 		Clock:     clock.System{},
 		IDs:       identity.Random{},
 	}, settings.access)
@@ -106,6 +115,7 @@ func run() error {
 
 type settings struct {
 	cassandraHosts []string
+	kafkaServers   []string
 	catalogURL     string
 	ingestionURL   string
 	contractsDir   string
@@ -126,6 +136,7 @@ func readSettings() (settings, error) {
 
 	configured := settings{
 		cassandraHosts: listed(read(cassandraHostsVariable)),
+		kafkaServers:   listed(read(kafkaServersVariable)),
 		catalogURL:     read(catalogURLVariable),
 		ingestionURL:   read(ingestionURLVariable),
 		contractsDir:   read(contractsDirVariable),

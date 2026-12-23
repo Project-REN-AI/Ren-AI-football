@@ -19,6 +19,14 @@ func ReplayNotFound(id ReplayID) *DomainError {
 type ReplayStore interface {
 	// Create keeps replay until its ExpiresAt; past it, keeps nothing.
 	Create(ctx context.Context, replay Replay) error
+	// Discard leaves no Replay with id, not even when a Create that failed for it
+	// takes effect later.
+	Discard(ctx context.Context, id ReplayID) error
 	// Get returns the Replay with id, or a DomainError of ReplayNotFoundCode.
 	Get(ctx context.Context, id ReplayID) (Replay, error)
+	// SaveProgress keeps the State and the Position of replay, and nothing else of
+	// it, until its ExpiresAt. It does nothing for a Replay the store does not have.
+	SaveProgress(ctx context.Context, replay Replay) error
+	// Active returns the ids of the Replays in an active ReplayState, in any order.
+	Active(ctx context.Context) ([]ReplayID, error)
 }

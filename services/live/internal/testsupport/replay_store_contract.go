@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 			ID:          ids.NewReplayID(),
 			Match:       "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
 			State:       domain.ReplayPlaying,
+			Speed:       30,
 			TotalEvents: 4407,
 			Reading: domain.MatchReading{
 				Versions: domain.MatchVersions{
@@ -117,6 +119,104 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 		expectCode(t, err, domain.ReplayNotFoundCode)
 	})
 
+	t.Run("saves how far a Replay got and changes nothing else of it", func(t *testing.T) {
+		want := replayExpiringAfter(time.Hour, nil)
+		if err := on.Store.Create(t.Context(), want); err != nil {
+			t.Fatalf("Create() = %v", err)
+		}
+
+		for _, progress := range []domain.Replay{
+			{ID: want.ID, State: domain.ReplayPlaying, Position: 1, ExpiresAt: want.ExpiresAt},
+			{ID: want.ID, State: domain.ReplayPlaying, Position: 2, ExpiresAt: want.ExpiresAt},
+			{ID: want.ID, State: domain.ReplayCompleted, Position: 4407, ExpiresAt: want.ExpiresAt},
+		} {
+			if err := on.Store.SaveProgress(t.Context(), progress); err != nil {
+				t.Fatalf("SaveProgress() = %v", err)
+			}
+
+			want.State, want.Position = progress.State, progress.Position
+			if got, err := on.Store.Get(t.Context(), want.ID); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Get() = %+v, %v, want %+v", got, err, want)
+			}
+		}
+	})
+
+	t.Run("tells the active Replays that did not expire", func(t *testing.T) {
+		playing, completed, short := replayExpiringAfter(time.Hour, nil), replayExpiringAfter(time.Hour, nil), replayExpiringAfter(shortLifetime, nil)
+		for _, replay := range []domain.Replay{playing, completed, short} {
+			if err := on.Store.Create(t.Context(), replay); err != nil {
+				t.Fatalf("Create() = %v", err)
+			}
+		}
+
+		completed.State, short.Position = domain.ReplayCompleted, 1
+		for _, replay := range []domain.Replay{completed, short} {
+			if err := on.Store.SaveProgress(t.Context(), replay); err != nil {
+				t.Fatalf("SaveProgress() = %v", err)
+			}
+		}
+
+		on.WaitUntil(t, short.ExpiresAt)
+
+		active, err := on.Store.Active(t.Context())
+		if err != nil || !slices.Contains(active, playing.ID) || slices.Contains(active, completed.ID) || slices.Contains(active, short.ID) {
+			t.Errorf("Active() = %v, %v, want %s and neither %s nor %s", active, err, playing.ID, completed.ID, short.ID)
+		}
+
+		_, err = on.Store.Get(t.Context(), short.ID)
+		expectCode(t, err, domain.ReplayNotFoundCode)
+	})
+
+	t.Run("does not bring to life a Replay it does not have", func(t *testing.T) {
+		missing, expired := replayExpiringAfter(time.Hour, nil), replayExpiringAfter(0, nil)
+		for _, replay := range []domain.Replay{missing, expired} {
+			if err := on.Store.SaveProgress(t.Context(), replay); err != nil {
+				t.Fatalf("SaveProgress() = %v", err)
+			}
+
+			_, err := on.Store.Get(t.Context(), replay.ID)
+			expectCode(t, err, domain.ReplayNotFoundCode)
+
+			if active, err := on.Store.Active(t.Context()); err != nil || slices.Contains(active, replay.ID) {
+				t.Errorf("Active() = %v, %v, want no %s", active, err, replay.ID)
+			}
+		}
+	})
+
+	t.Run("discards a Replay, kept or not", func(t *testing.T) {
+		kept := replayExpiringAfter(time.Hour, nil)
+		if err := on.Store.Create(t.Context(), kept); err != nil {
+			t.Fatalf("Create() = %v", err)
+		}
+
+		for range 2 {
+			if err := on.Store.Discard(t.Context(), kept.ID); err != nil {
+				t.Fatalf("Discard() = %v", err)
+			}
+
+			_, err := on.Store.Get(t.Context(), kept.ID)
+			expectCode(t, err, domain.ReplayNotFoundCode)
+		}
+	})
+
+	t.Run("discards a Replay whose creation failed", func(t *testing.T) {
+		refused := replayExpiringAfter(time.Hour, nil)
+
+		on.Stop(t)
+		expectCode(t, on.Store.Create(t.Context(), refused), domain.DependencyUnavailableCode)
+		expectCode(t, on.Store.Discard(t.Context(), refused.ID), domain.DependencyUnavailableCode)
+		on.Start(t)
+
+		Eventually(t, recoveryDeadline, func(ctx context.Context) error { return on.Store.Discard(ctx, refused.ID) })
+
+		_, err := on.Store.Get(t.Context(), refused.ID)
+		expectCode(t, err, domain.ReplayNotFoundCode)
+
+		if active, err := on.Store.Active(t.Context()); err != nil || slices.Contains(active, refused.ID) {
+			t.Errorf("Active() = %v, %v, want no %s", active, err, refused.ID)
+		}
+	})
+
 	t.Run("is unavailable while the store is out", func(t *testing.T) {
 		kept := replayExpiringAfter(time.Hour, nil)
 		if err := on.Store.Create(t.Context(), kept); err != nil {
@@ -127,7 +227,12 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 
 		expectCode(t, on.Store.Create(t.Context(), replayExpiringAfter(time.Hour, nil)), domain.DependencyUnavailableCode)
 
+		expectCode(t, on.Store.SaveProgress(t.Context(), kept), domain.DependencyUnavailableCode)
+
 		_, err := on.Store.Get(t.Context(), kept.ID)
+		expectCode(t, err, domain.DependencyUnavailableCode)
+
+		_, err = on.Store.Active(t.Context())
 		expectCode(t, err, domain.DependencyUnavailableCode)
 
 		on.Start(t)

@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,12 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
+)
+
+const (
+	migrationDeadline    = 30 * time.Second
+	reconnectionDeadline = 30 * time.Second
+	closeDeadline        = 4 * time.Second
 )
 
 var errNotYet = errors.New("the instant has not come")
@@ -61,6 +69,7 @@ func TestSession(t *testing.T) {
 	}
 
 	session := newSession(t, host)
+	testsupport.Eventually(t, migrationDeadline, session.Check)
 
 	t.Run("is a ReadinessCheck", func(t *testing.T) {
 		testsupport.ReadinessCheckContract(t, testsupport.CheckedDependency{Check: session, Stop: stop, Start: start})
@@ -128,11 +137,50 @@ func TestSession(t *testing.T) {
 		}
 	})
 
-	t.Run("fails once closed", func(t *testing.T) {
+	t.Run("plays in real time a Replay kept before Replays had a speed", func(t *testing.T) {
+		const old domain.ReplayID = "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b"
+
+		insert := `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version, created_at, expires_at)
+			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PLAYING', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1, toTimestamp(now()), '2999-01-01')`
+		if code, output, err := container.Exec(t.Context(), []string{"cqlsh", "-e", insert}); err != nil || code != 0 {
+			t.Fatalf("insert the old Replay: %d %v %v", code, output, err)
+		}
+
+		got, err := cassandra.NewReplayStore(session, clock.System{}).Get(t.Context(), old)
+		if err != nil || got.Speed != domain.RealTime || got.Position != 0 {
+			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d", got, err, domain.RealTime)
+		}
+	})
+
+	t.Run("closes in time while it reconnects to a cluster that came back, and fails from then on", func(t *testing.T) {
+		stop(t)
+		awaitCall(t, "controlConn).attemptReconnect(")
+		start(t)
+
+		begun := time.Now()
 		session.Close()
+
+		if took := time.Since(begun); took > closeDeadline {
+			t.Errorf("Close() took %v, want at most %v", took, closeDeadline)
+		}
 
 		if err := session.Check(t.Context()); err == nil {
 			t.Error("Check() = nil on a closed session, want an error")
 		}
+	})
+}
+
+func awaitCall(t *testing.T, call string) {
+	t.Helper()
+
+	testsupport.Eventually(t, reconnectionDeadline, func(context.Context) error {
+		stacks := make([]byte, 1<<22)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+
+		if strings.Contains(string(stacks), call) {
+			return nil
+		}
+
+		return errNotYet
 	})
 }

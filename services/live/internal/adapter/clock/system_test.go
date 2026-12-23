@@ -4,6 +4,7 @@ package clock_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
@@ -12,5 +13,5 @@ import (
 func TestSystem(t *testing.T) {
 	t.Parallel()
 
-	testsupport.ClockContract(t, clock.System{})
+	testsupport.ClockContract(t, clock.System{}, func(time.Duration) {})
 }

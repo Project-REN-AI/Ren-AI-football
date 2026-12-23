@@ -260,6 +260,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
       OTEL_SERVICE_NAME: live
       CASSANDRA_HOSTS: cassandra
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CATALOG_MANAGEMENT_BASE_URL: http://catalog:8081
       INGESTION_API_BASE_URL: http://ingestion:8000
       WEB_ORIGIN: http://localhost:3000
@@ -271,6 +272,8 @@ services:
         condition: service_started
       cassandra:
         condition: service_healthy
+      kafka:
+        condition: service_started
     healthcheck:
       <<: *example-healthcheck
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]

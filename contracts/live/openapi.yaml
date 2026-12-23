@@ -19,8 +19,10 @@ paths:
       summary: Creates a Replay of one Match.
       description: >-
         Reads the latest version of the events of the Match, and of its freeze frames when it has them, and keeps a
-        Replay of those versions for 24 hours. A version that comes later does not change it. When the answer is
-        not 201, no Replay is kept.
+        Replay of those versions for 24 hours. The Replay starts to publish its events at once. A version that comes
+        later does not change it. When the answer is not 201, no Replay is kept, except that after a 503 the service
+        may keep one that nobody knows: it discards that Replay once the store of the Replays answers again, but plays
+        it if it restarts before that.
       requestBody:
         required: true
         content:
@@ -30,6 +32,8 @@ paths:
             examples:
               match:
                 value: { match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d }
+              fast:
+                value: { match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, speed: 30 }
       responses:
         "201":
           description: The Replay created.
@@ -48,6 +52,7 @@ paths:
                     id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
                     match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     state: PLAYING
+                    speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
                     createdAt: "2026-12-23T18:30:00Z"
@@ -186,10 +191,17 @@ components:
         match:
           $ref: "#/components/schemas/Id"
           description: Id of the Match in the catalog.
+        speed:
+          $ref: "#/components/schemas/Speed"
+          default: 1
     ReplayState:
       type: string
-      enum: [PLAYING]
-      description: PLAYING has events still to publish.
+      enum: [PLAYING, COMPLETED]
+      description: PLAYING has events still to publish; COMPLETED published them all.
+    Speed:
+      type: integer
+      enum: [1, 2, 5, 10, 30]
+      description: How many times faster than the Match the Replay plays.
     RawRecordVersion:
       type: integer
       minimum: 1
@@ -197,7 +209,7 @@ components:
       description: Number of the version of the Raw Record in the ingestion.
     Replay:
       type: object
-      required: [id, match, state, totalEvents, versions, createdAt, expiresAt]
+      required: [id, match, state, speed, totalEvents, versions, createdAt, expiresAt]
       additionalProperties: false
       properties:
         id:
@@ -208,6 +220,8 @@ components:
           description: Id of the Match in the catalog.
         state:
           $ref: "#/components/schemas/ReplayState"
+        speed:
+          $ref: "#/components/schemas/Speed"
         totalEvents:
           type: integer
           minimum: 1

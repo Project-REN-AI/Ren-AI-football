@@ -81,6 +81,7 @@ func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 		Readiness: readiness,
 		Matches:   testsupport.NewFakeMatchSource(),
 		Replays:   testsupport.NewFakeReplayStore(clock),
+		Publisher: testsupport.NewFakeMatchEventPublisher(clock),
 		Clock:     clock,
 		IDs:       &testsupport.FakeReplayIDGenerator{},
 	}

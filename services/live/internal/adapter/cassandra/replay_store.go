@@ -14,11 +14,14 @@ import (
 )
 
 const (
-	insertReplay = `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version,
+	insertReplay = `INSERT INTO live.replays (id, match, state, speed, position, total_events, events_raw_record, events_version,
 		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
-	selectReplay = `SELECT match, state, total_events, events_raw_record, events_version,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
+	selectReplay = `SELECT match, state, speed, position, total_events, events_raw_record, events_version,
 		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at FROM live.replays WHERE id = ?`
+	updateProgress = `UPDATE live.replays USING TTL ? SET state = ?, position = ? WHERE id = ?`
+	deleteReplay   = `DELETE FROM live.replays WHERE id = ?`
+	selectStates   = `SELECT id, state, expires_at FROM live.replays`
 )
 
 // ReplayStore is the ReplayStore port over a table whose rows the cluster
@@ -36,8 +39,8 @@ func NewReplayStore(session *Session, clock domain.Clock) *ReplayStore {
 
 // Create inserts the row of replay with the time it still has.
 func (s *ReplayStore) Create(ctx context.Context, replay domain.Replay) error {
-	remaining := replay.ExpiresAt.Sub(s.clock.Now())
-	if remaining <= 0 {
+	now := s.clock.Now()
+	if replay.Expired(now) {
 		return nil
 	}
 
@@ -54,10 +57,11 @@ func (s *ReplayStore) Create(ctx context.Context, replay domain.Replay) error {
 		freezeFramesRecord, freezeFramesVersion = &frames.RawRecord, &frames.Version
 	}
 
-	if err := session.Query(insertReplay, string(replay.ID), string(replay.Match), string(replay.State), replay.TotalEvents,
+	if err := session.Query(insertReplay, string(replay.ID), string(replay.Match), string(replay.State), int(replay.Speed),
+		replay.Position, replay.TotalEvents,
 		replay.Reading.Versions.Events.RawRecord, replay.Reading.Versions.Events.Version, freezeFramesRecord, freezeFramesVersion,
 		replay.Reading.References.HomeTeam, replay.Reading.References.AwayTeam, convertValues[string](replay.Reading.References.Players),
-		replay.CreatedAt, replay.ExpiresAt, int(math.Ceil(remaining.Seconds()))).ExecContext(ctx); err != nil {
+		replay.CreatedAt, replay.ExpiresAt, secondsLeft(replay, now)).ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
 
@@ -73,6 +77,8 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 
 	var (
 		match, state, eventsRecord string
+		speed                      *int
+		position                   int
 		eventsVersion              int64
 		freezeFramesRecord         *string
 		freezeFramesVersion        *int64
@@ -82,7 +88,7 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		createdAt, expiresAt       time.Time
 	)
 
-	err = session.Query(selectReplay, string(id)).ScanContext(ctx, &match, &state, &totalEvents, &eventsRecord, &eventsVersion,
+	err = session.Query(selectReplay, string(id)).ScanContext(ctx, &match, &state, &speed, &position, &totalEvents, &eventsRecord, &eventsVersion,
 		&freezeFramesRecord, &freezeFramesVersion, &homeTeam, &awayTeam, &players, &createdAt, &expiresAt)
 	if errors.Is(err, gocql.ErrNotFound) {
 		return domain.Replay{}, domain.ReplayNotFound(id)
@@ -96,6 +102,8 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		ID:          id,
 		Match:       domain.MatchID(match),
 		State:       domain.ReplayState(state),
+		Speed:       domain.RealTime,
+		Position:    position,
 		TotalEvents: totalEvents,
 		Reading: domain.MatchReading{
 			Versions:   domain.MatchVersions{Events: domain.RawRecordVersion{RawRecord: eventsRecord, Version: eventsVersion}},
@@ -104,11 +112,87 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		CreatedAt: createdAt.UTC(),
 		ExpiresAt: expiresAt.UTC(),
 	}
+	if replay.Expired(s.clock.Now()) {
+		return domain.Replay{}, domain.ReplayNotFound(id)
+	}
+
+	if speed != nil {
+		replay.Speed = domain.Speed(*speed)
+	}
+
 	if freezeFramesRecord != nil && freezeFramesVersion != nil {
 		replay.Reading.Versions.FreezeFrames = &domain.RawRecordVersion{RawRecord: *freezeFramesRecord, Version: *freezeFramesVersion}
 	}
 
 	return replay, nil
+}
+
+// Discard deletes the row of the Replay with id. The DELETE is newer than the
+// INSERT of a Create that failed, so it prevails even over one applied after it:
+// https://cassandra.apache.org/doc/5.0/cassandra/architecture/dynamo.html
+func (s *ReplayStore) Discard(ctx context.Context, id domain.ReplayID) error {
+	session, err := s.session.open(ctx)
+	if err != nil {
+		return domain.DependencyUnavailable(err)
+	}
+
+	if err := session.Query(deleteReplay, string(id)).ExecContext(ctx); err != nil {
+		return domain.DependencyUnavailable(err)
+	}
+
+	return nil
+}
+
+// SaveProgress keeps the state and the position of replay while it has not expired.
+func (s *ReplayStore) SaveProgress(ctx context.Context, replay domain.Replay) error {
+	now := s.clock.Now()
+	if replay.Expired(now) {
+		return nil
+	}
+
+	session, err := s.session.open(ctx)
+	if err != nil {
+		return domain.DependencyUnavailable(err)
+	}
+
+	if err := session.Query(updateProgress, secondsLeft(replay, now), string(replay.State), replay.Position, string(replay.ID)).
+		ExecContext(ctx); err != nil {
+		return domain.DependencyUnavailable(err)
+	}
+
+	return nil
+}
+
+// Active returns the ids of the active Replays that did not expire.
+func (s *ReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error) {
+	session, err := s.session.open(ctx)
+	if err != nil {
+		return nil, domain.DependencyUnavailable(err)
+	}
+
+	var (
+		active    []domain.ReplayID
+		id, state string
+		expiresAt time.Time
+		now       = s.clock.Now()
+		rows      = session.Query(selectStates).IterContext(ctx)
+	)
+
+	for rows.Scan(&id, &state, &expiresAt) {
+		if domain.ReplayState(state).Active() && now.Before(expiresAt) {
+			active = append(active, domain.ReplayID(id))
+		}
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, domain.DependencyUnavailable(err)
+	}
+
+	return active, nil
+}
+
+func secondsLeft(replay domain.Replay, now time.Time) int {
+	return int(math.Ceil(replay.ExpiresAt.Sub(now).Seconds()))
 }
 
 func convertValues[To, From ~string](values map[string]From) map[string]To {

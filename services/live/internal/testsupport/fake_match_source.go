@@ -5,6 +5,7 @@ package testsupport
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -15,7 +16,13 @@ type ingestedVersion struct {
 	outsideSchema  bool
 	untranslatable bool
 	unmatched      bool
-	events         int
+	events         []EventTime
+}
+
+// EventTime is when in the Match an event happened.
+type EventTime struct {
+	Period int
+	Time   domain.PeriodTime
 }
 
 var errNoContent = errors.New("the version has no content")
@@ -53,9 +60,15 @@ func (s *FakeMatchSource) Link(_ *testing.T, match domain.MatchID, player domain
 	})
 }
 
-// IngestEvents ingests a new version of the events of match, with count events.
-func (s *FakeMatchSource) IngestEvents(_ *testing.T, match domain.MatchID, count int) {
-	s.change(match, func(m *fakeMatch) { m.events = append(m.events, ingestedVersion{events: count}) })
+// IngestEvents ingests a new version of the events of match, with count events,
+// all at the start of the Match.
+func (s *FakeMatchSource) IngestEvents(t *testing.T, match domain.MatchID, count int) {
+	s.IngestEventsAt(t, match, slices.Repeat([]EventTime{{Period: 1}}, count)...)
+}
+
+// IngestEventsAt ingests a new version of the events of match, one at each of times.
+func (s *FakeMatchSource) IngestEventsAt(_ *testing.T, match domain.MatchID, times ...EventTime) {
+	s.change(match, func(m *fakeMatch) { m.events = append(m.events, ingestedVersion{events: times}) })
 }
 
 // IngestFreezeFrames ingests a new version of the freeze frames of match, with
@@ -80,6 +93,16 @@ func (s *FakeMatchSource) IngestEventsOutsideSchema(_ *testing.T, match domain.M
 // of a type nobody knows.
 func (s *FakeMatchSource) IngestUnknownEventType(_ *testing.T, match domain.MatchID) {
 	s.change(match, func(m *fakeMatch) { m.events = append(m.events, ingestedVersion{untranslatable: true}) })
+}
+
+// SpoilEvents makes every version ingested of the events of match one that no
+// longer translates.
+func (s *FakeMatchSource) SpoilEvents(_ *testing.T, match domain.MatchID) {
+	s.change(match, func(m *fakeMatch) {
+		for i := range m.events {
+			m.events[i].untranslatable = true
+		}
+	})
 }
 
 // Stop makes the catalog and the ingestion stop answering.
@@ -165,14 +188,15 @@ func (s *FakeMatchSource) MatchEvents(ctx context.Context, replay domain.ReplayI
 		return nil, domain.MatchNotReplayable("Event 1 of the Match has an unknown type.")
 	}
 
-	if ingested.events == 0 {
+	if len(ingested.events) == 0 {
 		return nil, domain.MatchNotReplayable("The Match has no events.")
 	}
 
-	events := make([]domain.MatchEvent, 0, ingested.events)
-	for index := 1; index <= ingested.events; index++ {
+	events := make([]domain.MatchEvent, 0, len(ingested.events))
+	for i, at := range ingested.events {
 		events = append(events, domain.MatchEvent{
-			Replay: replay, Index: index, TotalEvents: ingested.events, Period: 1, Type: domain.EventPeriodStart, Team: domain.SideHome,
+			Replay: replay, Index: i + 1, TotalEvents: len(ingested.events), Period: at.Period, PeriodTime: at.Time,
+			Type: domain.EventPeriodStart, Team: domain.SideHome,
 		})
 	}
 

@@ -33,11 +33,13 @@ const (
 	contractsDir   = "/contracts"
 	publicHost     = "localhost:8085"
 	cassandraAlias = "cassandra"
+	kafkaAlias     = "kafka"
 	statusDeadline = 30 * time.Second
 )
 
 var settings = map[string]string{
 	"CASSANDRA_HOSTS":             cassandraAlias,
+	"KAFKA_BOOTSTRAP_SERVERS":     kafkaAlias + ":9092",
 	"CATALOG_MANAGEMENT_BASE_URL": "http://catalog:8081",
 	"INGESTION_API_BASE_URL":      "http://ingestion:8000",
 	"CONTRACTS_DIR":               contractsDir,
@@ -111,7 +113,11 @@ func expect(t *testing.T, url string, wantStatus int, wantBody string) {
 	t.Helper()
 
 	testsupport.Eventually(t, statusDeadline, func(context.Context) error {
-		status, body := get(t, url)
+		status, body, err := get(t, url)
+		if err != nil {
+			return err
+		}
+
 		if status != wantStatus || !strings.Contains(body, wantBody) {
 			return fmt.Errorf("GET %s = %d %s, want %d containing %q", url, status, body, wantStatus, wantBody)
 		}
@@ -131,6 +137,23 @@ func startService(t *testing.T, networkName string) string {
 		environment["GOCOVERDIR"] = containerCoverDir
 	}
 
+	container := runService(t, networkName, binary, environment)
+
+	if diffCoverageDir != "" {
+		t.Cleanup(func() { writeContainerCoverage(t, container, diffCoverageDir) })
+	}
+
+	endpoint, err := container.PortEndpoint(t.Context(), httpPort, "http")
+	if err != nil {
+		t.Fatalf("resolve endpoint: %v", err)
+	}
+
+	return endpoint
+}
+
+func runService(t *testing.T, networkName, binary string, environment map[string]string) *testcontainers.DockerContainer {
+	t.Helper()
+
 	container, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: binary, ContainerFilePath: binaryPath, FileMode: 0o755},
@@ -146,16 +169,7 @@ func startService(t *testing.T, networkName string) string {
 		t.Fatalf("start container: %v", err)
 	}
 
-	if diffCoverageDir != "" {
-		t.Cleanup(func() { writeContainerCoverage(t, container, diffCoverageDir) })
-	}
-
-	endpoint, err := container.PortEndpoint(t.Context(), httpPort, "http")
-	if err != nil {
-		t.Fatalf("resolve endpoint: %v", err)
-	}
-
-	return endpoint
+	return container
 }
 
 func buildLinuxBinary(t *testing.T, withCoverage bool) string {
@@ -179,7 +193,7 @@ func buildLinuxBinary(t *testing.T, withCoverage bool) string {
 	return binary
 }
 
-func get(t *testing.T, url string) (int, string) {
+func get(t *testing.T, url string) (int, string, error) {
 	t.Helper()
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
@@ -191,15 +205,12 @@ func get(t *testing.T, url string) (int, string) {
 
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
+		return 0, "", err
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
 
-	return response.StatusCode, string(body)
+	return response.StatusCode, string(body), err
 }

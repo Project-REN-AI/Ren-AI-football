@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 CREATE TABLE IF NOT EXISTS live.replays (
     id uuid PRIMARY KEY,
     match uuid,

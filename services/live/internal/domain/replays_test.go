@@ -35,13 +35,14 @@ func TestCreateKeepsAReplayOfTheLatestReadingForOneDay(t *testing.T) {
 		ID:          "00000000-0000-4000-8000-000000000001",
 		Match:       match,
 		State:       domain.ReplayPlaying,
+		Speed:       10,
 		TotalEvents: 3,
 		Reading:     reading,
 		CreatedAt:   createdAt,
 		ExpiresAt:   createdAt.Add(24 * time.Hour),
 	}
 
-	if got, err := replays.Create(t.Context(), match); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := replays.Create(t.Context(), match, 10); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Create() = %+v, %v, want %+v", got, err, want)
 	}
 
@@ -64,7 +65,7 @@ func TestCreateKeepsNothingWhenTheMatchCannotBeReplayed(t *testing.T) {
 	matches.Link(t, match, player)
 	matches.IngestUnknownEventType(t, match)
 
-	_, err := replays.Create(t.Context(), match)
+	_, err := replays.Create(t.Context(), match, domain.RealTime)
 
 	var refused *domain.DomainError
 	if !errors.As(err, &refused) || refused.Code() != domain.MatchNotReplayableCode || store.Len() != 0 {
@@ -122,5 +123,5 @@ func newReplays() (*domain.Replays, *testsupport.FakeMatchSource, *testsupport.F
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 30, 0, 123_456_789, time.UTC))
 	matches, store := testsupport.NewFakeMatchSource(), testsupport.NewFakeReplayStore(clock)
 
-	return domain.NewReplays(matches, store, clock, &testsupport.FakeReplayIDGenerator{}), matches, store
+	return domain.NewReplays(matches, store, clock, &testsupport.FakeReplayIDGenerator{}, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}}), matches, store
 }

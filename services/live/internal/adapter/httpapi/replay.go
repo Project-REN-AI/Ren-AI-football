@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/contract"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi/problem"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
@@ -22,10 +23,12 @@ const (
 
 	idParameter = "id"
 	matchMember = "match"
+	speedMember = "speed"
 
 	jsonMediaType = "application/json"
 
-	notAnID = "must be a lowercase UUID"
+	notAnID   = "must be a lowercase UUID"
+	notASpeed = "must be 1, 2, 5, 10 or 30"
 )
 
 var errNotJSON = errors.New("the body is not a JSON object")
@@ -34,6 +37,7 @@ type replayBody struct {
 	ID          domain.ReplayID    `json:"id"`
 	Match       domain.MatchID     `json:"match"`
 	State       domain.ReplayState `json:"state"`
+	Speed       domain.Speed       `json:"speed"`
 	TotalEvents int                `json:"totalEvents"`
 	Versions    versionsBody       `json:"versions"`
 	CreatedAt   time.Time          `json:"createdAt"`
@@ -55,14 +59,14 @@ type replayRoutes struct {
 }
 
 func (h replayRoutes) create(w http.ResponseWriter, r *http.Request) {
-	match, fieldErrors, err := readCreation(w, r)
+	wanted, fieldErrors, err := readCreation(w, r)
 	if err != nil || len(fieldErrors) > 0 {
 		h.problems.WriteInvalidRequest(w, r, fieldErrors...)
 
 		return
 	}
 
-	replay, err := h.replays.Create(r.Context(), match)
+	replay, err := h.replays.Create(r.Context(), wanted.match, wanted.speed)
 	if err != nil {
 		h.problems.WriteError(w, r, err)
 
@@ -128,6 +132,7 @@ func bodyOf(replay domain.Replay) replayBody {
 		ID:          replay.ID,
 		Match:       replay.Match,
 		State:       replay.State,
+		Speed:       replay.Speed,
 		TotalEvents: replay.TotalEvents,
 		Versions:    versions,
 		CreatedAt:   replay.CreatedAt,
@@ -135,34 +140,41 @@ func bodyOf(replay domain.Replay) replayBody {
 	}
 }
 
-func readCreation(w http.ResponseWriter, r *http.Request) (domain.MatchID, []problem.FieldError, error) {
+type creation struct {
+	match domain.MatchID
+	speed domain.Speed
+}
+
+func readCreation(w http.ResponseWriter, r *http.Request) (creation, []problem.FieldError, error) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != jsonMediaType {
-		return "", []problem.FieldError{problem.ParameterError("Content-Type", "Content-Type must be "+jsonMediaType)}, nil
+		return creation{}, []problem.FieldError{problem.ParameterError("Content-Type", "Content-Type must be "+jsonMediaType)}, nil
 	}
 
 	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCreationBytes))
 	if err != nil {
-		return "", nil, err
+		return creation{}, nil, err
 	}
 
 	var members map[string]jsontext.Value
 	if err := json.Unmarshal(content, &members); err != nil {
-		return "", nil, err
+		return creation{}, nil, err
 	}
 
 	if members == nil {
-		return "", nil, errNotJSON
+		return creation{}, nil, errNotJSON
 	}
 
 	match, fieldErrors := matchOf(members)
+	speed, speedErrors := speedOf(members)
+	fieldErrors = append(fieldErrors, speedErrors...)
 
 	for _, name := range slices.Sorted(maps.Keys(members)) {
-		if name != matchMember {
+		if name != matchMember && name != speedMember {
 			fieldErrors = append(fieldErrors, problem.BodyFieldError(pointerTo(name), "is not a member of the request"))
 		}
 	}
 
-	return match, fieldErrors, nil
+	return creation{match: match, speed: speed}, fieldErrors, nil
 }
 
 func matchOf(members map[string]jsontext.Value) (domain.MatchID, []problem.FieldError) {
@@ -179,6 +191,22 @@ func matchOf(members map[string]jsontext.Value) (domain.MatchID, []problem.Field
 	}
 
 	return "", []problem.FieldError{problem.BodyFieldError(pointerTo(matchMember), notAnID)}
+}
+
+func speedOf(members map[string]jsontext.Value) (domain.Speed, []problem.FieldError) {
+	value, sent := members[speedMember]
+	if !sent {
+		return domain.RealTime, nil
+	}
+
+	var times contract.WholeNumber
+	if json.Unmarshal(value, &times) == nil {
+		if speed, valid := domain.ParseSpeed(int64(times)); valid {
+			return speed, nil
+		}
+	}
+
+	return 0, []problem.FieldError{problem.BodyFieldError(pointerTo(speedMember), notASpeed)}
 }
 
 func pointerTo(name string) string {

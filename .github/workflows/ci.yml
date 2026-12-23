@@ -38,9 +38,25 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      - name: Install Go
+        env:
+          GO_VERSION: 1.27.5
+          GO_SHA256: 4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/go.zip" \
+            "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go${GO_VERSION}.linux-amd64.zip"
+          echo "${GO_SHA256}  $RUNNER_TEMP/go.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/go.zip" -d "$RUNNER_TEMP/go"
+          echo "$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go${GO_VERSION}.linux-amd64/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+
       - run: bun run --cwd scripts format:check
       - run: bun run --cwd scripts typecheck
       - run: bun run --cwd scripts lint
+      - name: gofmt and go vet (the Go program of repo-invariants)
+        run: |
+          [ -z "$(gofmt -l -d scripts | tee /dev/stderr)" ]
+          go vet scripts/repo-invariants/go-ports/main.go
       - run: bun run --cwd scripts test:unit
 
   monorepo:
@@ -64,6 +80,18 @@ jobs:
 
       - name: check-comments (added lines)
         run: bun scripts/check-comments/main.ts --base "$BASE_SHA"
+
+      - name: Install Go
+        env:
+          GO_VERSION: 1.27.5
+          GO_SHA256: 4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/go.zip" \
+            "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go${GO_VERSION}.linux-amd64.zip"
+          echo "${GO_SHA256}  $RUNNER_TEMP/go.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/go.zip" -d "$RUNNER_TEMP/go"
+          echo "$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go${GO_VERSION}.linux-amd64/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
 
       - name: repo-invariants
         run: bun scripts/repo-invariants/main.ts .

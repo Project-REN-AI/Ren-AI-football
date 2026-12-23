@@ -6,6 +6,9 @@
     "type": true
   },
   "workspaces": {
+    "scripts": {
+      "ignoreBinaries": ["go"]
+    },
     "web": {
       "ignoreDependencies": ["@fontsource-variable/archivo", "@fontsource-variable/jetbrains-mono"]
     }

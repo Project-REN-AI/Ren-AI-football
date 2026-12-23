@@ -1,0 +1,10 @@
+{
+  "language": "go",
+  "dependsOn": [
+    "contracts/problem",
+    "contracts/live",
+    "contracts/catalog",
+    "contracts/ingestion",
+    "contracts/statsbomb-open-data"
+  ]
+}

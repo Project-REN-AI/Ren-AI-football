@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+version: 3
+workdir: .
+
+excludeFiles:
+  - '_test\.go$'
+  - '/testdata/'
+
+allow:
+  depOnAnyVendor: false
+  deepScan: true
+
+vendors:
+  otel:
+    in:
+      - go.opentelemetry.io/**
+  gocql:
+    in:
+      - github.com/apache/cassandra-gocql-driver/v2
+  yaml:
+    in:
+      - go.yaml.in/yaml/v3
+  godog:
+    in:
+      - github.com/cucumber/godog
+
+components:
+  domain:
+    in: internal/domain/**
+  adapter:
+    in: internal/adapter/**
+  problem:
+    in: internal/adapter/httpapi/problem
+  cassandra:
+    in: internal/adapter/cassandra
+  producer:
+    in: internal/producer
+  consumer:
+    in: internal/consumer
+  websocket:
+    in: internal/websocket
+  testsupport:
+    in: internal/testsupport
+  app:
+    in: internal/app
+  main:
+    in: cmd/**
+
+deps:
+  adapter:
+    mayDependOn:
+      - domain
+      - problem
+    canUse:
+      - otel
+  problem:
+    mayDependOn:
+      - domain
+    canUse:
+      - otel
+  cassandra:
+    mayDependOn:
+      - domain
+    canUse:
+      - gocql
+  producer:
+    mayDependOn:
+      - domain
+  consumer:
+    mayDependOn:
+      - domain
+  websocket:
+    mayDependOn:
+      - domain
+  testsupport:
+    mayDependOn:
+      - domain
+    canUse:
+      - yaml
+      - godog
+  app:
+    mayDependOn:
+      - adapter
+      - domain
+  main:
+    mayDependOn:
+      - adapter
+      - cassandra
+      - app

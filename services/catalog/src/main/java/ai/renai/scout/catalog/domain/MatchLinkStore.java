@@ -2,6 +2,7 @@
 package ai.renai.scout.catalog.domain;
 
 import java.util.Optional;
+import java.util.UUID;
 
 /** Port that keeps each {@link MatchLink}. */
 public interface MatchLinkStore {
@@ -22,4 +23,11 @@ public interface MatchLinkStore {
    * one linked last first, then by greatest id, out of the total of such links.
    */
   Page<MatchLink> current(Optional<MatchLinkState> state, PageRequest page);
+
+  /**
+   * Returns the link in force, {@code LINKED} or {@code CREATED}, of a match of {@code
+   * dataProvider} that linked or created the match of the catalog with the id {@code match}: among
+   * more than one, as {@link #current(ExternalReference)} chooses. Empty when there is none.
+   */
+  Optional<MatchLink> currentOf(UUID match, String dataProvider);
 }

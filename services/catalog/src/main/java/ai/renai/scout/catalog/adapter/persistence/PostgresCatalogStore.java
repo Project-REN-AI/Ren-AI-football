@@ -137,6 +137,11 @@ public final class PostgresCatalogStore implements CatalogStore {
     }
   }
 
+  @Override
+  public <T> T snapshot(Supplier<T> reads) {
+    return Objects.requireNonNull(reading.execute(status -> reads.get()));
+  }
+
   private static @Nullable String sqlStateOf(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof SQLException sql) {

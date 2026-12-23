@@ -8,11 +8,14 @@ import ai.renai.scout.catalog.domain.CompetitionCatalog;
 import ai.renai.scout.catalog.domain.CompetitionOutcome;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
+import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.MatchLinking;
 import ai.renai.scout.catalog.domain.MatchStatus;
 import ai.renai.scout.catalog.domain.ProvidedCompetition;
 import ai.renai.scout.catalog.domain.ProvidedMatch;
+import ai.renai.scout.catalog.domain.ProvidedPlayer;
 import ai.renai.scout.catalog.domain.ProvidedSeason;
+import ai.renai.scout.catalog.domain.ProvidedSquadMembership;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.domain.RawMatch;
 import ai.renai.scout.catalog.domain.RawRecordVersion;
@@ -81,6 +84,7 @@ class MatchLinkManagementHttpTest {
   private static final String LIST = "/match-links";
   private static final String ONE = "/match-links/{provider}/{match}";
   private static final String RELINKING = "/match-links/{provider}/{match}/relinking";
+  private static final String REFERENCES = "/matches/{id}/references/{provider}";
   private static final String THIRD_PLACE_PATH = "/match-links/statsbomb/3869684";
   private static final String STATE = "state";
   private static final String CODE = "code";
@@ -96,6 +100,11 @@ class MatchLinkManagementHttpTest {
           new ExternalReference(STATSBOMB, "43"), new ExternalReference(STATSBOMB, "106"));
   private static final ExternalReference FINAL = new ExternalReference(STATSBOMB, "3869685");
   private static final ExternalReference THIRD_PLACE = new ExternalReference(STATSBOMB, "3869684");
+  private static final ProvidedSquadMembership MODRIC =
+      new ProvidedSquadMembership(
+          new ProvidedPlayer(new ExternalReference(STATSBOMB, "5463"), "Luka Modrić", null, null),
+          10,
+          null);
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
@@ -116,18 +125,7 @@ class MatchLinkManagementHttpTest {
     syncs.clear();
     links.clear();
     source.clear();
-    source.keep(
-        EDITION,
-        THIRD_PLACE,
-        new RawMatch(
-            LocalDate.parse("2022-12-17"),
-            Instant.parse("2022-12-17T15:00:00Z"),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), "Croatia"),
-            new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
-            LocalDate.parse("2022-11-20"),
-            LocalDate.parse("2022-12-18"),
-            List.of(),
-            List.of()));
+    source.keep(EDITION, THIRD_PLACE, thirdPlaceWith(List.of()));
   }
 
   @Test
@@ -242,6 +240,75 @@ class MatchLinkManagementHttpTest {
   }
 
   @Test
+  void givesTheIdsOfTheMatchItsTeamsAndItsPlayersInTheDataProvider()
+      throws IOException, InterruptedException {
+    syncWorldCup();
+    source.keep(EDITION, THIRD_PLACE, thirdPlaceWith(List.of(MODRIC)));
+    linking.link(batchOf(THIRD_PLACE));
+    Match match = store.matchReferencedBy(THIRD_PLACE).orElseThrow();
+    UUID modric = store.playerReferencedBy(MODRIC.player().reference()).orElseThrow().id();
+
+    HttpResponse<String> response = get(managementPort, referencesPath(match.id()));
+
+    assertThat(
+            List.of(
+                response.statusCode(),
+                JSON.readTree(response.body()),
+                CatalogApiContract.violations(READ, REFERENCES, response)))
+        .containsExactly(
+            200,
+            JSON.readTree(
+                """
+                {
+                  "dataProvider": "statsbomb",
+                  "match": {"id": "%s", "externalId": "3869684"},
+                  "homeTeam": {"id": "%s", "externalId": "785"},
+                  "awayTeam": {"id": "%s", "externalId": "788"},
+                  "players": [{"id": "%s", "externalId": "5463"}]
+                }
+                """
+                    .formatted(match.id(), match.homeTeam(), match.awayTeam(), modric)),
+            List.of());
+  }
+
+  @Test
+  void matchWithoutMatchLinkOfTheDataProviderIsTheMatchLinkNotFoundProblem()
+      throws IOException, InterruptedException {
+    syncWorldCup();
+    UUID unlinked =
+        store.matchReferencedBy(new ExternalReference(FOOTBALL_DATA, "391881")).orElseThrow().id();
+
+    assertThat(problemOf(get(managementPort, referencesPath(unlinked))))
+        .containsExactly(404, LINK_NOT_FOUND, List.of());
+  }
+
+  @Test
+  void referencesOfMatchTheCatalogLacksIsTheMatchNotFoundProblem()
+      throws IOException, InterruptedException {
+    assertThat(problemOf(get(managementPort, referencesPath(BATCH))))
+        .containsExactly(404, "catalog.match-not-found", List.of());
+  }
+
+  @Test
+  void referencesOfAnIdThatIsNotCanonicalUuidIsTheInvalidRequestProblem()
+      throws IOException, InterruptedException {
+    assertThat(problemOf(get(managementPort, "/matches/3869684/references/statsbomb")))
+        .containsExactly(400, "common.invalid-request", List.of());
+  }
+
+  @Test
+  void referencesAreNotOnThePublicPort() throws IOException, InterruptedException {
+    syncWorldCup();
+    linking.link(batchOf(THIRD_PLACE));
+    UUID match = store.matchReferencedBy(THIRD_PLACE).orElseThrow().id();
+
+    HttpResponse<String> response = get(port, referencesPath(match));
+
+    assertThat(List.of(response.statusCode(), JSON.readTree(response.body()).path(CODE).asString()))
+        .containsExactly(404, "common.not-found");
+  }
+
+  @Test
   void matchLinksAreNotOnThePublicPort() throws IOException, InterruptedException {
     linking.link(batchOf(THIRD_PLACE));
 
@@ -249,6 +316,29 @@ class MatchLinkManagementHttpTest {
 
     assertThat(List.of(response.statusCode(), JSON.readTree(response.body()).path(CODE).asString()))
         .containsExactly(404, "common.not-found");
+  }
+
+  private static List<Object> problemOf(HttpResponse<String> response) {
+    return List.of(
+        response.statusCode(),
+        JSON.readTree(response.body()).path(CODE).asString(),
+        CatalogApiContract.violations(READ, REFERENCES, response));
+  }
+
+  private static String referencesPath(UUID match) {
+    return "/matches/" + match + "/references/statsbomb";
+  }
+
+  private static RawMatch thirdPlaceWith(List<ProvidedSquadMembership> homeSquad) {
+    return new RawMatch(
+        LocalDate.parse("2022-12-17"),
+        Instant.parse("2022-12-17T15:00:00Z"),
+        new ProvidedTeam(new ExternalReference(STATSBOMB, "785"), "Croatia"),
+        new ProvidedTeam(new ExternalReference(STATSBOMB, "788"), "Morocco"),
+        LocalDate.parse("2022-11-20"),
+        LocalDate.parse("2022-12-18"),
+        homeSquad,
+        List.of());
   }
 
   private void syncWorldCup() {

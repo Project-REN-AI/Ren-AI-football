@@ -102,6 +102,11 @@ public final class FakeCatalogStore implements CatalogStore {
   }
 
   @Override
+  public synchronized <T> T snapshot(Supplier<T> reads) {
+    return reads.get();
+  }
+
+  @Override
   public synchronized void saveCompetition(Competition competition, ExternalReference reference) {
     competitionTable.save(competition.id(), competition, reference);
   }

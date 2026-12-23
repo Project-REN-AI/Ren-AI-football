@@ -23,6 +23,13 @@ public interface CatalogStore {
   <T> T atomically(Supplier<T> changes);
 
   /**
+   * Runs {@code reads} so that everything it reads from this store, and from the {@link
+   * MatchLinkStore} of the same catalog, is as it was at one instant, whatever is committed
+   * meanwhile, and returns what it returns. {@code reads} changes nothing.
+   */
+  <T> T snapshot(Supplier<T> reads);
+
+  /**
    * Keeps {@code competition}, replacing the name and area saved before under its id, and links
    * {@code reference} to it. Either both changes are kept or neither is.
    *

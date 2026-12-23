@@ -13,16 +13,17 @@ import org.springframework.core.Ordered;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
 /**
- * Puts the {@link MatchLinkController} in the child context of the management port: the Match Links
- * are served there and never on the public port, with a server span and an access log line per
- * request, as the public routes have. Registered in {@code
+ * Puts the {@link MatchLinkController} and the {@link MatchReferencesController} in the child
+ * context of the management port: the Match Links and the ids a Data Provider gives a match are
+ * served there and never on the public port, with a server span and an access log line per request,
+ * as the public routes have. Registered in {@code
  * META-INF/spring/...ManagementContextConfiguration.imports}, never component scanned.
  */
 @ManagementContextConfiguration(value = ManagementContextType.CHILD, proxyBeanMethods = false)
 @ConditionalOnBean(MatchLinkManagement.class)
 public class MatchLinkManagementConfiguration {
 
-  private static final String[] MANAGEMENT_PATHS = {"/match-links", "/match-links/*"};
+  private static final String[] MANAGEMENT_PATHS = {"/match-links", "/match-links/*", "/matches/*"};
 
   @Bean
   FilterRegistrationBean<ServerHttpObservationFilter> matchLinkObservationFilter(
@@ -45,5 +46,10 @@ public class MatchLinkManagementConfiguration {
   @Bean
   MatchLinkController matchLinkController(MatchLinkManagement management) {
     return new MatchLinkController(management);
+  }
+
+  @Bean
+  MatchReferencesController matchReferencesController(MatchLinkManagement management) {
+    return new MatchReferencesController(management);
   }
 }

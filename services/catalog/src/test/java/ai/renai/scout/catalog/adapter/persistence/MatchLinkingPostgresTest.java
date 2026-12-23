@@ -5,21 +5,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogChangedHandler;
+import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.CatalogSync;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.CompetitionOutcome;
+import ai.renai.scout.catalog.domain.EntityReference;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.MappedSeason;
+import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.MatchLink;
+import ai.renai.scout.catalog.domain.MatchLinkManagement;
 import ai.renai.scout.catalog.domain.MatchLinkState;
+import ai.renai.scout.catalog.domain.MatchLinkStore;
 import ai.renai.scout.catalog.domain.MatchLinking;
+import ai.renai.scout.catalog.domain.MatchReferences;
+import ai.renai.scout.catalog.domain.Page;
 import ai.renai.scout.catalog.domain.PageRequest;
 import ai.renai.scout.catalog.domain.Player;
 import ai.renai.scout.catalog.domain.ProvidedPlayer;
 import ai.renai.scout.catalog.domain.ProvidedSquadMembership;
 import ai.renai.scout.catalog.domain.ProvidedTeam;
 import ai.renai.scout.catalog.domain.RawMatch;
+import ai.renai.scout.catalog.domain.RawRecordFailure;
+import ai.renai.scout.catalog.domain.RawRecordSource;
 import ai.renai.scout.catalog.domain.RawRecordVersion;
 import ai.renai.scout.catalog.domain.Season;
 import ai.renai.scout.catalog.domain.SourceEdition;
@@ -41,6 +50,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -268,6 +278,112 @@ class MatchLinkingPostgresTest {
                   MatchLinkState.CREATED),
               new Player(messi.id(), FULL_NAME, LocalDate.parse("1987-06-24"), ARGENTINA.name()),
               List.of("2022 true 10 Center Forward", "2018 true 19 Center Attacking Midfield"));
+    }
+  }
+
+  @Test
+  void referencesAreOfOneInstantWhileTheMatchIsLinkedAgainAndItsPlayersArePurged() {
+    String database = POSTGRES.newDatabase();
+    POSTGRES.migrate(database);
+    DataSource dataSource = POSTGRES.dataSource(database, CatalogPostgres.ROLE);
+    PostgresCatalogStore store = new PostgresCatalogStore(dataSource);
+    PostgresMatchLinkStore links = new PostgresMatchLinkStore(dataSource);
+    FakeRawRecordSource source = new FakeRawRecordSource();
+    ExternalReference theFinal = new ExternalReference(STATSBOMB, "3869685");
+    source.keep(
+        EDITION_2022,
+        theFinal,
+        rawMatch(
+            WORLD_CUP_END,
+            FRANCE,
+            WORLD_CUP_START,
+            WORLD_CUP_END,
+            squad(new ProvidedPlayer(MESSI, FULL_NAME, null, null), 10, null)));
+    Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+    store.saveCompetition(worldCup, new ExternalReference(FOOTBALL_DATA, "2000"));
+    MatchLinking linking = linking(store, links, source, worldCup);
+    linking.link(batchOf(EDITION_2022, theFinal));
+    final Match match = store.matchReferencedBy(theFinal).orElseThrow();
+    final UUID messi = store.playerReferencedBy(MESSI).orElseThrow().id();
+    final UUID diMaria = store.playerReferencedBy(DI_MARIA_REFERENCE).orElseThrow().id();
+    source.clear();
+    source.breakDown(new RawRecordFailure("unreachable", "the ingestion did not answer"));
+    MatchLinkStore changedOnceRead =
+        new ChangedOnceRead(
+            links,
+            () ->
+                CompletableFuture.runAsync(
+                        () -> {
+                          linking.link(batchOf(EDITION_2022, theFinal));
+                          store.unlink(Entity.PLAYER, messi, STATSBOMB);
+                        },
+                        THREADS)
+                    .join());
+
+    MatchReferences references =
+        new MatchLinkManagement(store, changedOnceRead, linking).references(match.id(), STATSBOMB);
+
+    assertThat(
+            List.of(
+                references.players(),
+                links.current(theFinal).orElseThrow().state(),
+                store.referenceOf(Entity.PLAYER, messi, STATSBOMB)))
+        .containsExactly(
+            List.of(
+                new EntityReference(diMaria, DI_MARIA_REFERENCE),
+                new EntityReference(messi, MESSI)),
+            MatchLinkState.FAILED,
+            Optional.empty());
+  }
+
+  private static MatchLinking linking(
+      CatalogStore store, MatchLinkStore links, RawRecordSource source, Competition worldCup) {
+    FakeClock clock = new FakeClock(NOW);
+    FakeCatalogSyncStore syncs = new FakeCatalogSyncStore();
+    syncs.save(
+        new CatalogSync(
+            uuid(3),
+            SyncTrigger.MANUAL,
+            NOW,
+            NOW,
+            List.of("WC"),
+            List.of(CompetitionOutcome.synced("WC", worldCup.id()))));
+    return new MatchLinking(
+        store,
+        syncs,
+        links,
+        source,
+        new FakeIdGenerator(),
+        clock,
+        new CatalogChangedHandler(new FakeCatalogCache(clock)),
+        Map.of(EDITION_2022, new MappedSeason("WC", 2022)),
+        TeamAliases.none(),
+        new FakePause(clock),
+        Duration.ofSeconds(1));
+  }
+
+  private record ChangedOnceRead(MatchLinkStore links, Runnable change) implements MatchLinkStore {
+
+    @Override
+    public void save(MatchLink link) {
+      links.save(link);
+    }
+
+    @Override
+    public Optional<MatchLink> current(ExternalReference match) {
+      return links.current(match);
+    }
+
+    @Override
+    public Page<MatchLink> current(Optional<MatchLinkState> state, PageRequest page) {
+      return links.current(state, page);
+    }
+
+    @Override
+    public Optional<MatchLink> currentOf(UUID match, String dataProvider) {
+      Optional<MatchLink> read = links.currentOf(match, dataProvider);
+      change.run();
+      return read;
     }
   }
 

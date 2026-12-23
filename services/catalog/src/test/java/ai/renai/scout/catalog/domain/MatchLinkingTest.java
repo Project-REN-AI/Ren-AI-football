@@ -172,6 +172,9 @@ class MatchLinkingTest {
                 batchOf(EDITION_2022, FINAL),
                 MatchLinkState.LINKED,
                 null,
+                new LinkedTeams(
+                    new EntityReference(match.homeTeam(), SB_ARGENTINA.reference()),
+                    new EntityReference(match.awayTeam(), SB_FRANCE.reference())),
                 List.of(
                     new LinkedEntity(Entity.SEASON, season.id()),
                     new LinkedEntity(Entity.TEAM, match.homeTeam()),
@@ -557,6 +560,7 @@ class MatchLinkingTest {
                 batchOf(EDITION_2022, FINAL),
                 MatchLinkState.FAILED,
                 "missing-field: a match of the matches file lacks kick_off",
+                null,
                 List.of(),
                 List.of(),
                 NOW.plusSeconds(1 + 2)),

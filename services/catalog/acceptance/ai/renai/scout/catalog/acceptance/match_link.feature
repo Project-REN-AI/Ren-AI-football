@@ -87,7 +87,7 @@ Feature: Match link
       | England | Senegal    | 2022-12-04T19:00:00Z |
       | England | Senegal    | 2022-12-04T21:00:00Z |
 
-  @pending @issue-350
+  @issue-350
   Scenario: gives the ids StatsBomb uses for the linked Match, its Teams and its Players
     Given football-data.org also serves these matches of the competition "WC":
       | home    | away   | starts at            |
@@ -108,7 +108,7 @@ Feature: Match link
       | 3509  | Thibaut Courtois |
       | 16532 | Alphonso Davies  |
 
-  @pending @issue-350
+  @issue-350
   Scenario: gives no StatsBomb id for the Match that no batch linked
     Given football-data.org also serves these matches of the competition "WC":
       | home  | away    | starts at            |

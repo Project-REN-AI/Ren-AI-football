@@ -2,9 +2,11 @@
 package ai.renai.scout.catalog.adapter.persistence;
 
 import ai.renai.scout.catalog.domain.CatalogChanged;
+import ai.renai.scout.catalog.domain.EntityReference;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.LinkedEntity;
+import ai.renai.scout.catalog.domain.LinkedTeams;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
@@ -46,7 +48,8 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
   private static final String STATE = "state";
   private static final String HEADER_COLUMNS =
       "id, batch_id, data_provider, match_external_id, competition_external_id,"
-          + " season_external_id, lineups_raw_record_id, lineups_version, state, reason, linked_at";
+          + " season_external_id, lineups_raw_record_id, lineups_version, state, reason, linked_at,"
+          + " home_team_id, home_team_external_id, away_team_id, away_team_external_id";
   private static final String IN_FORCE =
       "(select distinct on (data_provider, match_external_id) "
           + HEADER_COLUMNS
@@ -70,19 +73,23 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
   @Override
   public void save(MatchLink link) {
     IngestionBatchIngested batch = link.batch();
+    LinkedTeams teams = link.teams();
     transactions.executeWithoutResult(status -> {
       jdbc.sql(
               "insert into match_links ("
                   + HEADER_COLUMNS
                   + ") values (:id, :batch, :dataProvider, :externalId, :competition, :season,"
-                  + " :lineups, :lineupsVersion, :state, :reason, :linkedAt) on conflict (id) do"
+                  + " :lineups, :lineupsVersion, :state, :reason, :linkedAt, :homeTeam,"
+                  + " :homeTeamReference, :awayTeam, :awayTeamReference) on conflict (id) do"
                   + " update set batch_id = excluded.batch_id, data_provider ="
                   + " excluded.data_provider, match_external_id = excluded.match_external_id,"
                   + " competition_external_id = excluded.competition_external_id,"
                   + " season_external_id = excluded.season_external_id, lineups_raw_record_id ="
                   + " excluded.lineups_raw_record_id, lineups_version = excluded.lineups_version,"
                   + " state = excluded.state, reason = excluded.reason, linked_at ="
-                  + " excluded.linked_at")
+                  + " excluded.linked_at, home_team_id = excluded.home_team_id,"
+                  + " home_team_external_id = excluded.home_team_external_id, away_team_id ="
+                  + " excluded.away_team_id, away_team_external_id = excluded.away_team_external_id")
           .param(ID, link.id())
           .param("batch", batch.batch())
           .param("dataProvider", batch.match().dataProvider())
@@ -94,6 +101,10 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
           .param(STATE, link.state().name())
           .param("reason", link.reason())
           .param("linkedAt", link.linkedAt().atOffset(ZoneOffset.UTC))
+          .param("homeTeam", teams == null ? null : teams.home().id())
+          .param("homeTeamReference", teams == null ? null : teams.home().reference().id())
+          .param("awayTeam", teams == null ? null : teams.away().id())
+          .param("awayTeamReference", teams == null ? null : teams.away().reference().id())
           .update();
       jdbc.sql("delete from match_link_entities where match_link_id = :id")
           .param(ID, link.id())
@@ -158,6 +169,28 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
         }));
   }
 
+  @Override
+  public Optional<MatchLink> currentOf(UUID match, String dataProvider) {
+    return Objects.requireNonNull(
+        reading.execute(status ->
+            jdbc.sql(
+                    "select "
+                        + HEADER_COLUMNS
+                        + " from match_links l where data_provider = :dataProvider and state in"
+                        + " ('LINKED', 'CREATED') and exists (select 1 from match_link_entities e"
+                        + " where e.match_link_id = l.id and e.entity_type = 'MATCH' and"
+                        + " e.entity_id = :match) and not exists (select 1 from match_links later"
+                        + " where later.data_provider = l.data_provider and"
+                        + " later.match_external_id = l.match_external_id and"
+                        + " (later.linked_at, later.id) > (l.linked_at, l.id))"
+                        + " order by linked_at desc, id desc limit 1")
+                .param("dataProvider", dataProvider)
+                .param("match", match)
+                .query(PostgresMatchLinkStore::header)
+                .optional()
+                .map(this::withEntities)));
+  }
+
   private void insertEntity(UUID link, int position, String outcome, LinkedEntity entity) {
     jdbc.sql(
             "insert into match_link_entities (match_link_id, position, outcome, entity_type,"
@@ -185,7 +218,22 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
                 row.getBigDecimal("lineups_version").toBigIntegerExact())),
         MatchLinkState.valueOf(row.getString(STATE)),
         row.getString("reason"),
+        teams(row, dataProvider),
         row.getObject("linked_at", OffsetDateTime.class).toInstant());
+  }
+
+  private static @Nullable LinkedTeams teams(ResultSet row, String dataProvider)
+      throws SQLException {
+    UUID home = row.getObject("home_team_id", UUID.class);
+    if (home == null) {
+      return null;
+    }
+    return new LinkedTeams(
+        new EntityReference(
+            home, new ExternalReference(dataProvider, row.getString("home_team_external_id"))),
+        new EntityReference(
+            row.getObject("away_team_id", UUID.class),
+            new ExternalReference(dataProvider, row.getString("away_team_external_id"))));
   }
 
   private MatchLink withEntities(Header header) {
@@ -209,6 +257,7 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
         header.batch(),
         header.state(),
         header.reason(),
+        header.teams(),
         linked,
         created,
         header.linkedAt());
@@ -219,5 +268,6 @@ public final class PostgresMatchLinkStore implements MatchLinkStore {
       IngestionBatchIngested batch,
       MatchLinkState state,
       @Nullable String reason,
+      @Nullable LinkedTeams teams,
       Instant linkedAt) {}
 }

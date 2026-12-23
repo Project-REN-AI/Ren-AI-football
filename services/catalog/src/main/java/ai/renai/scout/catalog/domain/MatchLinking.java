@@ -230,7 +230,7 @@ public final class MatchLinking {
 
   private MatchLink unresolved(
       IngestionBatchIngested batch, MatchLinkState state, String reason, Instant now) {
-    return new MatchLink(ids.next(), batch, state, reason, List.of(), List.of(), now);
+    return new MatchLink(ids.next(), batch, state, reason, null, List.of(), List.of(), now);
   }
 
   private static <T> Optional<T> single(List<T> candidates, Supplier<UnlinkedMatch> ambiguity) {
@@ -325,7 +325,11 @@ public final class MatchLinking {
       Map<ExternalReference, Player> players = recordPlayers();
       recordSquad(raw.homeSquad(), homeTeam, linkedSeason, players);
       recordSquad(raw.awaySquad(), awayTeam, linkedSeason, players);
-      return new MatchLink(ids.next(), batch, state, null, linked, created, now);
+      LinkedTeams teams =
+          new LinkedTeams(
+              new EntityReference(homeTeam, raw.homeTeam().reference()),
+              new EntityReference(awayTeam, raw.awayTeam().reference()));
+      return new MatchLink(ids.next(), batch, state, null, teams, linked, created, now);
     }
 
     List<SquadMembership> squad() {

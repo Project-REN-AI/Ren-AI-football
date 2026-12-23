@@ -15,12 +15,49 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class CatalogValuesTest {
 
   private static final String STATSBOMB = "statsbomb";
   private static final UUID ID = UUID.fromString("01900000-0000-7000-8000-000000000001");
+
+  @ParameterizedTest
+  @EnumSource(names = {"LINKED", "CREATED"})
+  void matchLinkThatIsLinkedOrCreatedNeedsItsTeams(MatchLinkState state) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> matchLink(state, null, null))
+        .withMessage("match link " + ID + " is " + state + " with the teams null");
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"UNLINKED", "FAILED"})
+  void matchLinkThatIsUnlinkedOrFailedHasNoTeams(MatchLinkState state) {
+    LinkedTeams teams =
+        new LinkedTeams(
+            new EntityReference(ID, new ExternalReference(STATSBOMB, "779")),
+            new EntityReference(ID, new ExternalReference(STATSBOMB, "771")));
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> matchLink(state, "some-code: some detail", teams))
+        .withMessage("match link " + ID + " is " + state + " with the teams " + teams);
+  }
+
+  private static MatchLink matchLink(
+      MatchLinkState state, @Nullable String reason, @Nullable LinkedTeams teams) {
+    ExternalReference match = new ExternalReference(STATSBOMB, "3869685");
+    return new MatchLink(
+        ID,
+        new IngestionBatchIngested(
+            ID, match, new SourceEdition(match, match), new RawRecordVersion(ID, BigInteger.ONE)),
+        state,
+        reason,
+        teams,
+        List.of(),
+        List.of(),
+        Instant.EPOCH);
+  }
 
   @ParameterizedTest
   @CsvSource({"' ', England, blank name", "Premier League, '', blank area"})

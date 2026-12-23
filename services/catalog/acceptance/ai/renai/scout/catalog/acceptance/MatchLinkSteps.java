@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +45,7 @@ class MatchLinkSteps {
   private static final String HOME = "home";
   private static final String AWAY = "away";
   private static final String NAME = "name";
+  private static final String EXTERNAL_ID = "externalId";
   private static final String LIMIT = "?limit=200";
   private static final Map<String, String> NO_QUERY = Map.of();
   private static final Map<String, String> NO_HEADERS = Map.of();
@@ -165,6 +167,35 @@ class MatchLinkSteps {
     stubs.answer(content(matchesRecord), NO_QUERY, NO_HEADERS, matches.toString());
   }
 
+  @Given("the lineups of the StatsBomb match {long} bring these players:")
+  void theLineupsBringThesePlayers(long match, DataTable table) {
+    JsonNode event =
+        JSON.readTree(
+            Objects.requireNonNull(batchEvents.get(match), "no batch kept for match " + match));
+    Map<String, ArrayNode> squads = new LinkedHashMap<>();
+    for (Map<String, String> row : table.asMaps()) {
+      ObjectNode player =
+          squads
+              .computeIfAbsent(
+                  Objects.requireNonNull(row.get("team")), team -> JSON.createArrayNode())
+              .addObject()
+              .put("player_id", Long.parseLong(Objects.requireNonNull(row.get("id"))))
+              .put("player_name", row.get(NAME))
+              .put("jersey_number", 7);
+      player.putNull("player_nickname");
+      player.putArray("cards");
+      player.putArray("positions");
+    }
+    ArrayNode lineups = JSON.createArrayNode();
+    squads.forEach((team, squad) ->
+        lineups.addObject().put("team_id", idOf(team)).put("team_name", team).set("lineup", squad));
+    stubs.answer(
+        content(event.path("rawRecords").path("lineups").path("id").asString()),
+        NO_QUERY,
+        NO_HEADERS,
+        lineups.toString());
+  }
+
   @When(
       "the ingestion tells, in order, that the batch of each of the StatsBomb matches {string} was"
           + " ingested")
@@ -257,14 +288,7 @@ class MatchLinkSteps {
           + " {string} shows it {string}")
   void thePageOfTheMatchShowsIt(String home, String away, int year, String code, String status) {
     eventually(() -> {
-      String match =
-          itemsOf(getJson(port, matchesPath(year, code))).stream()
-              .filter(m -> m.path(HOME_TEAM).path(NAME).asString().equals(home))
-              .filter(m -> m.path(AWAY_TEAM).path(NAME).asString().equals(away))
-              .map(m -> m.path("id").asString())
-              .findFirst()
-              .orElse("");
-      assertThat(match).isNotEmpty();
+      String match = matchBetween(home, away, year, code).path("id").asString();
       HttpResponse<String> page = get(port, "/matches/" + match);
       assertThat(page.statusCode()).isEqualTo(200);
       JsonNode body = JSON.readTree(page.body());
@@ -275,6 +299,68 @@ class MatchLinkSteps {
                   body.path("status").asString()))
           .containsExactly(home, away, status);
     });
+  }
+
+  @Then(
+      "the management gives, for the match {string} against {string} of the season {int} of the"
+          + " competition {string}, the StatsBomb match {long}, the StatsBomb ids of both teams and"
+          + " these players:")
+  void theManagementGivesTheStatsBombIds(
+      String home, String away, int year, String code, long statsBombMatch, DataTable table) {
+    List<List<String>> expected =
+        table.asMaps().stream().map(row -> List.of(row.get("id"), row.get(NAME))).toList();
+    eventually(() -> {
+      JsonNode match = matchBetween(home, away, year, code);
+      JsonNode references = getJson(managementPort, referencesPath(match));
+      List<List<String>> players = new ArrayList<>();
+      for (JsonNode player : references.path("players")) {
+        players.add(
+            List.of(
+                player.path(EXTERNAL_ID).asString(),
+                getJson(port, "/players/" + player.path("id").asString()).path(NAME).asString()));
+      }
+      assertThat(players).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(
+              List.of(
+                  idsOf(references.path("match")),
+                  idsOf(references.path(HOME_TEAM)),
+                  idsOf(references.path(AWAY_TEAM))))
+          .containsExactly(
+              List.of(match.path("id").asString(), String.valueOf(statsBombMatch)),
+              List.of(match.path(HOME_TEAM).path("id").asString(), String.valueOf(idOf(home))),
+              List.of(match.path(AWAY_TEAM).path("id").asString(), String.valueOf(idOf(away))));
+    });
+  }
+
+  @Then(
+      "the management answers the problem {string} for the StatsBomb ids of the match {string}"
+          + " against {string} of the season {int} of the competition {string}")
+  void theManagementAnswersTheProblem(
+      String problem, String home, String away, int year, String code) {
+    eventually(() -> {
+      HttpResponse<String> response =
+          get(managementPort, referencesPath(matchBetween(home, away, year, code)));
+      assertThat(
+              List.of(
+                  response.statusCode(), JSON.readTree(response.body()).path("code").asString()))
+          .containsExactly(404, problem);
+    });
+  }
+
+  private JsonNode matchBetween(String home, String away, int year, String code) {
+    return itemsOf(getJson(port, matchesPath(year, code))).stream()
+        .filter(m -> m.path(HOME_TEAM).path(NAME).asString().equals(home))
+        .filter(m -> m.path(AWAY_TEAM).path(NAME).asString().equals(away))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("no match " + home + " against " + away));
+  }
+
+  private static String referencesPath(JsonNode match) {
+    return "/matches/" + match.path("id").asString() + "/references/statsbomb";
+  }
+
+  private static List<String> idsOf(JsonNode entity) {
+    return List.of(entity.path("id").asString(), entity.path(EXTERNAL_ID).asString());
   }
 
   private void serveMatch(

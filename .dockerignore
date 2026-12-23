@@ -13,6 +13,7 @@ web/.env*
 !web/.env.example
 !services/go-example/
 !services/live/
+services/live/spec/
 !services/python-example/
 services/python-example/.venv/
 services/python-example/**/__pycache__/

@@ -343,6 +343,26 @@ jobs:
           govulncheck -C "$SERVICE_PATH" -format json ./... > "$RUNNER_TEMP/govulncheck-head.json"
           bun scripts/new-vulns/main.ts --format govulncheck "$RUNNER_TEMP/govulncheck-base.json" "$RUNNER_TEMP/govulncheck-head.json"
 
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.service.path)) != '' && matrix.category == 'static' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.service.path)) != '' && matrix.category == 'static' }}
+        name: Install TLC
+        env:
+          TLC_VERSION: 1.7.4
+          TLC_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v${TLC_VERSION}/tla2tools.jar"
+          echo "${TLC_SHA256}  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.service.path)) != '' && matrix.category == 'static' }}
+        name: TLC (every model, and the broken variants it must reject)
+        run: bun scripts/model-check/main.ts --tlc "$RUNNER_TEMP/tla2tools.jar" "$SERVICE_PATH/spec"
+
       - if: ${{ matrix.service.language == 'go' && matrix.category == 'test' && github.event_name != 'merge_group' }}
         name: go test (unit)
         working-directory: ${{ matrix.service.path }}

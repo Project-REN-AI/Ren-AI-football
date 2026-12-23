@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/cassandra"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/identity"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/matchsource"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/app"
 )
@@ -24,6 +27,11 @@ const (
 	shutdownTimeout = 10 * time.Second
 
 	cassandraHostsVariable = "CASSANDRA_HOSTS"
+	catalogURLVariable     = "CATALOG_MANAGEMENT_BASE_URL"
+	ingestionURLVariable   = "INGESTION_API_BASE_URL"
+	contractsDirVariable   = "CONTRACTS_DIR"
+	webOriginVariable      = "WEB_ORIGIN"
+	hostsVariable          = "LIVE_HOSTS"
 )
 
 func main() {
@@ -39,13 +47,29 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	session, err := openCassandra()
+	settings, err := readSettings()
+	if err != nil {
+		return err
+	}
+
+	session, err := cassandra.NewSession(settings.cassandraHosts...)
 	if err != nil {
 		return err
 	}
 	defer session.Close()
 
-	svc, err := app.New(ctx, os.Stdout, session)
+	matches, err := matchsource.New(settings.catalogURL, settings.ingestionURL, settings.contractsDir)
+	if err != nil {
+		return err
+	}
+
+	svc, err := app.New(ctx, os.Stdout, app.Ports{
+		Readiness: session,
+		Matches:   matches,
+		Replays:   cassandra.NewReplayStore(session, clock.System{}),
+		Clock:     clock.System{},
+		IDs:       identity.Random{},
+	}, settings.access)
 	if err != nil {
 		return err
 	}
@@ -80,15 +104,39 @@ func run() error {
 	)
 }
 
-func openCassandra() (*cassandra.Session, error) {
-	hosts := strings.FieldsFunc(os.Getenv(cassandraHostsVariable), func(r rune) bool { return r == ',' })
+type settings struct {
+	cassandraHosts []string
+	catalogURL     string
+	ingestionURL   string
+	contractsDir   string
+	access         app.Access
+}
 
-	session, err := cassandra.NewSession(hosts...)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", cassandraHostsVariable, err)
+func readSettings() (settings, error) {
+	var missing []error
+
+	read := func(variable string) string {
+		value := os.Getenv(variable)
+		if value == "" {
+			missing = append(missing, fmt.Errorf("%s is not set", variable))
+		}
+
+		return value
 	}
 
-	return session, nil
+	configured := settings{
+		cassandraHosts: listed(read(cassandraHostsVariable)),
+		catalogURL:     read(catalogURLVariable),
+		ingestionURL:   read(ingestionURLVariable),
+		contractsDir:   read(contractsDirVariable),
+		access:         app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
+	}
+
+	return configured, errors.Join(missing...)
+}
+
+func listed(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool { return r == ',' })
 }
 
 func ignoreServerClosed(err error) error {

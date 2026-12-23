@@ -4,10 +4,6 @@ package domain
 
 import "context"
 
-// DependencyUnavailableCode is the ProblemCode of a dependency that does not
-// answer.
-const DependencyUnavailableCode ProblemCode = "common.dependency-unavailable"
-
 // ReadinessCheck is the port that tells whether a dependency the service
 // cannot work without answers now.
 type ReadinessCheck interface {

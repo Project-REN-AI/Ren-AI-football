@@ -101,7 +101,7 @@ O profile `ingestion` sobe tudo o do `catalog` mais o serviço `ingestion` (§5)
 
 ## Profile `live`
 
-O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live` (§6), que reproduz a Partida. Por enquanto ele só responde `/livez` e `/readyz`.
+O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live` (§6), que reproduz a Partida. Por enquanto ele cria o Replay, com os eventos da Partida traduzidos, e devolve o estado dele; ainda não publica os eventos.
 
 | Serviço     | Porta no host | Porta no container | `mem_limit` |
 | ----------- | ------------- | ------------------ | ----------- |
@@ -112,10 +112,14 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
 
 - O `live` e o `web` só publicam em `127.0.0.1`, e do `live` só a porta da API: os termos do StatsBomb proíbem fornecer os dados a terceiros (ADR-0033). O `scripts/repo-invariants` lê o que o próprio Compose resolve e reprova outro endereço, outra porta do container, `network_mode`, rede que não seja a bridge do próprio Compose e serviço que divida a rede do `live`. O `ingestion` segue a mesma regra, sem poder publicar nenhuma porta.
 - O `/readyz` do `live` depende só da Cassandra (`CASSANDRA_HOSTS`, hosts separados por vírgula): com ela fora, responde `503` `common.dependency-unavailable`, e o `/livez` continua `200`. O serviço sobe sem ela e se conecta quando ela volta.
+- Na primeira conexão, o `live` cria o keyspace `live` e aplica as migrações de `services/live/internal/adapter/cassandra/migrations`. Cada Replay expira 24 h depois de criado.
+- Para criar um Replay, o `live` lê as referências da Partida na porta de gestão do `catalog` (`CATALOG_MANAGEMENT_BASE_URL`) e os eventos e o Quadro 360 no `ingestion` (`INGESTION_API_BASE_URL`). Com um deles fora, responde `503` e não cria o Replay.
+- O `live` só atende os endereços de `LIVE_HOSTS` e, do navegador, só a origem de `WEB_ORIGIN`. Por isso, abra o `web` em `http://localhost:3000`, e não em `http://127.0.0.1:3000`.
 
 1. Suba o profile: `docker compose --profile live up -d --build --wait`. A Cassandra leva cerca de um minuto para ficar `healthy`.
 2. Confira a prontidão: `curl -i http://localhost:8085/readyz`.
-3. Para parar: `docker compose --profile live down -v`. O `-v` apaga o volume anônimo da Cassandra.
+3. Com uma Partida ligada (veja o profile `ingestion`), crie um Replay: `curl -i -H 'Content-Type: application/json' -d '{"match": "<id da Partida no catálogo>"}' http://localhost:8085/replays`. O contrato está em [`contracts/live/openapi.yaml`](../contracts/live/openapi.yaml).
+4. Para parar: `docker compose --profile live down -v`. O `-v` apaga o volume anônimo da Cassandra.
 
 ## Imagens dos testes de integração
 

@@ -23,13 +23,14 @@ var (
 )
 
 // Session is a connection to a Cassandra cluster that opens on first use, so
-// the service starts, and stays up, while the cluster is out. It implements
-// domain.ReadinessCheck and is safe for concurrent use.
+// the service starts, and stays up, while the cluster is out. Opening applies
+// the migrations the cluster lacks. It implements domain.ReadinessCheck and is
+// safe for concurrent use.
 type Session struct {
-	cluster *gocql.ClusterConfig
-	turn    chan struct{}
-	opened  *gocql.Session
-	closed  bool
+	hosts  []string
+	turn   chan struct{}
+	opened *gocql.Session
+	closed bool
 }
 
 // NewSession returns a Session with the cluster reachable at hosts, each one
@@ -39,13 +40,27 @@ func NewSession(hosts ...string) (*Session, error) {
 		return nil, errNoHosts
 	}
 
-	cluster := gocql.NewCluster(hosts...)
+	return &Session{hosts: hosts, turn: make(chan struct{}, 1)}, nil
+}
+
+func (s *Session) connectWithin(timeout time.Duration) (*gocql.Session, error) {
+	cluster := gocql.NewCluster(s.hosts...)
 	cluster.ConnectTimeout = requestTimeout
-	cluster.Timeout = requestTimeout
+	cluster.Timeout = timeout
 	cluster.ReconnectInterval = reconnectInterval
 	cluster.Consistency = gocql.One
 
-	return &Session{cluster: cluster, turn: make(chan struct{}, 1)}, nil
+	return cluster.CreateSession()
+}
+
+func (s *Session) migrated() error {
+	session, err := s.connectWithin(migrationTimeout)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+
+	return migrate(session)
 }
 
 // Check asks the cluster for a row every Cassandra has.
@@ -112,7 +127,11 @@ func (s *Session) connect() (*gocql.Session, error) {
 		return s.opened, nil
 	}
 
-	session, err := s.cluster.CreateSession()
+	if err := s.migrated(); err != nil {
+		return nil, err
+	}
+
+	session, err := s.connectWithin(requestTimeout)
 	if err != nil {
 		return nil, err
 	}

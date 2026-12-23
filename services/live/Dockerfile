@@ -11,6 +11,10 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 COPY --from=build /out/live /usr/local/bin/live
+COPY contracts/catalog/openapi.yaml /contracts/catalog/
+COPY contracts/ingestion/openapi.yaml /contracts/ingestion/
+COPY contracts/problem/schema.json /contracts/problem/
+ENV CONTRACTS_DIR=/contracts
 USER nobody
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/live"]

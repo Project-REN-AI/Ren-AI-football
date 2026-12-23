@@ -28,17 +28,31 @@ type Service struct {
 	Shutdown func(context.Context) error
 }
 
-// New builds the service, ready while readiness passes, writing its log lines
-// to stdout and configuring its telemetry only from the standard OTEL_*
-// variables.
-func New(ctx context.Context, stdout io.Writer, readiness domain.ReadinessCheck) (*Service, error) {
+// Ports are the adapters the service runs on.
+type Ports struct {
+	Readiness domain.ReadinessCheck
+	Matches   domain.MatchSource
+	Replays   domain.ReplayStore
+	Clock     domain.Clock
+	IDs       domain.ReplayIDGenerator
+}
+
+// Access says who may call the API of the service.
+type Access = httpapi.Access
+
+// New builds the service on ports, for who has access, writing its log lines to
+// stdout and configuring its telemetry only from the standard OTEL_* variables.
+func New(ctx context.Context, stdout io.Writer, ports Ports, access Access) (*Service, error) {
 	signals, err := telemetry.Setup(ctx, ServiceName, stdout)
 	if err != nil {
 		return nil, err
 	}
 
+	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Clock, ports.IDs)
+	handler := httpapi.NewHandler(ports.Readiness, replays, access, signals.Logger())
+
 	return &Service{
-		Handler:  signals.Instrument(httpapi.NewHandler(readiness, signals.Logger()), httpapi.HealthPaths()...),
+		Handler:  signals.Instrument(handler, httpapi.HealthPaths()...),
 		Logger:   signals.Logger(),
 		Shutdown: signals.Shutdown,
 	}, nil

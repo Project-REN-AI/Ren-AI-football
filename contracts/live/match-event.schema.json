@@ -1,0 +1,1266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/live/match-event.schema.json",
+  "title": "MatchEvent",
+  "description": "One thing that happened in a Match, as a Replay publishes it. Every index from 1 to totalEvents exists once. No id of the Data Provider appears. At most one of the details is there, the one the type asks for; a flag is there only when true.",
+  "type": "object",
+  "required": ["replay", "index", "totalEvents", "period", "periodTimeMs", "minute", "second", "type", "team"],
+  "additionalProperties": false,
+  "properties": {
+    "replay": {
+      "$ref": "#/$defs/uuid",
+      "description": "Id of the Replay."
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "Place of the event in the Match, which its time does not give."
+    },
+    "totalEvents": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "How many events the Match has."
+    },
+    "period": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "1 and 2 are the halves, 3 and 4 the extra time and 5 the penalty shootout."
+    },
+    "periodTimeMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86399999,
+      "description": "Milliseconds since the start of the period. An event may have an earlier time than the one before it."
+    },
+    "minute": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647,
+      "description": "Minute on the clock of the Match."
+    },
+    "second": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 59
+    },
+    "type": {
+      "enum": [
+        "PASS",
+        "BALL_RECEIPT",
+        "CARRY",
+        "DRIBBLE",
+        "DRIBBLED_PAST",
+        "SHOT",
+        "GOALKEEPER",
+        "BLOCK",
+        "INTERCEPTION",
+        "CLEARANCE",
+        "BALL_RECOVERY",
+        "DUEL",
+        "FIFTY_FIFTY",
+        "PRESSURE",
+        "SHIELD",
+        "MISCONTROL",
+        "DISPOSSESSED",
+        "ERROR",
+        "FOUL_COMMITTED",
+        "FOUL_WON",
+        "OFFSIDE",
+        "BAD_BEHAVIOUR",
+        "OWN_GOAL_AGAINST",
+        "OWN_GOAL_FOR",
+        "SUBSTITUTION",
+        "PLAYER_OFF",
+        "PLAYER_ON",
+        "STARTING_XI",
+        "TACTICAL_SHIFT",
+        "PERIOD_START",
+        "PERIOD_END",
+        "INJURY_STOPPAGE",
+        "REFEREE_BALL_DROP",
+        "CAMERA_ON",
+        "CAMERA_OFF"
+      ]
+    },
+    "team": {
+      "enum": ["HOME", "AWAY"],
+      "description": "The Team of the event. An own goal comes twice: OWN_GOAL_AGAINST for the Team that scored it and OWN_GOAL_FOR for the other."
+    },
+    "player": {
+      "$ref": "#/$defs/player"
+    },
+    "location": {
+      "$ref": "#/$defs/location"
+    },
+    "endLocation": {
+      "$ref": "#/$defs/location",
+      "description": "Where the ball ended."
+    },
+    "pass": {
+      "$ref": "#/$defs/pass"
+    },
+    "ballReceipt": {
+      "$ref": "#/$defs/ballReceipt"
+    },
+    "dribble": {
+      "$ref": "#/$defs/dribble"
+    },
+    "dribbledPast": {
+      "$ref": "#/$defs/dribbledPast"
+    },
+    "shot": {
+      "$ref": "#/$defs/shot"
+    },
+    "goalkeeper": {
+      "$ref": "#/$defs/goalkeeper"
+    },
+    "block": {
+      "$ref": "#/$defs/block"
+    },
+    "interception": {
+      "$ref": "#/$defs/interception"
+    },
+    "clearance": {
+      "$ref": "#/$defs/clearance"
+    },
+    "ballRecovery": {
+      "$ref": "#/$defs/ballRecovery"
+    },
+    "duel": {
+      "$ref": "#/$defs/duel"
+    },
+    "fiftyFifty": {
+      "$ref": "#/$defs/fiftyFifty"
+    },
+    "pressure": {
+      "$ref": "#/$defs/pressure"
+    },
+    "miscontrol": {
+      "$ref": "#/$defs/miscontrol"
+    },
+    "foulCommitted": {
+      "$ref": "#/$defs/foulCommitted"
+    },
+    "foulWon": {
+      "$ref": "#/$defs/foulWon"
+    },
+    "badBehaviour": {
+      "$ref": "#/$defs/badBehaviour"
+    },
+    "substitution": {
+      "$ref": "#/$defs/substitution"
+    },
+    "playerOff": {
+      "$ref": "#/$defs/playerOff"
+    },
+    "tactics": {
+      "$ref": "#/$defs/tactics"
+    },
+    "periodStart": {
+      "$ref": "#/$defs/periodStart"
+    },
+    "periodEnd": {
+      "$ref": "#/$defs/periodEnd"
+    },
+    "injuryStoppage": {
+      "$ref": "#/$defs/injuryStoppage"
+    },
+    "freezeFrame": {
+      "$ref": "#/$defs/freezeFrame"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "PASS",
+              "BALL_RECEIPT",
+              "CARRY",
+              "DRIBBLE",
+              "DRIBBLED_PAST",
+              "SHOT",
+              "GOALKEEPER",
+              "BLOCK",
+              "INTERCEPTION",
+              "CLEARANCE",
+              "BALL_RECOVERY",
+              "DUEL",
+              "FIFTY_FIFTY",
+              "PRESSURE",
+              "SHIELD",
+              "MISCONTROL",
+              "DISPOSSESSED",
+              "ERROR",
+              "FOUL_COMMITTED",
+              "FOUL_WON",
+              "OFFSIDE",
+              "BAD_BEHAVIOUR",
+              "OWN_GOAL_AGAINST",
+              "SUBSTITUTION",
+              "PLAYER_OFF",
+              "PLAYER_ON"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": ["player"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "PASS",
+              "BALL_RECEIPT",
+              "CARRY",
+              "DRIBBLE",
+              "DRIBBLED_PAST",
+              "SHOT",
+              "BLOCK",
+              "INTERCEPTION",
+              "CLEARANCE",
+              "BALL_RECOVERY",
+              "DUEL",
+              "FIFTY_FIFTY",
+              "PRESSURE",
+              "SHIELD",
+              "MISCONTROL",
+              "DISPOSSESSED",
+              "ERROR",
+              "FOUL_COMMITTED",
+              "FOUL_WON",
+              "OFFSIDE",
+              "OWN_GOAL_AGAINST"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": ["location"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PASS", "CARRY", "SHOT"]
+          }
+        }
+      },
+      "then": {
+        "required": ["endLocation"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "BALL_RECEIPT",
+              "DRIBBLE",
+              "DRIBBLED_PAST",
+              "BLOCK",
+              "INTERCEPTION",
+              "CLEARANCE",
+              "BALL_RECOVERY",
+              "DUEL",
+              "FIFTY_FIFTY",
+              "PRESSURE",
+              "SHIELD",
+              "MISCONTROL",
+              "DISPOSSESSED",
+              "ERROR",
+              "FOUL_COMMITTED",
+              "FOUL_WON",
+              "OFFSIDE",
+              "BAD_BEHAVIOUR",
+              "OWN_GOAL_AGAINST",
+              "OWN_GOAL_FOR",
+              "SUBSTITUTION",
+              "PLAYER_OFF",
+              "PLAYER_ON",
+              "STARTING_XI",
+              "TACTICAL_SHIFT",
+              "PERIOD_START",
+              "PERIOD_END",
+              "INJURY_STOPPAGE",
+              "REFEREE_BALL_DROP",
+              "CAMERA_ON",
+              "CAMERA_OFF"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": ["endLocation"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PASS"]
+          }
+        }
+      },
+      "then": {
+        "required": ["pass"]
+      },
+      "else": {
+        "not": {
+          "required": ["pass"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["BALL_RECEIPT"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["ballReceipt"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["DRIBBLE"]
+          }
+        }
+      },
+      "then": {
+        "required": ["dribble"]
+      },
+      "else": {
+        "not": {
+          "required": ["dribble"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["DRIBBLED_PAST"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["dribbledPast"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["SHOT"]
+          }
+        }
+      },
+      "then": {
+        "required": ["shot"]
+      },
+      "else": {
+        "not": {
+          "required": ["shot"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["GOALKEEPER"]
+          }
+        }
+      },
+      "then": {
+        "required": ["goalkeeper"]
+      },
+      "else": {
+        "not": {
+          "required": ["goalkeeper"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["BLOCK"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["block"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["INTERCEPTION"]
+          }
+        }
+      },
+      "then": {
+        "required": ["interception"]
+      },
+      "else": {
+        "not": {
+          "required": ["interception"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["CLEARANCE"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["clearance"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["BALL_RECOVERY"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["ballRecovery"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["DUEL"]
+          }
+        }
+      },
+      "then": {
+        "required": ["duel"]
+      },
+      "else": {
+        "not": {
+          "required": ["duel"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["FIFTY_FIFTY"]
+          }
+        }
+      },
+      "then": {
+        "required": ["fiftyFifty"]
+      },
+      "else": {
+        "not": {
+          "required": ["fiftyFifty"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PRESSURE"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["pressure"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["MISCONTROL"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["miscontrol"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["FOUL_COMMITTED"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["foulCommitted"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["FOUL_WON"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["foulWon"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["BAD_BEHAVIOUR"]
+          }
+        }
+      },
+      "then": {
+        "required": ["badBehaviour"]
+      },
+      "else": {
+        "not": {
+          "required": ["badBehaviour"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["SUBSTITUTION"]
+          }
+        }
+      },
+      "then": {
+        "required": ["substitution"]
+      },
+      "else": {
+        "not": {
+          "required": ["substitution"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PLAYER_OFF"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["playerOff"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["STARTING_XI", "TACTICAL_SHIFT"]
+          }
+        }
+      },
+      "then": {
+        "required": ["tactics"]
+      },
+      "else": {
+        "not": {
+          "required": ["tactics"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PERIOD_START"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["periodStart"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["PERIOD_END"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["periodEnd"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["INJURY_STOPPAGE"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["injuryStoppage"]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "player": {
+      "type": "object",
+      "description": "A player by name, and by the id of the catalog when it knows them.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "description": "A point of the pitch, in yards, seen by the Team that acts: x goes from 0, its own goal line, to 120, and y from 0, its left, to 80. z, the height at the goal, is there only where a shot ends.",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "freezeFrame": {
+      "type": "object",
+      "description": "What the camera saw at the instant of the event: the corners of the visible area and the players in it.",
+      "required": ["visibleArea", "players"],
+      "additionalProperties": false,
+      "properties": {
+        "visibleArea": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/location"
+          }
+        },
+        "players": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A nameless player: whether a teammate of who acts, who acts, and a goalkeeper.",
+            "required": ["teammate", "actor", "keeper", "location"],
+            "additionalProperties": false,
+            "properties": {
+              "teammate": {
+                "type": "boolean"
+              },
+              "actor": {
+                "type": "boolean"
+              },
+              "keeper": {
+                "type": "boolean"
+              },
+              "location": {
+                "$ref": "#/$defs/location"
+              }
+            }
+          }
+        }
+      }
+    },
+    "bodyPart": {
+      "enum": [
+        "HEAD",
+        "LEFT_FOOT",
+        "RIGHT_FOOT",
+        "LEFT_HAND",
+        "RIGHT_HAND",
+        "BOTH_HANDS",
+        "CHEST",
+        "KEEPER_ARM",
+        "DROP_KICK",
+        "NO_TOUCH",
+        "OTHER"
+      ]
+    },
+    "challengeOutcome": {
+      "enum": ["LOST", "LOST_IN_PLAY", "LOST_OUT", "SUCCESS", "SUCCESS_IN_PLAY", "SUCCESS_OUT", "WON"]
+    },
+    "card": {
+      "enum": ["YELLOW", "SECOND_YELLOW", "RED"]
+    },
+    "playerPosition": {
+      "enum": [
+        "GOALKEEPER",
+        "RIGHT_BACK",
+        "RIGHT_CENTER_BACK",
+        "CENTER_BACK",
+        "LEFT_CENTER_BACK",
+        "LEFT_BACK",
+        "RIGHT_WING_BACK",
+        "LEFT_WING_BACK",
+        "RIGHT_DEFENSIVE_MIDFIELD",
+        "CENTER_DEFENSIVE_MIDFIELD",
+        "LEFT_DEFENSIVE_MIDFIELD",
+        "RIGHT_MIDFIELD",
+        "RIGHT_CENTER_MIDFIELD",
+        "CENTER_MIDFIELD",
+        "LEFT_CENTER_MIDFIELD",
+        "LEFT_MIDFIELD",
+        "RIGHT_WING",
+        "RIGHT_ATTACKING_MIDFIELD",
+        "CENTER_ATTACKING_MIDFIELD",
+        "LEFT_ATTACKING_MIDFIELD",
+        "LEFT_WING",
+        "RIGHT_CENTER_FORWARD",
+        "CENTER_FORWARD",
+        "LEFT_CENTER_FORWARD",
+        "SECONDARY_STRIKER"
+      ]
+    },
+    "pass": {
+      "type": "object",
+      "description": "length is in yards; angle is in radians, 0 straight ahead and positive clockwise. No outcome means it reached a teammate.",
+      "required": ["length", "angle", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/player"
+        },
+        "length": {
+          "type": "number",
+          "minimum": 0
+        },
+        "angle": {
+          "type": "number"
+        },
+        "height": {
+          "enum": ["GROUND", "LOW", "HIGH"]
+        },
+        "type": {
+          "enum": ["CORNER", "FREE_KICK", "GOAL_KICK", "INTERCEPTION", "KICK_OFF", "RECOVERY", "THROW_IN"]
+        },
+        "bodyPart": {
+          "$ref": "#/$defs/bodyPart"
+        },
+        "technique": {
+          "enum": ["INSWINGING", "OUTSWINGING", "STRAIGHT", "THROUGH_BALL"]
+        },
+        "outcome": {
+          "enum": ["INCOMPLETE", "INJURY_CLEARANCE", "OUT", "OFFSIDE", "UNKNOWN"]
+        },
+        "backheel": {
+          "const": true
+        },
+        "deflected": {
+          "const": true
+        },
+        "miscommunication": {
+          "const": true
+        },
+        "cross": {
+          "const": true
+        },
+        "cutBack": {
+          "const": true
+        },
+        "switch": {
+          "const": true
+        },
+        "shotAssist": {
+          "const": true
+        },
+        "goalAssist": {
+          "const": true
+        },
+        "aerialWon": {
+          "const": true
+        },
+        "counterpress": {
+          "const": true
+        }
+      }
+    },
+    "ballReceipt": {
+      "type": "object",
+      "description": "Present only when the receipt failed.",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": ["INCOMPLETE"]
+        }
+      }
+    },
+    "dribble": {
+      "type": "object",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": ["COMPLETE", "INCOMPLETE"]
+        },
+        "nutmeg": {
+          "const": true
+        },
+        "overrun": {
+          "const": true
+        },
+        "noTouch": {
+          "const": true
+        }
+      }
+    },
+    "dribbledPast": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "description": "A GOAL in period 5 belongs to the penalty shootout. players are those around the shot, when known.",
+      "required": ["type", "outcome", "technique", "bodyPart"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": ["CORNER", "FREE_KICK", "OPEN_PLAY", "PENALTY", "KICK_OFF"]
+        },
+        "outcome": {
+          "enum": ["BLOCKED", "GOAL", "OFF_TARGET", "POST", "SAVED", "WAYWARD", "SAVED_OFF_TARGET", "SAVED_TO_POST"]
+        },
+        "technique": {
+          "enum": ["BACKHEEL", "DIVING_HEADER", "HALF_VOLLEY", "LOB", "NORMAL", "OVERHEAD_KICK", "VOLLEY"]
+        },
+        "bodyPart": {
+          "$ref": "#/$defs/bodyPart"
+        },
+        "firstTime": {
+          "const": true
+        },
+        "oneOnOne": {
+          "const": true
+        },
+        "openGoal": {
+          "const": true
+        },
+        "aerialWon": {
+          "const": true
+        },
+        "deflected": {
+          "const": true
+        },
+        "redirect": {
+          "const": true
+        },
+        "followsDribble": {
+          "const": true
+        },
+        "players": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["player", "teammate", "position", "location"],
+            "additionalProperties": false,
+            "properties": {
+              "player": {
+                "$ref": "#/$defs/player"
+              },
+              "teammate": {
+                "type": "boolean"
+              },
+              "position": {
+                "$ref": "#/$defs/playerPosition"
+              },
+              "location": {
+                "$ref": "#/$defs/location"
+              }
+            }
+          }
+        }
+      }
+    },
+    "goalkeeper": {
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "COLLECTED",
+            "GOAL_CONCEDED",
+            "KEEPER_SWEEPER",
+            "PENALTY_CONCEDED",
+            "PENALTY_SAVED",
+            "PENALTY_SAVED_TO_POST",
+            "PUNCH",
+            "SAVE",
+            "SAVED_TO_POST",
+            "SHOT_FACED",
+            "SHOT_SAVED",
+            "SHOT_SAVED_OFF_TARGET",
+            "SHOT_SAVED_TO_POST",
+            "SMOTHER"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "CLAIM",
+            "CLEAR",
+            "COLLECTED_TWICE",
+            "FAIL",
+            "IN_PLAY",
+            "IN_PLAY_DANGER",
+            "IN_PLAY_SAFE",
+            "LOST",
+            "LOST_IN_PLAY",
+            "LOST_OUT",
+            "NO_TOUCH",
+            "PUNCHED_OUT",
+            "SAVED_TWICE",
+            "SUCCESS",
+            "SUCCESS_IN_PLAY",
+            "SUCCESS_OUT",
+            "TOUCHED_IN",
+            "TOUCHED_OUT",
+            "WON"
+          ]
+        },
+        "stance": {
+          "enum": ["MOVING", "PRONE", "SET"]
+        },
+        "technique": {
+          "enum": ["DIVING", "STANDING"]
+        },
+        "bodyPart": {
+          "$ref": "#/$defs/bodyPart"
+        }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "deflection": {
+          "const": true
+        },
+        "offensive": {
+          "const": true
+        },
+        "saveBlock": {
+          "const": true
+        },
+        "counterpress": {
+          "const": true
+        }
+      }
+    },
+    "interception": {
+      "type": "object",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/challengeOutcome"
+        },
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "clearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "bodyPart": {
+          "$ref": "#/$defs/bodyPart"
+        },
+        "aerialWon": {
+          "const": true
+        }
+      }
+    },
+    "ballRecovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "offensive": {
+          "const": true
+        },
+        "failed": {
+          "const": true
+        }
+      }
+    },
+    "duel": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": ["AERIAL_LOST", "TACKLE"]
+        },
+        "outcome": {
+          "$ref": "#/$defs/challengeOutcome"
+        },
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "fiftyFifty": {
+      "type": "object",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": ["LOST", "WON", "SUCCESS_TO_TEAM", "SUCCESS_TO_OPPOSITION"]
+        },
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "pressure": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "miscontrol": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "aerialWon": {
+          "const": true
+        }
+      }
+    },
+    "foulCommitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "type": {
+          "enum": ["SIX_SECONDS", "BACKPASS_PICK", "DANGEROUS_PLAY", "DIVE", "FOUL_OUT", "HANDBALL"]
+        },
+        "card": {
+          "$ref": "#/$defs/card"
+        },
+        "advantage": {
+          "const": true
+        },
+        "penalty": {
+          "const": true
+        },
+        "offensive": {
+          "const": true
+        },
+        "counterpress": {
+          "const": true,
+          "description": "Within five seconds of losing the ball in open play."
+        }
+      }
+    },
+    "foulWon": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "defensive": {
+          "const": true
+        },
+        "advantage": {
+          "const": true
+        },
+        "penalty": {
+          "const": true
+        }
+      }
+    },
+    "badBehaviour": {
+      "type": "object",
+      "required": ["card"],
+      "additionalProperties": false,
+      "properties": {
+        "card": {
+          "$ref": "#/$defs/card"
+        }
+      }
+    },
+    "substitution": {
+      "type": "object",
+      "description": "The player of the event leaves and replacement enters. reason is absent when the source does not give it.",
+      "required": ["replacement"],
+      "additionalProperties": false,
+      "properties": {
+        "replacement": {
+          "$ref": "#/$defs/player"
+        },
+        "reason": {
+          "enum": ["INJURY", "TACTICAL"]
+        }
+      }
+    },
+    "playerOff": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "permanent": {
+          "const": true
+        }
+      }
+    },
+    "tactics": {
+      "type": "object",
+      "description": "The formation, such as 442, and who plays where from now on.",
+      "required": ["formation", "lineup"],
+      "additionalProperties": false,
+      "properties": {
+        "formation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "lineup": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["player", "jerseyNumber", "position"],
+            "additionalProperties": false,
+            "properties": {
+              "player": {
+                "$ref": "#/$defs/player"
+              },
+              "jerseyNumber": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "position": {
+                "$ref": "#/$defs/playerPosition"
+              }
+            }
+          }
+        }
+      }
+    },
+    "periodStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "lateVideoStart": {
+          "const": true
+        }
+      }
+    },
+    "periodEnd": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "earlyVideoEnd": {
+          "const": true
+        },
+        "matchSuspended": {
+          "const": true
+        }
+      }
+    },
+    "injuryStoppage": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "inChain": {
+          "const": true,
+          "description": "The Team of the injured player had the ball."
+        }
+      }
+    }
+  }
+}

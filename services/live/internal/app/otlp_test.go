@@ -40,7 +40,7 @@ func TestSignalsAreExportedToTheOTLPEndpointUnlessTurnedOff(t *testing.T) {
 				t.Setenv(name, value)
 			}
 
-			svc, err := app.New(t.Context(), io.Discard, testsupport.NewFakeReadinessCheck())
+			svc, err := app.New(t.Context(), io.Discard, fakePorts(testsupport.NewFakeReadinessCheck()), access)
 			if err != nil {
 				t.Fatalf("app.New: %v", err)
 			}

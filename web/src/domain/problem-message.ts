@@ -27,6 +27,8 @@ const MESSAGES = new Map(
     "ingestion.batch-not-reopenable": "Só reabrimos um Lote de Ingestão que falhou ou foi rejeitado.",
     "ingestion.raw-record-not-found": "Não encontramos esse Dado Bruto nem essa versão dele.",
     "ingestion.unknown-edition": "Essa edição do StatsBomb não está entre as ingeridas; nenhum lote foi planejado.",
+    "live.match-not-replayable": "Não dá para reproduzir essa Partida.",
+    "live.replay-not-found": "Não encontramos esse Replay. Ele pode ter expirado.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;
 

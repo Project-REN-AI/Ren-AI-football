@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package httpapi_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/contract"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
+)
+
+const (
+	liveContractPath = "../../../../../contracts/live/openapi.yaml"
+
+	webOrigin = "http://localhost:3000"
+	knownHost = "localhost:8085"
+
+	linkedMatch   domain.MatchID  = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+	knownPlayer   domain.PlayerID = "5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d"
+	otherMatch    domain.MatchID  = "1a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+	linkedBody                    = `{"match": "` + string(linkedMatch) + `"}`
+	firstReplay                   = "/replays/00000000-0000-4000-8000-000000000001"
+	replayability                 = "/matches/" + string(linkedMatch) + "/replayability"
+)
+
+var access = httpapi.Access{WebOrigin: webOrigin, Hosts: []string{knownHost, "127.0.0.1:8085"}}
+
+type world struct {
+	matches *testsupport.FakeMatchSource
+	store   *testsupport.FakeReplayStore
+	clock   *testsupport.FakeClock
+	ids     *testsupport.FakeReplayIDGenerator
+}
+
+func newWorld() *world {
+	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 30, 0, 123_456_789, time.UTC))
+
+	return &world{
+		matches: testsupport.NewFakeMatchSource(),
+		store:   testsupport.NewFakeReplayStore(clock),
+		clock:   clock,
+		ids:     &testsupport.FakeReplayIDGenerator{},
+	}
+}
+
+func (w *world) replays() *domain.Replays {
+	return domain.NewReplays(w.matches, w.store, w.clock, w.ids)
+}
+
+func worldWithLinkedMatch(t *testing.T) *world {
+	t.Helper()
+
+	world := newWorld()
+	world.matches.Link(t, linkedMatch, knownPlayer)
+	world.matches.IngestEvents(t, linkedMatch, 7)
+
+	return world
+}
+
+func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
+	t.Parallel()
+
+	world := worldWithLinkedMatch(t)
+	world.matches.IngestEvents(t, linkedMatch, 9)
+	world.matches.IngestFreezeFrames(t, linkedMatch)
+
+	got := post(t, world, linkedBody)
+
+	want := map[string]any{
+		"id":          "00000000-0000-4000-8000-000000000001",
+		"match":       string(linkedMatch),
+		"state":       "PLAYING",
+		"totalEvents": 9.0,
+		"versions":    map[string]any{"events": 2.0, "freezeFrames": 1.0},
+		"createdAt":   "2026-12-23T18:30:00.123Z",
+		"expiresAt":   "2026-12-24T18:30:00.123Z",
+	}
+	assertJSON(t, got, http.StatusCreated, "Replay", want)
+
+	if location := got.header.Get("Location"); location != firstReplay {
+		t.Errorf("Location = %q, want %q", location, firstReplay)
+	}
+
+	assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", want)
+}
+
+func TestANewVersionDoesNotChangeAReplay(t *testing.T) {
+	t.Parallel()
+
+	world := worldWithLinkedMatch(t)
+	created := post(t, world, linkedBody)
+
+	world.matches.IngestEvents(t, linkedMatch, 9)
+	world.matches.IngestFreezeFrames(t, linkedMatch)
+
+	assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", created.problem)
+
+	if versions, _ := created.problem["versions"].(map[string]any); versions["events"] != 1.0 || versions["freezeFrames"] != nil {
+		t.Errorf("versions = %v, want version 1 of the events alone", versions)
+	}
+}
+
+func TestAReplayExpiresOneDayAfterItsCreation(t *testing.T) {
+	t.Parallel()
+
+	world := worldWithLinkedMatch(t)
+	post(t, world, linkedBody)
+
+	world.clock.Advance(24*time.Hour - time.Second)
+
+	if got := get(t, world, firstReplay); got.status != http.StatusOK {
+		t.Errorf("GET a Replay one second before its end = %d, want %d", got.status, http.StatusOK)
+	}
+
+	world.clock.Advance(time.Second)
+
+	assertProblemAt(t, get(t, world, firstReplay), http.StatusNotFound, "live.replay-not-found", firstReplay)
+}
+
+func TestAMatchThatCannotBeReplayedCreatesNothing(t *testing.T) {
+	t.Parallel()
+
+	for name, prepare := range map[string]func(*testing.T, *world){
+		"not linked":             func(*testing.T, *world) {},
+		"linked, without events": func(t *testing.T, w *world) { t.Helper(); w.matches.Link(t, linkedMatch, knownPlayer) },
+		"with an unknown event": func(t *testing.T, w *world) {
+			t.Helper()
+			w.matches.Link(t, linkedMatch, knownPlayer)
+			w.matches.IngestUnknownEventType(t, linkedMatch)
+		},
+		"with events off schema": func(t *testing.T, w *world) {
+			t.Helper()
+			w.matches.Link(t, linkedMatch, knownPlayer)
+			w.matches.IngestEventsOutsideSchema(t, linkedMatch)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			world := newWorld()
+			prepare(t, world)
+
+			assertProblemAt(t, post(t, world, linkedBody), http.StatusUnprocessableEntity, "live.match-not-replayable", "/replays")
+
+			if kept := world.store.Len(); kept != 0 {
+				t.Errorf("%d Replays were kept, want none", kept)
+			}
+		})
+	}
+}
+
+func TestADependencyThatIsOutCreatesNothingAndLeavesItsCauseInTheLog(t *testing.T) {
+	t.Parallel()
+
+	for name, stop := range map[string]func(*world){
+		"the source of the Matches": func(w *world) { w.matches.Stop(nil) },
+		"the store of the Replays":  func(w *world) { w.store.Stop() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			world := worldWithLinkedMatch(t)
+			stop(world)
+
+			got := post(t, world, linkedBody)
+
+			assertProblemAt(t, got, http.StatusServiceUnavailable, "common.dependency-unavailable", "/replays")
+			assertHidden(t, got, "the dependency is out")
+			assertLogLine(t, got, "WARN", "the dependency is out")
+
+			if kept := world.store.Len(); kept != 0 {
+				t.Errorf("%d Replays were kept, want none", kept)
+			}
+		})
+	}
+}
+
+func TestACreationThatIsNotOneIsAnInvalidRequest(t *testing.T) {
+	t.Parallel()
+
+	const matchError = "pointer /match"
+
+	for name, tt := range map[string]struct {
+		contentType, body string
+		want              []string
+	}{
+		"empty":               {"application/json", "", nil},
+		"broken":              {"application/json", `{"match"`, nil},
+		"not an object":       {"application/json", `["match"]`, nil},
+		"null":                {"application/json", `null`, nil},
+		"a repeated member":   {"application/json", `{"match": "` + string(linkedMatch) + `", "match": "` + string(linkedMatch) + `"}`, nil},
+		"too large":           {"application/json", linkedBody + strings.Repeat(" ", 1<<20), nil},
+		"no match":            {"application/json", `{}`, []string{matchError}},
+		"a number":            {"application/json", `{"match": 1}`, []string{matchError}},
+		"an uppercase id":     {"application/json", strings.Replace(linkedBody, "9a8b", "9A8B", 1), []string{matchError}},
+		"not an id":           {"application/json", `{"match": "9a8b7c6d"}`, []string{matchError}},
+		"an id and a newline": {"application/json", `{"match": "` + string(linkedMatch) + `\n"}`, []string{matchError}},
+		"unknown members":     {"application/json; charset=utf-8", `{"match": "` + string(linkedMatch) + `", "z": 1, "a/b": 2}`, []string{"pointer /a~1b", "pointer /z"}},
+		"plain text":          {"text/plain", linkedBody, []string{"parameter Content-Type"}},
+		"no content type":     {"", linkedBody, []string{"parameter Content-Type"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			world := worldWithLinkedMatch(t)
+			request := newRequest(t, http.MethodPost, "/replays", strings.NewReader(tt.body))
+			request.Header.Set("Content-Type", tt.contentType)
+
+			assertInvalidRequest(t, send(t, testsupport.NewFakeReadinessCheck(), world, request), "/replays", tt.want...)
+
+			if kept := world.store.Len(); kept != 0 {
+				t.Errorf("%d Replays were kept, want none", kept)
+			}
+		})
+	}
+}
+
+func TestAReplayThatNeverExistedIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	assertProblemAt(t, get(t, newWorld(), firstReplay), http.StatusNotFound, "live.replay-not-found", firstReplay)
+}
+
+func TestReadingAReplayWhileTheStoreIsOutIsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	world := worldWithLinkedMatch(t)
+	post(t, world, linkedBody)
+	world.store.Stop()
+
+	assertProblemAt(t, get(t, world, firstReplay), http.StatusServiceUnavailable, "common.dependency-unavailable", firstReplay)
+}
+
+func TestAnIDThatIsNotAnUUIDIsAnInvalidRequest(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/replays/1", "/matches/1/replayability", "/replays/AAAAAAAA-0000-4000-8000-000000000001"} {
+		assertInvalidRequest(t, get(t, newWorld(), path), path, "parameter id")
+	}
+}
+
+func TestReplayabilityTellsWhetherTheMatchHasWhatAReplayReads(t *testing.T) {
+	t.Parallel()
+
+	world := worldWithLinkedMatch(t)
+
+	assertJSON(t, get(t, world, replayability), http.StatusOK, "Replayability", map[string]any{"replayable": true})
+	assertJSON(t, get(t, world, "/matches/"+string(otherMatch)+"/replayability"), http.StatusOK, "Replayability", map[string]any{"replayable": false})
+
+	world.matches.Stop(t)
+	assertProblemAt(t, get(t, world, replayability), http.StatusServiceUnavailable, "common.dependency-unavailable", replayability)
+}
+
+func newRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
+	t.Helper()
+
+	request := httptest.NewRequestWithContext(t.Context(), method, target, body)
+	request.Header.Set("Content-Type", "application/json")
+
+	return request
+}
+
+func post(t *testing.T, world *world, body string) exchange {
+	t.Helper()
+
+	return send(t, testsupport.NewFakeReadinessCheck(), world, newRequest(t, http.MethodPost, "/replays", strings.NewReader(body)))
+}
+
+func get(t *testing.T, world *world, target string) exchange {
+	t.Helper()
+
+	return send(t, testsupport.NewFakeReadinessCheck(), world, newRequest(t, http.MethodGet, target, nil))
+}
+
+func assertJSON(t *testing.T, got exchange, status int, component string, want map[string]any) {
+	t.Helper()
+
+	if got.status != status || got.contentType != "application/json" {
+		t.Fatalf("answer = %d %s %s, want %d application/json", got.status, got.contentType, got.body, status)
+	}
+
+	schema, err := contract.LoadComponent(liveContractPath, component)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var document any
+	if err := schema.Decode(got.body, &document); err != nil {
+		t.Errorf("the answer is outside the contract: %v", err)
+	}
+
+	expected, _ := json.Marshal(want)
+	answered, _ := json.Marshal(document)
+
+	if !bytes.Equal(answered, expected) {
+		t.Errorf("answer = %s, want %s", answered, expected)
+	}
+}
+
+func assertInvalidRequest(t *testing.T, got exchange, instance string, want ...string) {
+	t.Helper()
+
+	assertProblemAt(t, got, http.StatusBadRequest, "common.invalid-request", instance)
+
+	var problem struct {
+		Errors []struct {
+			Pointer   *string `json:"pointer"`
+			Parameter *string `json:"parameter"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(got.body, &problem); err != nil {
+		t.Fatal(err)
+	}
+
+	var located []string
+
+	for _, item := range problem.Errors {
+		if item.Pointer != nil {
+			located = append(located, "pointer "+*item.Pointer)
+		}
+
+		if item.Parameter != nil {
+			located = append(located, "parameter "+*item.Parameter)
+		}
+	}
+
+	if strings.Join(located, ", ") != strings.Join(want, ", ") {
+		t.Errorf("errors = %q, want %q", located, want)
+	}
+}

@@ -64,3 +64,9 @@ codes:
   - code: ingestion.unknown-edition
     status: 422
     title: Unknown Edition
+  - code: live.match-not-replayable
+    status: 422
+    title: Match Not Replayable
+  - code: live.replay-not-found
+    status: 404
+    title: Replay Not Found

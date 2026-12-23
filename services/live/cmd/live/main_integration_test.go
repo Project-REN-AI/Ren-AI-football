@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,9 +30,20 @@ const (
 	binaryPath = "/live"
 	httpPort   = "8080/tcp"
 
+	contractsDir   = "/contracts"
+	publicHost     = "localhost:8085"
 	cassandraAlias = "cassandra"
 	statusDeadline = 30 * time.Second
 )
+
+var settings = map[string]string{
+	"CASSANDRA_HOSTS":             cassandraAlias,
+	"CATALOG_MANAGEMENT_BASE_URL": "http://catalog:8081",
+	"INGESTION_API_BASE_URL":      "http://ingestion:8000",
+	"CONTRACTS_DIR":               contractsDir,
+	"WEB_ORIGIN":                  "http://localhost:3000",
+	"LIVE_HOSTS":                  publicHost,
+}
 
 func TestServiceIsReadyOnlyWhileCassandraAnswers(t *testing.T) {
 	t.Parallel()
@@ -58,6 +70,7 @@ func TestServiceIsReadyOnlyWhileCassandraAnswers(t *testing.T) {
 	}
 
 	expect(t, baseURL+"/readyz", http.StatusOK, "")
+	expect(t, baseURL+"/replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", http.StatusNotFound, `"code":"live.replay-not-found"`)
 
 	if err := testcontainers.TerminateContainer(cassandra); err != nil {
 		t.Fatalf("terminate cassandra: %v", err)
@@ -67,17 +80,30 @@ func TestServiceIsReadyOnlyWhileCassandraAnswers(t *testing.T) {
 	expect(t, baseURL+"/livez", http.StatusOK, "")
 }
 
-func TestServiceRefusesToStartWithoutCassandraHosts(t *testing.T) {
+func TestServiceRefusesToStartWithoutItsSettings(t *testing.T) {
 	t.Parallel()
 
-	command := exec.CommandContext(t.Context(), buildLinuxBinary(t, false))
-	command.Env = []string{}
+	binary := buildLinuxBinary(t, false)
 
-	output, err := command.CombinedOutput()
+	for variable := range settings {
+		t.Run(variable, func(t *testing.T) {
+			t.Parallel()
 
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "CASSANDRA_HOSTS") {
-		t.Errorf("service = %v, want exit 1 naming CASSANDRA_HOSTS:\n%s", err, output)
+			command := exec.CommandContext(t.Context(), binary)
+
+			for other, value := range settings {
+				if other != variable {
+					command.Env = append(command.Env, other+"="+value)
+				}
+			}
+
+			output, err := command.CombinedOutput()
+
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), variable+" is not set") {
+				t.Errorf("service = %v, want exit 1 naming %s:\n%s", err, variable, output)
+			}
+		})
 	}
 }
 
@@ -100,17 +126,15 @@ func startService(t *testing.T, networkName string) string {
 	diffCoverageDir := os.Getenv(diffCoverageDirVariable)
 	binary := buildLinuxBinary(t, diffCoverageDir != "")
 
-	environment := map[string]string{"CASSANDRA_HOSTS": cassandraAlias}
+	environment := maps.Clone(settings)
 	if diffCoverageDir != "" {
 		environment["GOCOVERDIR"] = containerCoverDir
 	}
 
 	container, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"),
-		testcontainers.WithFiles(testcontainers.ContainerFile{
-			HostFilePath:      binary,
-			ContainerFilePath: binaryPath,
-			FileMode:          0o755,
-		}),
+		testcontainers.WithFiles(
+			testcontainers.ContainerFile{HostFilePath: binary, ContainerFilePath: binaryPath, FileMode: 0o755},
+			testcontainers.ContainerFile{HostFilePath: filepath.Join("..", "..", "..", "..", "contracts"), ContainerFilePath: contractsDir, FileMode: 0o755}),
 		testcontainers.WithEntrypoint(binaryPath),
 		testcontainers.WithEnv(environment),
 		network.WithNetworkName(nil, networkName),
@@ -162,6 +186,8 @@ func get(t *testing.T, url string) (int, string) {
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
+
+	request.Host = publicHost
 
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {

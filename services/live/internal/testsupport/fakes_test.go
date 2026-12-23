@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
 )
 
@@ -13,7 +14,7 @@ func TestFakeClock(t *testing.T) {
 	t.Parallel()
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.FixedZone("BRT", -3*60*60)))
-	testsupport.ClockContract(t, clock)
+	testsupport.ClockContract(t, clock, clock.Advance)
 
 	before := clock.Now()
 	clock.Advance(time.Minute)
@@ -50,4 +51,24 @@ func TestFakeMatchSource(t *testing.T) {
 	source := testsupport.NewFakeMatchSource()
 
 	testsupport.MatchSourceContract(t, source, source)
+}
+
+func TestFakeMatchEventPublisher(t *testing.T) {
+	t.Parallel()
+
+	publisher := testsupport.NewFakeMatchEventPublisher(testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)))
+
+	testsupport.MatchEventPublisherContract(t, testsupport.PublisherOnBroker{
+		Publisher: publisher,
+		Published: func(_ *testing.T, replay domain.ReplayID) []domain.MatchEvent {
+			var events []domain.MatchEvent
+			for _, published := range publisher.Publications(replay) {
+				events = append(events, published.Event)
+			}
+
+			return events
+		},
+		Stop:  func(*testing.T) { publisher.Stop() },
+		Start: func(*testing.T) { publisher.Start() },
+	})
 }

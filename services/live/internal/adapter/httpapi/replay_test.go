@@ -53,7 +53,7 @@ func newWorld() *world {
 }
 
 func (w *world) replays() *domain.Replays {
-	return domain.NewReplays(w.matches, w.store, w.clock, w.ids)
+	return domain.NewReplays(w.matches, w.store, w.clock, w.ids, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}})
 }
 
 func worldWithLinkedMatch(t *testing.T) *world {
@@ -79,6 +79,7 @@ func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
 		"id":          "00000000-0000-4000-8000-000000000001",
 		"match":       string(linkedMatch),
 		"state":       "PLAYING",
+		"speed":       1.0,
 		"totalEvents": 9.0,
 		"versions":    map[string]any{"events": 2.0, "freezeFrames": 1.0},
 		"createdAt":   "2026-12-23T18:30:00.123Z",
@@ -91,6 +92,28 @@ func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
 	}
 
 	assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", want)
+}
+
+func TestCreatesAReplayAtEachSpeed(t *testing.T) {
+	t.Parallel()
+
+	for sent, want := range map[string]float64{"1": 1, "2": 2, "5": 5, "10": 10, "30": 30, "3e1": 30} {
+		t.Run(sent, func(t *testing.T) {
+			t.Parallel()
+
+			world := worldWithLinkedMatch(t)
+
+			for _, got := range []exchange{post(t, world, withSpeed(sent)), get(t, world, firstReplay)} {
+				if got.problem["speed"] != want {
+					t.Errorf("answer = %d %s, want the speed %v", got.status, got.body, want)
+				}
+			}
+		})
+	}
+}
+
+func withSpeed(speed string) string {
+	return `{"match": "` + string(linkedMatch) + `", "speed": ` + speed + `}`
 }
 
 func TestANewVersionDoesNotChangeAReplay(t *testing.T) {
@@ -187,26 +210,37 @@ func TestADependencyThatIsOutCreatesNothingAndLeavesItsCauseInTheLog(t *testing.
 func TestACreationThatIsNotOneIsAnInvalidRequest(t *testing.T) {
 	t.Parallel()
 
-	const matchError = "pointer /match"
+	const (
+		matchError = "pointer /match"
+		speedError = "pointer /speed"
+	)
 
 	for name, tt := range map[string]struct {
 		contentType, body string
 		want              []string
 	}{
-		"empty":               {"application/json", "", nil},
-		"broken":              {"application/json", `{"match"`, nil},
-		"not an object":       {"application/json", `["match"]`, nil},
-		"null":                {"application/json", `null`, nil},
-		"a repeated member":   {"application/json", `{"match": "` + string(linkedMatch) + `", "match": "` + string(linkedMatch) + `"}`, nil},
-		"too large":           {"application/json", linkedBody + strings.Repeat(" ", 1<<20), nil},
-		"no match":            {"application/json", `{}`, []string{matchError}},
-		"a number":            {"application/json", `{"match": 1}`, []string{matchError}},
-		"an uppercase id":     {"application/json", strings.Replace(linkedBody, "9a8b", "9A8B", 1), []string{matchError}},
-		"not an id":           {"application/json", `{"match": "9a8b7c6d"}`, []string{matchError}},
-		"an id and a newline": {"application/json", `{"match": "` + string(linkedMatch) + `\n"}`, []string{matchError}},
-		"unknown members":     {"application/json; charset=utf-8", `{"match": "` + string(linkedMatch) + `", "z": 1, "a/b": 2}`, []string{"pointer /a~1b", "pointer /z"}},
-		"plain text":          {"text/plain", linkedBody, []string{"parameter Content-Type"}},
-		"no content type":     {"", linkedBody, []string{"parameter Content-Type"}},
+		"empty":                {"application/json", "", nil},
+		"broken":               {"application/json", `{"match"`, nil},
+		"not an object":        {"application/json", `["match"]`, nil},
+		"null":                 {"application/json", `null`, nil},
+		"a repeated member":    {"application/json", `{"match": "` + string(linkedMatch) + `", "match": "` + string(linkedMatch) + `"}`, nil},
+		"too large":            {"application/json", linkedBody + strings.Repeat(" ", 1<<20), nil},
+		"no match":             {"application/json", `{}`, []string{matchError}},
+		"a number":             {"application/json", `{"match": 1}`, []string{matchError}},
+		"an uppercase id":      {"application/json", strings.Replace(linkedBody, "9a8b", "9A8B", 1), []string{matchError}},
+		"not an id":            {"application/json", `{"match": "9a8b7c6d"}`, []string{matchError}},
+		"an id and a newline":  {"application/json", `{"match": "` + string(linkedMatch) + `\n"}`, []string{matchError}},
+		"a speed off the list": {"application/json", withSpeed("3"), []string{speedError}},
+		"no speed at all":      {"application/json", withSpeed("0"), []string{speedError}},
+		"a negative speed":     {"application/json", withSpeed("-1"), []string{speedError}},
+		"half a speed":         {"application/json", withSpeed("1.5"), []string{speedError}},
+		"a huge speed":         {"application/json", withSpeed("18446744073709551617"), []string{speedError}},
+		"a speed in text":      {"application/json", withSpeed(`"2"`), []string{speedError}},
+		"a null speed":         {"application/json", withSpeed("null"), []string{speedError}},
+		"both wrong":           {"application/json", `{"speed": 4}`, []string{matchError, speedError}},
+		"unknown members":      {"application/json; charset=utf-8", `{"match": "` + string(linkedMatch) + `", "z": 1, "a/b": 2}`, []string{"pointer /a~1b", "pointer /z"}},
+		"plain text":           {"text/plain", linkedBody, []string{"parameter Content-Type"}},
+		"no content type":      {"", linkedBody, []string{"parameter Content-Type"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

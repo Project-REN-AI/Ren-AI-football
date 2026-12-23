@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/producer"
 )
 
 // ServiceName names the service in its log lines and telemetry.
@@ -24,7 +26,7 @@ type Service struct {
 	Handler http.Handler
 	// Logger writes the service's JSON log lines.
 	Logger *slog.Logger
-	// Shutdown flushes and stops the telemetry; call it once, when done.
+	// Shutdown stops the Replays where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
 	Shutdown func(context.Context) error
 }
 
@@ -33,6 +35,7 @@ type Ports struct {
 	Readiness domain.ReadinessCheck
 	Matches   domain.MatchSource
 	Replays   domain.ReplayStore
+	Publisher domain.MatchEventPublisher
 	Clock     domain.Clock
 	IDs       domain.ReplayIDGenerator
 }
@@ -40,20 +43,27 @@ type Ports struct {
 // Access says who may call the API of the service.
 type Access = httpapi.Access
 
-// New builds the service on ports, for who has access, writing its log lines to
-// stdout and configuring its telemetry only from the standard OTEL_* variables.
+// New builds the service on ports, for who has access, and goes on publishing the
+// Replays a former run left active. It writes its log lines to
+// stdout and configures its telemetry only from the standard OTEL_* variables.
 func New(ctx context.Context, stdout io.Writer, ports Ports, access Access) (*Service, error) {
 	signals, err := telemetry.Setup(ctx, ServiceName, stdout)
 	if err != nil {
 		return nil, err
 	}
 
-	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Clock, ports.IDs)
+	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, ports.Clock, signals.Logger())
+	publishing.Resume()
+
+	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Clock, ports.IDs,
+		domain.ReplayPlayer{Start: publishing.Start, Discard: publishing.Discard})
 	handler := httpapi.NewHandler(ports.Readiness, replays, access, signals.Logger())
 
 	return &Service{
-		Handler:  signals.Instrument(handler, httpapi.HealthPaths()...),
-		Logger:   signals.Logger(),
-		Shutdown: signals.Shutdown,
+		Handler: signals.Instrument(handler, httpapi.HealthPaths()...),
+		Logger:  signals.Logger(),
+		Shutdown: func(ctx context.Context) error {
+			return errors.Join(publishing.Shutdown(ctx), signals.Shutdown(ctx))
+		},
 	}, nil
 }

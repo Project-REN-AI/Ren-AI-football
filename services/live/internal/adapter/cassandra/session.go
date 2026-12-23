@@ -15,6 +15,7 @@ import (
 const (
 	requestTimeout    = 2 * time.Second
 	reconnectInterval = 5 * time.Second
+	closeTimeout      = 2 * time.Second
 )
 
 var (
@@ -58,7 +59,7 @@ func (s *Session) migrated() error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	defer closeSession(session)
 
 	return migrate(session)
 }
@@ -85,7 +86,24 @@ func (s *Session) Close() {
 	s.closed = true
 
 	if s.opened != nil {
-		s.opened.Close()
+		closeSession(s.opened)
+	}
+}
+
+// gocql never returns from Close while the control connection reconnects:
+// https://github.com/apache/cassandra-gocql-driver/blob/v2.2.0/control.go#L619
+func closeSession(session *gocql.Session) {
+	closed := make(chan struct{})
+
+	go func() {
+		defer close(closed)
+
+		session.Close()
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(closeTimeout):
 	}
 }
 

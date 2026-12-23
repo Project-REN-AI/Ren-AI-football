@@ -24,7 +24,7 @@ services:
 
   postgres:
     image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
-    profiles: [examples, catalog, ingestion]
+    profiles: [examples, catalog, ingestion, live]
     mem_limit: 256m
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
@@ -41,7 +41,7 @@ services:
 
   redis:
     image: redis:8.4-alpine@sha256:e1569556dd85374df976fd5feaa378ea57b34cc7c8a36ac02216d39fea91688c
-    profiles: [catalog, ingestion]
+    profiles: [catalog, ingestion, live]
     mem_limit: 128m
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck:
@@ -52,7 +52,7 @@ services:
 
   mongodb:
     image: mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3
-    profiles: [ingestion]
+    profiles: [ingestion, live]
     mem_limit: 512m
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
     tmpfs:
@@ -65,7 +65,7 @@ services:
 
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
-    profiles: [ingestion]
+    profiles: [ingestion, live]
     mem_limit: 256m
     command: ["server", "/data"]
     environment:
@@ -76,7 +76,7 @@ services:
 
   kafka:
     image: apache/kafka:4.3.0@sha256:0be4c9eb3565733612d2836d65636fd611a219ebcf5b4162e5ac259ea0ecb907
-    profiles: [ingestion]
+    profiles: [ingestion, live]
     mem_limit: 768m
     environment:
       KAFKA_NODE_ID: 1
@@ -97,6 +97,21 @@ services:
       timeout: 10s
       retries: 12
       start_period: 20s
+
+  cassandra:
+    image: cassandra:5.0.9@sha256:f65a731d1f9cb554205ef5af05ee62b7607076b4b63e4606f52319e84b53db6f
+    profiles: [live]
+    mem_limit: 1536m
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+      JVM_EXTRA_OPTS: -Dcassandra.skip_wait_for_gossip_to_settle=0
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "SELECT key FROM system.local"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
 
   go-example-runtime:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
@@ -158,7 +173,7 @@ services:
     build:
       context: .
       dockerfile: services/catalog/Dockerfile
-    profiles: [catalog, ingestion]
+    profiles: [catalog, ingestion, live]
     mem_limit: 512m
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
@@ -190,7 +205,7 @@ services:
     build:
       context: .
       dockerfile: web/Dockerfile
-    profiles: [catalog, ingestion]
+    profiles: [catalog, ingestion, live]
     mem_limit: 256m
     environment:
       CATALOG_API_URL: http://catalog:8080
@@ -207,7 +222,7 @@ services:
     build:
       context: .
       dockerfile: services/ingestion/Dockerfile
-    profiles: [ingestion]
+    profiles: [ingestion, live]
     mem_limit: 256m
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
@@ -234,3 +249,24 @@ services:
     healthcheck:
       <<: *example-healthcheck
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+
+  live:
+    build:
+      context: .
+      dockerfile: services/live/Dockerfile
+    profiles: [live]
+    mem_limit: 512m
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: live
+      CASSANDRA_HOSTS: cassandra
+    ports:
+      - "127.0.0.1:8085:8080"
+    depends_on:
+      otel-lgtm:
+        condition: service_started
+      cassandra:
+        condition: service_healthy
+    healthcheck:
+      <<: *example-healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]

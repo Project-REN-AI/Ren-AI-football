@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+version: "2"
+
+run:
+  build-tags:
+    - integration
+    - architecture
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - forbidigo
+    - nolintlint
+  disable:
+    - godox
+  exclusions:
+    rules:
+      - path-except: (_test\.go$|internal/testsupport/|internal/domain/)
+        text: polling with a deadline
+        linters:
+          - forbidigo
+      - path-except: internal/domain/
+        text: Clock port
+        linters:
+          - forbidigo
+      - path-except: _test\.go$
+        text: testsupport\.RunScenarios
+        linters:
+          - forbidigo
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/domain/**"
+          list-mode: lax
+          deny:
+            - pkg: net/http
+              desc: domain must not import HTTP
+            - pkg: database/sql
+              desc: domain must not import a database driver
+            - pkg: go.opentelemetry.io
+              desc: domain must not import the OpenTelemetry SDK nor the otelslog log bridge
+            - pkg: math/rand
+              desc: the domain draws randomness only through a generator port
+            - pkg: crypto/rand
+              desc: the domain draws randomness only through a generator port
+        test-doubles:
+          files:
+            - $all
+          list-mode: lax
+          deny:
+            - pkg: github.com/golang/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+            - pkg: go.uber.org/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+            - pkg: github.com/stretchr/testify/mock
+              desc: write a Fake of the port and its contract suite instead of a mock (ADR-0012)
+        testcontainers:
+          files:
+            - $all
+            - "!**/*_integration_test.go"
+          list-mode: lax
+          deny:
+            - pkg: github.com/testcontainers/testcontainers-go
+              desc: Testcontainers only in a *_integration_test.go file with the integration build tag (ADR-0015)
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.Sleep$
+          msg: wait by polling with a deadline instead of sleeping
+        - pattern: ^time\.(Now|Since|Until|After|AfterFunc|Tick|NewTimer|NewTicker)$
+          msg: the domain reads the time only through the Clock port
+        - pattern: ^godog\.(TestSuite|RunWithOptions)$
+          pkg: ^github\.com/cucumber/godog$
+          msg: run the scenarios with testsupport.RunScenarios, which leaves out @pending (ADR-0014)
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/Project-REN-AI/Ren-AI-football

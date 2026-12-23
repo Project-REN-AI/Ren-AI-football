@@ -99,6 +99,149 @@ describe("repo invariants CLI", () => {
     expect(output).not.toContain("DomainError");
   });
 
+  it("refuses a Go port of the domain without its Fake or its contract suite", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/internal/domain/clock.go": "package domain\n\ntype Clock interface {\n\tNow() string\n}\n",
+      "services/live/internal/domain/replay/stores.go":
+        "package replay\n\ntype (\n\tReplayStore interface{ Save() }\n\tCache[K any] interface{ Get(K) }\n\treader interface{ Read() }\n)\n",
+      "services/live/internal/domain/clock_test.go": "package domain\n\ntype OnlyInTests interface{ Now() }\n",
+      "services/live/internal/domain/score.go":
+        "package domain\n\n// type Commented interface{}\ntype Score struct{}\n",
+      "services/live/internal/adapter/httpapi/router.go": "package httpapi\n\ntype Router interface{ Route() }\n",
+      "services/live/internal/testsupport/clock.go":
+        "package testsupport\n\ntype FakeClock struct{}\n\nfunc ClockContract() {}\n",
+      "services/live/internal/testsupport/stores.go":
+        "package testsupport\n\ntype FakeReplayStore struct{}\n\n// func ReplayStoreContract() {}\n\nfunc CacheContract() {}\n",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output.match(/services\/live: port .*/g)).toEqual([
+      "services/live: port Cache has no type FakeCache in internal/testsupport",
+      "services/live: port ReplayStore has no func ReplayStoreContract in internal/testsupport",
+    ]);
+  });
+
+  it.each([
+    ["a struct field", "type Shot struct {\n\tOutcome interface{ String() string }\n}\n"],
+    ["a struct field in a type group", "type (\n\tShot struct {\n\t\tOutcome interface{ String() string }\n\t}\n)\n"],
+    ["a type constraint", "type Number interface{ ~int | ~float64 }\n"],
+    ["a constraint of one type", "type ID interface{ string }\n"],
+    ["an alias of any", "type Payload = any\n"],
+    ["an alias of error", "type Failure = error\n"],
+    ["a comparable constraint", "type Key interface{ comparable }\n"],
+    [
+      "a constraint that embeds another",
+      "type Integer interface{ ~int | ~int64 }\n\ntype Number interface{ Integer }\n",
+    ],
+    ["a constraint of another package", 'import "cmp"\n\ntype Score interface{ cmp.Ordered }\n'],
+    ["a struct over another package", 'import "time"\n\ntype Kickoff time.Time\n'],
+    ["a variable in a var group", "var (\n\tDefault interface{ Now() } = nil\n)\n"],
+    ["a block comment", "/*\ntype Clock interface{ Now() }\n*/\n"],
+    ["a raw string", "const text = `\ntype Clock interface{ Now() }\n`\n"],
+  ])("takes no Go port from %s of the domain", (_, code) => {
+    const result = check({
+      ...BASE,
+      ".github/dependabot.yml": `${DEPENDABOT}${update("gomod", "/services/live")}`,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/go.mod":
+        "module example.com/live\n\ngo 1.27.5\n\nrequire go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0\n",
+      "services/live/internal/domain/shot.go": `package domain\n\n${code}`,
+    });
+
+    expect(result).toMatchObject({ exitCode: 0 });
+  });
+
+  it.each([
+    ["in a group opened with a comment", "type ( // See ADR-0012\n\tClock interface{ Now() }\n)\n"],
+    ["with type parameters on several lines", "type Clock[\n\tT any,\n] interface {\n\tNow() T\n}\n"],
+    ["in parentheses", "type Clock (interface{ Now() })\n"],
+    ["after a comment on its line", "type (\n\t/* port */ Clock interface{ Now() }\n)\n"],
+    ["as an alias", "type Clock = interface{ Now() }\n"],
+    ["over an interface of another package", 'import "io"\n\ntype Clock = io.Reader\n'],
+    ["over an interface that embeds another", 'import "io"\n\ntype Clock interface{ io.Reader }\n'],
+    [
+      "over an instance of a generic interface",
+      "type Clock = source[int]\n\ntype source[T any] interface{ Now() T }\n",
+    ],
+    ["over an unexported interface", "type Clock clock\n\ntype clock interface{ Now() }\n"],
+  ])("finds the Go port declared %s", (_, code) => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/internal/domain/clock.go": `package domain\n\n${code}`,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("services/live: port Clock has no type FakeClock in internal/testsupport");
+    expect(output).toContain("services/live: port Clock has no func ClockContract in internal/testsupport");
+  });
+
+  it("finds the Go port next to a program that the go command leaves out of the build", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/internal/domain/codegen.go": "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+      "services/live/internal/domain/source.go": "package domain\n\ntype Source interface{ Next() string }\n",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("services/live: port Source has no type FakeSource in internal/testsupport");
+  });
+
+  it("takes no Fake nor contract suite of a Go port from a method, a test file or testdata", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/internal/domain/clock.go": "package domain\n\ntype Clock interface{ Now() }\n",
+      "services/live/internal/domain/testdata/sample.go": "package sample\n\ntype Sample interface{ Do() }\n",
+      "services/live/internal/testsupport/suite.go":
+        "package testsupport\n\ntype suite struct{}\n\nfunc (suite) ClockContract() {}\n",
+      "services/live/internal/testsupport/clock_test.go": "package testsupport\n\ntype FakeClock struct{}\n",
+      "services/live/internal/testsupport/testdata/clock.go": "package testdata\n\ntype FakeClock struct{}\n",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output.match(/services\/live: port .*/g)).toEqual([
+      "services/live: port Clock has no type FakeClock in internal/testsupport",
+      "services/live: port Clock has no func ClockContract in internal/testsupport",
+    ]);
+  });
+
+  it("finds the Go port declared over an interface of another package of the domain", () => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/go.mod": "module example.com/live\n\ngo 1.27.5\n",
+      "services/live/internal/domain/replay/store.go":
+        "package replay\n\ntype store interface{ Save() }\n\ntype Store = store\n",
+      "services/live/internal/domain/store.go":
+        'package domain\n\nimport "example.com/live/internal/domain/replay"\n\ntype ReplayStore = replay.Store\n',
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("services/live: port ReplayStore has no type FakeReplayStore in internal/testsupport");
+  });
+
+  it.each([
+    ["does not parse", "type Clock interface{\n"],
+    ["mixes two packages", "type Clock interface{ Now() }\n", { "a.go": "package other\n" }],
+    ["declares a type that does not resolve", 'import "example.com/missing"\n\ntype Clock = missing.Clock\n'],
+  ])("refuses a Go service whose domain %s", (_, code, others: Record<string, string> = {}) => {
+    const { exitCode, output } = check({
+      ...BASE,
+      "services/live/service.json": '{ "language": "go", "dependsOn": ["contracts/problem"] }',
+      "services/live/internal/domain/clock.go": `package domain\n\n${code}`,
+      ...Object.fromEntries(
+        Object.entries(others).map(([name, text]) => [`services/live/internal/domain/${name}`, text]),
+      ),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("services/live: its Go ports cannot be read");
+  });
+
   it("refuses a font loaded from next/font/google", () => {
     const { exitCode, output } = check({
       ...BASE,
@@ -365,69 +508,133 @@ components:
     expect(exitCode).toBe(0);
   });
 
-  it("refuses ports published by the ingestion service of the Compose file", () => {
-    const compose = `services:\n  ingestion:\n    build: .\n    ports:\n      - "127.0.0.1:8085:8000"\n`;
-    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
-
-    expect(exitCode).toBe(1);
-    expect(output).toContain("compose.yaml: service ingestion publishes ports");
-  });
-
   it.each([
-    ["host", "service ingestion sets network_mode"],
-    ['"service:web"', "service ingestion sets network_mode"],
-    ['"container:web"', "service ingestion sets network_mode"],
-  ])("refuses the ingestion service with network_mode %s", (mode, refusal) => {
-    const compose = `services:\n  ingestion:\n    build: .\n    network_mode: ${mode}\n  web:\n    ports: ["8000:8000"]\n`;
+    ["ingestion", "127.0.0.1:8085:8000", "service ingestion publishes container port 8000, and it may publish none"],
+    ["live", "8085:8080", "service live publishes container port 8080 on every address, not on 127.0.0.1"],
+    ["live", "8080", "service live publishes container port 8080 on every address, not on 127.0.0.1"],
+    ["live", "0.0.0.0:8085:8080", "service live publishes container port 8080 on 0.0.0.0, not on 127.0.0.1"],
+    ["live", "192.168.0.10:8085:8080", "service live publishes container port 8080 on 192.168.0.10, not on 127.0.0.1"],
+    ["live", "[::]:8085:8080", "service live publishes container port 8080 on ::, not on 127.0.0.1"],
+    ["live", "127.0.0.1:8086:8081", "service live publishes container port 8081, and it may publish only 8080"],
+    [
+      "live",
+      "127.0.0.1:8080-8081:8080-8081",
+      "service live publishes container port 8081, and it may publish only 8080",
+    ],
+    ["live", "${BIND:-127.0.0.1}:8085:8080", "service live takes its ports or network from a variable"],
+    ["web", "3000:3000", "service web publishes container port 3000 on every address, not on 127.0.0.1"],
+    ["web", "0.0.0.0:3000:3000", "service web publishes container port 3000 on 0.0.0.0, not on 127.0.0.1"],
+  ])("refuses the %s service publishing %s", (name, port, refusal) => {
+    const compose = `services:\n  ${name}:\n    build: .\n    ports:\n      - "${port}"\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
     expect(output).toContain(`compose.yaml: ${refusal}`);
   });
 
-  it("refuses a service that joins the network of the ingestion service", () => {
-    const compose = `services:\n  ingestion:\n    build: .\n  proxy:\n    network_mode: "service:ingestion"\n    ports: ["8000:8000"]\n`;
+  it.each(
+    ["ingestion", "live", "web"].flatMap((name) =>
+      ["host", "service:proxy", "container:proxy"].map((mode): [string, string] => [name, mode]),
+    ),
+  )("refuses the %s service with network_mode %s", (name, mode) => {
+    const compose = `services:\n  ${name}:\n    build: .\n    network_mode: "${mode}"\n  proxy:\n    image: nginx\n    ports: ["8000:8000"]\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("compose.yaml: service proxy shares the network of ingestion");
+    expect(output).toContain(`compose.yaml: service ${name} sets network_mode ${mode}`);
   });
 
   it.each([
-    ["ports", 'ports: ["8000:8000"]', "service ingestion publishes ports"],
-    ["network_mode", "network_mode: host", "service ingestion sets network_mode"],
-  ])("refuses %s the ingestion service takes from the service it extends", (_, key, refusal) => {
-    const compose = `services:\n  base:\n    ${key}\n  middle:\n    extends: base\n  ingestion:\n    build: .\n    extends:\n      service: middle\n`;
+    ["an external network", "external: true\n    name: host"],
+    ["a macvlan network", "driver: macvlan"],
+    ["a bridge with driver options", "driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: routed"],
+  ])("refuses the live service on %s", (_, network) => {
+    const compose = `services:\n  live:\n    build: .\nnetworks:\n  default:\n    ${network}\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain(`compose.yaml: ${refusal}`);
+    expect(output).toContain("compose.yaml: service live joins the network default, which is not a plain bridge");
   });
 
-  it("refuses an ingestion service that extends a service of another file", () => {
-    const compose = `services:\n  ingestion:\n    build: .\n    extends:\n      file: other.yaml\n      service: api\n`;
+  it.each(["ingestion", "live"])("refuses a service that joins the network of the %s service", (name) => {
+    const compose = `services:\n  ${name}:\n    build: .\n  proxy:\n    image: nginx\n    network_mode: "service:${name}"\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("compose.yaml: service ingestion extends a service of another file");
+    expect(output).toContain(`compose.yaml: service proxy shares the network of ${name}`);
   });
 
-  it("refuses a service that joins the network of the ingestion service through the service it extends", () => {
-    const compose = `services:\n  joiner:\n    network_mode: "service:ingestion"\n  proxy:\n    extends: joiner\n  ingestion:\n    build: .\n`;
+  it("refuses a service that joins the network of a container by its name", () => {
+    const compose = `services:\n  live:\n    build: .\n  proxy:\n    image: nginx\n    network_mode: "container:ren-football-live-1"\n`;
     const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("compose.yaml: service proxy shares the network of ingestion");
+    expect(output).toContain("compose.yaml: service proxy joins the network of a container");
   });
 
-  it("accepts an ingestion service that extends a service without ports nor network_mode, even in a cycle", () => {
-    const compose = `services:\n  a:\n    extends: ingestion\n    mem_limit: 256m\n  ingestion:\n    build: .\n    extends: a\n`;
+  it.each([
+    ["extends", "services:\n  base:\n    image: nginx\n    KEY\n  live:\n    extends: base\n", {}],
+    [
+      "extends of another file",
+      "services:\n  live:\n    extends:\n      file: other.yaml\n      service: api\n",
+      { "other.yaml": "services:\n  api:\n    image: nginx\n    KEY\n" },
+    ],
+    [
+      "include",
+      "include: [other.yaml]\nservices: {}\n",
+      { "other.yaml": "services:\n  live:\n    image: nginx\n    KEY\n" },
+    ],
+    [
+      "an override file",
+      "services:\n  live:\n    image: nginx\n",
+      { "compose.override.yaml": "services:\n  live:\n    KEY\n" },
+    ],
+    ["a YAML anchor", "x-base: &base\n  KEY\nservices:\n  live:\n    <<: *base\n    image: nginx\n", {}],
+  ])("refuses what the live service gets through %s", (_, compose, others: Record<string, string>) => {
+    const withKey = (key: string) =>
+      Object.fromEntries(
+        Object.entries({ "compose.yaml": compose, ...others }).map(([path, text]) => [path, text.replace("KEY", key)]),
+      );
 
-    expect(check({ ...BASE, "compose.yaml": compose })).toMatchObject({ exitCode: 0 });
+    expect(check({ ...BASE, ...withKey('ports: ["8085:8080"]') }).output).toContain(
+      "service live publishes container port 8080 on every address",
+    );
+    expect(check({ ...BASE, ...withKey("network_mode: host") }).output).toContain(
+      "service live sets network_mode host",
+    );
   });
 
-  it("accepts an ingestion service without ports and ports on other services", () => {
-    const compose = `services:\n  ingestion:\n    build: .\n    expose: ["8000"]\n  web:\n    ports: ["127.0.0.1:3000:3000"]\n`;
+  it("refuses the image of the live service published under another service name", () => {
+    const compose = `services:\n  replay:\n    build:\n      context: .\n      dockerfile: services/live/Dockerfile\n    ports: ["8085:8080"]\n`;
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": compose });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: service replay publishes container port 8080 on every address");
+  });
+
+  it("refuses a Compose file that docker compose does not resolve", () => {
+    const { exitCode, output } = check({ ...BASE, "compose.yaml": "services:\n  live:\n    extends: missing\n" });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("compose.yaml: docker compose does not resolve it");
+  });
+
+  it("accepts the local-only services on 127.0.0.1 and any port of the other services", () => {
+    const compose = `services:
+  ingestion:
+    build: .
+    expose: ["8000"]
+  live:
+    build: .
+    profiles: [live]
+    ports: ["127.0.0.1:8085:8080"]
+  web:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+  other:
+    image: nginx
+    ports: ["80:80"]
+`;
 
     expect(check({ ...BASE, "compose.yaml": compose })).toMatchObject({ exitCode: 0 });
   });

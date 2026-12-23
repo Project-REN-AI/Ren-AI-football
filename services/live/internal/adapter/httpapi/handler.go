@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi/problem"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
+)
+
+const (
+	livenessPath  = "/livez"
+	readinessPath = "/readyz"
+
+	readinessTimeout = 2 * time.Second
+)
+
+// HealthPaths returns the paths of the liveness and readiness probes that
+// NewHandler serves.
+func HealthPaths() []string {
+	return []string{livenessPath, readinessPath}
+}
+
+// NewHandler serves the health probes and answers every error, unknown routes
+// and wrong methods included, with a Problem, logging the causes it hides to
+// logger. The liveness probe always answers 200; the readiness one answers 200
+// while readiness passes and 503 otherwise.
+func NewHandler(readiness domain.ReadinessCheck, logger *slog.Logger) http.Handler {
+	problems := problem.NewWriter(logger)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+livenessPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET "+readinessPath, func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
+		defer cancel()
+
+		if err := readiness.Check(ctx); err != nil {
+			logger.WarnContext(ctx, "readiness check failed", slog.Any("error", err))
+			problems.WriteError(w, r, domain.NewDomainError(domain.DependencyUnavailableCode,
+				"A dependency of the service does not answer."))
+
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+	})
+
+	return problems.Unrouted(mux)
+}

@@ -82,6 +82,19 @@ jobs:
       - if: ${{ matrix.target.language == 'typescript' }}
         run: bun install --frozen-lockfile
 
+      - if: ${{ matrix.target.name == 'scripts' }}
+        name: Install Go
+        env:
+          GO_VERSION: 1.27.5
+          GO_SHA256: 4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/go.zip" \
+            "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go${GO_VERSION}.linux-amd64.zip"
+          echo "${GO_SHA256}  $RUNNER_TEMP/go.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/go.zip" -d "$RUNNER_TEMP/go"
+          echo "$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go${GO_VERSION}.linux-amd64/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+
       - if: ${{ matrix.target.language == 'typescript' }}
         name: unit (shuffled, repeated)
         run: |

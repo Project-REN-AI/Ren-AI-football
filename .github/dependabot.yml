@@ -57,7 +57,9 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: gomod
-    directory: /services/go-example
+    directories:
+      - /services/go-example
+      - /services/live
     schedule:
       interval: weekly
     cooldown:
@@ -77,6 +79,7 @@ updates:
       - /services/java-example
       - /services/catalog
       - /services/ingestion
+      - /services/live
     schedule:
       interval: weekly
     cooldown:

@@ -89,7 +89,7 @@ O profile `ingestion` sobe tudo o do `catalog` mais o serviço `ingestion` (§5)
 | ----------- | ------------- | ------------------ | ----------- |
 | `ingestion` | —             | `8000` e `8001`    | `256m`      |
 
-- O `ingestion` não publica nenhuma porta: o §1.2.1 dos termos do StatsBomb proíbe fornecer os dados a terceiros, então a API de leitura (`http://ingestion:8000`) e a porta de gestão (`http://ingestion:8001`, `MANAGEMENT_PORT`) só existem na rede interna do Compose. O `scripts/repo-invariants` reprova `ports:` nele.
+- O `ingestion` não publica nenhuma porta: o §1.2.1 dos termos do StatsBomb proíbe fornecer os dados a terceiros, então a API de leitura (`http://ingestion:8000`) e a porta de gestão (`http://ingestion:8001`, `MANAGEMENT_PORT`) só existem na rede interna do Compose. O `scripts/repo-invariants` reprova porta publicada nele.
 - O Postgres roda também o [`postgres-init.sql`](../services/ingestion/compose/postgres-init.sql) do `ingestion`, que cria o papel e o database `ingestion`. O serviço aplica na subida as migrações de `services/ingestion/src/ingestion/persistence/migrations` e só fica `healthy` com o Postgres alcançável.
 - O `catalog` consome o tópico `ingestion.batch.ingested` do Kafka (`SPRING_KAFKA_BOOTSTRAP_SERVERS`) e lê os Dados Brutos de cada Partida pela API de leitura do `ingestion` (`INGESTION_API_BASE_URL`), para ligar a Partida ao catálogo. A Competição e a Temporada de cada edição vêm do mapa `match-link.editions` do [`application.yaml`](../services/catalog/src/main/resources/application.yaml) do `catalog`, e a Competição precisa ter vindo de uma Sincronização. No profile `catalog`, sem o Kafka, o consumidor só tenta reconectar, a cada 10 s no máximo.
 - O commit do Open Data e as edições ingeridas vêm do [`default_config.toml`](../services/ingestion/src/ingestion/default_config.toml), ou do arquivo em `INGESTION_CONFIG_FILE`. Commit ausente ou edição repetida impedem a subida. O Open Data é lido de `raw.githubusercontent.com`, ou da URL em `OPEN_DATA_URL`.
@@ -99,6 +99,24 @@ O profile `ingestion` sobe tudo o do `catalog` mais o serviço `ingestion` (§5)
 3. Planeje os Lotes de Ingestão de uma edição pela porta de gestão (sem `competition` e `season`, de todas): `docker compose exec ingestion python -c "import urllib.request; print(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8001/plans?competition=43&season=106', method='POST')).read().decode())"`. A resposta `202` traz os lotes criados e os que já existiam no commit; replanejar no mesmo commit não cria lote.
 4. Para parar: `docker compose --profile ingestion down`.
 
+## Profile `live`
+
+O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live` (§6), que reproduz a Partida. Por enquanto ele só responde `/livez` e `/readyz`.
+
+| Serviço     | Porta no host | Porta no container | `mem_limit` |
+| ----------- | ------------- | ------------------ | ----------- |
+| `cassandra` | —             | `9042`             | `1536m`     |
+| `live`      | `8085`        | `8080`             | `512m`      |
+
+Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
+
+- O `live` e o `web` só publicam em `127.0.0.1`, e do `live` só a porta da API: os termos do StatsBomb proíbem fornecer os dados a terceiros (ADR-0033). O `scripts/repo-invariants` lê o que o próprio Compose resolve e reprova outro endereço, outra porta do container, `network_mode`, rede que não seja a bridge do próprio Compose e serviço que divida a rede do `live`. O `ingestion` segue a mesma regra, sem poder publicar nenhuma porta.
+- O `/readyz` do `live` depende só da Cassandra (`CASSANDRA_HOSTS`, hosts separados por vírgula): com ela fora, responde `503` `common.dependency-unavailable`, e o `/livez` continua `200`. O serviço sobe sem ela e se conecta quando ela volta.
+
+1. Suba o profile: `docker compose --profile live up -d --build --wait`. A Cassandra leva cerca de um minuto para ficar `healthy`.
+2. Confira a prontidão: `curl -i http://localhost:8085/readyz`.
+3. Para parar: `docker compose --profile live down -v`. O `-v` apaga o volume anônimo da Cassandra.
+
 ## Imagens dos testes de integração
 
-Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples`, `catalog` e `ingestion`. A imagem que só um teste usa, como a base em que o teste do `go-example` copia o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.
+Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples`, `catalog`, `ingestion` e `live`, e a Cassandra, a do `live`. A imagem que só um teste usa, como a base em que os testes do `go-example` e do `live` copiam o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.

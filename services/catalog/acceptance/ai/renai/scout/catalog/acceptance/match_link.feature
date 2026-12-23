@@ -86,3 +86,32 @@ Feature: Match link
       | Japan   | Costa Rica | 2022-11-27T11:00:00Z |
       | England | Senegal    | 2022-12-04T19:00:00Z |
       | England | Senegal    | 2022-12-04T21:00:00Z |
+
+  @pending @issue-350
+  Scenario: gives the ids StatsBomb uses for the linked Match, its Teams and its Players
+    Given football-data.org also serves these matches of the competition "WC":
+      | home    | away   | starts at            |
+      | Belgium | Canada | 2022-11-23T19:00:00Z |
+    And the catalog synced the competition "WC"
+    And the ingestion keeps the matches of the StatsBomb edition 43 106:
+      | match   | home    | away   | date       | kick off     |
+      | 3857289 | Belgium | Canada | 2022-11-23 | 20:00:00.000 |
+    And the lineups of the StatsBomb match 3857289 bring these players:
+      | team    | id    | name             |
+      | Belgium | 3089  | Kevin De Bruyne  |
+      | Belgium | 3509  | Thibaut Courtois |
+      | Canada  | 16532 | Alphonso Davies  |
+    When the ingestion tells, in order, that the batch of each of the StatsBomb matches "3857289" was ingested
+    Then the management gives, for the match "Belgium" against "Canada" of the season 2022 of the competition "WC", the StatsBomb match 3857289, the StatsBomb ids of both teams and these players:
+      | id    | name             |
+      | 3089  | Kevin De Bruyne  |
+      | 3509  | Thibaut Courtois |
+      | 16532 | Alphonso Davies  |
+
+  @pending @issue-350
+  Scenario: gives no StatsBomb id for the Match that no batch linked
+    Given football-data.org also serves these matches of the competition "WC":
+      | home  | away    | starts at            |
+      | Spain | Germany | 2022-11-27T19:00:00Z |
+    When the catalog synced the competition "WC"
+    Then the management answers the problem "catalog.match-link-not-found" for the StatsBomb ids of the match "Spain" against "Germany" of the season 2022 of the competition "WC"

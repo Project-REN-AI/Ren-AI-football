@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/matches/1b0e7c52-3a6d-4f18-9c24-7d5e8f0a1b2c/references/statsbomb"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "dataProvider": "statsbomb",
+      "match": {
+        "id": "1b0e7c52-3a6d-4f18-9c24-7d5e8f0a1b2c",
+        "externalId": "9000001"
+      },
+      "homeTeam": {
+        "id": "4e31af85-6d90-424b-8f57-a081b23d4e5f",
+        "externalId": "901"
+      },
+      "awayTeam": {
+        "id": "5f42b096-7ea1-435c-9068-b192c34e5f60",
+        "externalId": "902"
+      },
+      "players": [
+        {
+          "id": "6053c1a7-8fb2-446d-8179-c2a3d45f6071",
+          "externalId": "90101"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/raw-records/3d209e74-5c8f-413a-9e46-9f70a12c3d4e/versions/1/content"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "events.json"
+  }
+}

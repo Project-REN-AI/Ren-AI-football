@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/matches/2c1f8d63-4b7e-4029-8d35-8e6f901b2c3d/references/statsbomb"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/problem+json"
+    },
+    "jsonBody": {
+      "type": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/catalog.match-link-not-found.md",
+      "title": "Match Link Not Found",
+      "status": 404,
+      "detail": "The Match has no Match Link in force with statsbomb.",
+      "code": "catalog.match-link-not-found",
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "instance": "/matches/2c1f8d63-4b7e-4029-8d35-8e6f901b2c3d/references/statsbomb"
+    }
+  }
+}

@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+openapi: 3.1.1
+info:
+  title: Ren Football live
+  version: 0.1.0
+  description: >-
+    API of the Replays, each one viewer's reproduction of a Match of the catalog. Served only on 127.0.0.1,
+    because the StatsBomb Public Data User Agreement forbids providing the data to third parties. The browser
+    calls it directly: a request with an Origin other than that of the web, or with an unknown Host, gets
+    common.invalid-request naming the header. The events a Replay publishes follow match-event.schema.json. Every
+    error is a Problem (contracts/problem/schema.json), identified by its ProblemCode.
+  license:
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
+paths:
+  /replays:
+    post:
+      operationId: createReplay
+      summary: Creates a Replay of one Match.
+      description: >-
+        Reads the latest version of the events of the Match, and of its freeze frames when it has them, and keeps a
+        Replay of those versions for 24 hours. A version that comes later does not change it. When the answer is
+        not 201, no Replay is kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplayCreation"
+            examples:
+              match:
+                value: { match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d }
+      responses:
+        "201":
+          description: The Replay created.
+          headers:
+            Location:
+              description: Path of the Replay.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+              examples:
+                created:
+                  value:
+                    id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                    match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    state: PLAYING
+                    totalEvents: 4407
+                    versions: { events: 2, freezeFrames: 1 }
+                    createdAt: "2026-12-23T18:30:00Z"
+                    expiresAt: "2026-12-24T18:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "422":
+          description: >-
+            The Match does not exist, has no Match Link in force, has no ingested events, or has an event of an
+            unknown type or without a required field: live.match-not-replayable. The detail says which.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                notLinked:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.match-not-replayable.md
+                    title: Match Not Replayable
+                    status: 422
+                    detail: The Match has no Match Link in force.
+                    code: live.match-not-replayable
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /replays
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /replays/{id}:
+    get:
+      operationId: getReplay
+      summary: Returns the state of one Replay.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: "No Replay has the id, or it expired: live.replay-not-found."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                notFound:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.replay-not-found.md
+                    title: Replay Not Found
+                    status: 404
+                    detail: No Replay has the id 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9.
+                    code: live.replay-not-found
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /matches/{id}/replayability:
+    get:
+      operationId: getMatchReplayability
+      summary: Tells whether one Match can be replayed.
+      description: >-
+        A Match can be replayed when it has a Match Link in force and ingested events that pass their schema. The
+        events are not read here, so createReplay still refuses a Match with an event that does not translate.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Whether the Match can be replayed; false for a Match the catalog does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replayability"
+              examples:
+                replayable:
+                  value: { replayable: true }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+components:
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      description: Id of the entity, a lowercase UUID.
+      schema:
+        $ref: "#/components/schemas/Id"
+  responses:
+    InvalidRequest:
+      description: >-
+        The body is not JSON, or a field, a parameter or a header is missing or invalid: common.invalid-request,
+        with one errors item per invalid one.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: "The server failed to complete the request: common.internal-error."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    DependencyUnavailable:
+      description: "The catalog, the ingestion or the store of the Replays did not answer: common.dependency-unavailable."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    Instant:
+      type: string
+      format: date-time
+      pattern: "Z$"
+      description: An instant in ISO 8601, in UTC.
+    Problem:
+      $ref: "../problem/schema.json"
+    ReplayCreation:
+      type: object
+      required: [match]
+      additionalProperties: false
+      properties:
+        match:
+          $ref: "#/components/schemas/Id"
+          description: Id of the Match in the catalog.
+    ReplayState:
+      type: string
+      enum: [PLAYING]
+      description: PLAYING has events still to publish.
+    RawRecordVersion:
+      type: integer
+      minimum: 1
+      maximum: 9223372036854775807
+      description: Number of the version of the Raw Record in the ingestion.
+    Replay:
+      type: object
+      required: [id, match, state, totalEvents, versions, createdAt, expiresAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+          description: Random id of the Replay. Who knows it can read the Replay.
+        match:
+          $ref: "#/components/schemas/Id"
+          description: Id of the Match in the catalog.
+        state:
+          $ref: "#/components/schemas/ReplayState"
+        totalEvents:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: How many events the Match has.
+        versions:
+          type: object
+          description: The versions of the Raw Records the Replay reads until it ends.
+          required: [events]
+          additionalProperties: false
+          properties:
+            events:
+              $ref: "#/components/schemas/RawRecordVersion"
+            freezeFrames:
+              $ref: "#/components/schemas/RawRecordVersion"
+              description: Absent when the ingestion has no freeze frames of the Match.
+        createdAt:
+          $ref: "#/components/schemas/Instant"
+        expiresAt:
+          $ref: "#/components/schemas/Instant"
+          description: When the Replay stops existing, 24 hours after its creation.
+    Replayability:
+      type: object
+      required: [replayable]
+      additionalProperties: false
+      properties:
+        replayable:
+          type: boolean

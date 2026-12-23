@@ -23,6 +23,9 @@ services/ingestion/**/__pycache__/
 services/ingestion/.*_cache/
 !contracts/statsbomb-open-data/
 !contracts/ingestion/ingestion-batch-ingested.schema.json
+!contracts/ingestion/openapi.yaml
+!contracts/catalog/openapi.yaml
+!contracts/problem/schema.json
 !services/java-example/
 services/java-example/target/
 !services/catalog/

@@ -25,14 +25,19 @@ func HealthPaths() []string {
 	return []string{livenessPath, readinessPath}
 }
 
-// NewHandler serves the health probes and answers every error, unknown routes
-// and wrong methods included, with a Problem, logging the causes it hides to
-// logger. The liveness probe always answers 200; the readiness one answers 200
-// while readiness passes and 503 otherwise.
-func NewHandler(readiness domain.ReadinessCheck, logger *slog.Logger) http.Handler {
+// NewHandler serves replays, as contracts/live/openapi.yaml describes, to who
+// has access, and the health probes to anyone. It answers every error, unknown
+// routes and wrong methods included, with a Problem, logging the causes it
+// hides to logger. The liveness probe always answers 200; the readiness one
+// answers 200 while readiness passes and 503 otherwise.
+func NewHandler(readiness domain.ReadinessCheck, replays *domain.Replays, access Access, logger *slog.Logger) http.Handler {
 	problems := problem.NewWriter(logger)
+	routes := replayRoutes{replays: replays, problems: problems}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /replays", routes.create)
+	mux.HandleFunc("GET /replays/{"+idParameter+"}", routes.get)
+	mux.HandleFunc("GET /matches/{"+idParameter+"}/replayability", routes.replayability)
 	mux.HandleFunc("GET "+livenessPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -51,5 +56,5 @@ func NewHandler(readiness domain.ReadinessCheck, logger *slog.Logger) http.Handl
 		w.WriteHeader(http.StatusOK)
 	})
 
-	return problems.Unrouted(mux)
+	return access.guard(problems, problems.Unrouted(mux))
 }

@@ -20,6 +20,9 @@ vendors:
   yaml:
     in:
       - go.yaml.in/yaml/v3
+  jsonschema:
+    in:
+      - github.com/santhosh-tekuri/jsonschema/v6
   godog:
     in:
       - github.com/cucumber/godog
@@ -31,8 +34,16 @@ components:
     in: internal/adapter/**
   problem:
     in: internal/adapter/httpapi/problem
+  clock:
+    in: internal/adapter/clock
   cassandra:
     in: internal/adapter/cassandra
+  contract:
+    in: internal/adapter/contract
+  matchsource:
+    in: internal/adapter/matchsource
+  statsbomb:
+    in: internal/adapter/statsbomb
   producer:
     in: internal/producer
   consumer:
@@ -61,8 +72,22 @@ deps:
   cassandra:
     mayDependOn:
       - domain
+      - clock
     canUse:
       - gocql
+  contract:
+    canUse:
+      - jsonschema
+      - yaml
+  matchsource:
+    mayDependOn:
+      - domain
+      - contract
+      - statsbomb
+  statsbomb:
+    mayDependOn:
+      - domain
+      - contract
   producer:
     mayDependOn:
       - domain
@@ -85,5 +110,7 @@ deps:
   main:
     mayDependOn:
       - adapter
+      - clock
       - cassandra
+      - matchsource
       - app

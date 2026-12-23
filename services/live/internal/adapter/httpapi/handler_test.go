@@ -39,6 +39,7 @@ type exchange struct {
 	status      int
 	contentType string
 	allow       string
+	header      http.Header
 	body        []byte
 	problem     map[string]any
 	logLines    []map[string]any
@@ -64,7 +65,7 @@ func TestReadinessAnswersWithinTheProbeTimeoutWhenTheDependencyHangs(t *testing.
 		started := time.Now()
 		response := httptest.NewRecorder()
 
-		httpapi.NewHandler(hangingCheck{}, slog.New(slog.DiscardHandler)).
+		httpapi.NewHandler(hangingCheck{}, newWorld().replays(), access, slog.New(slog.DiscardHandler)).
 			ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
 
 		if elapsed := time.Since(started); response.Code != http.StatusServiceUnavailable || elapsed >= composeProbeTimeout {
@@ -120,6 +121,12 @@ func serve(t *testing.T, method, target string) exchange {
 func serveReadiness(t *testing.T, readiness domain.ReadinessCheck, method, target string) exchange {
 	t.Helper()
 
+	return send(t, readiness, newWorld(), httptest.NewRequestWithContext(t.Context(), method, target, nil))
+}
+
+func send(t *testing.T, readiness domain.ReadinessCheck, world *world, request *http.Request) exchange {
+	t.Helper()
+
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "live", &stdout)
@@ -133,16 +140,20 @@ func serveReadiness(t *testing.T, readiness domain.ReadinessCheck, method, targe
 		}
 	})
 
-	request := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	request.Header.Set("traceparent", knownTraceparent)
 
+	if request.Host == "example.com" {
+		request.Host = knownHost
+	}
+
 	recorder := httptest.NewRecorder()
-	signals.Instrument(httpapi.NewHandler(readiness, signals.Logger())).ServeHTTP(recorder, request)
+	signals.Instrument(httpapi.NewHandler(readiness, world.replays(), access, signals.Logger())).ServeHTTP(recorder, request)
 
 	got := exchange{
 		status:      recorder.Code,
 		contentType: recorder.Header().Get("Content-Type"),
 		allow:       recorder.Header().Get("Allow"),
+		header:      recorder.Header(),
 		body:        recorder.Body.Bytes(),
 		logLines:    jsonLines(t, stdout.String()),
 	}

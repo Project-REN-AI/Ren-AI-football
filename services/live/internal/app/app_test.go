@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/app"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
 )
 
@@ -71,12 +72,26 @@ func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 	}
 }
 
+var access = app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}}
+
+func fakePorts(readiness domain.ReadinessCheck) app.Ports {
+	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
+
+	return app.Ports{
+		Readiness: readiness,
+		Matches:   testsupport.NewFakeMatchSource(),
+		Replays:   testsupport.NewFakeReplayStore(clock),
+		Clock:     clock,
+		IDs:       &testsupport.FakeReplayIDGenerator{},
+	}
+}
+
 func serve(t *testing.T, request *http.Request) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 
 	var stdout bytes.Buffer
 
-	svc, err := app.New(t.Context(), &stdout, testsupport.NewFakeReadinessCheck())
+	svc, err := app.New(t.Context(), &stdout, fakePorts(testsupport.NewFakeReadinessCheck()), access)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

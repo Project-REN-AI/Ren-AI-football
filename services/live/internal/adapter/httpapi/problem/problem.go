@@ -7,6 +7,7 @@ package problem
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -38,18 +39,60 @@ var methodNotAllowed = entry{code: "common.method-not-allowed", status: http.Sta
 
 var dependencyUnavailable = entry{code: domain.DependencyUnavailableCode, status: http.StatusServiceUnavailable, title: "Dependency Unavailable"}
 
+var invalidRequest = entry{code: "common.invalid-request", status: http.StatusBadRequest, title: "Invalid Request"}
+
+var replayNotFound = entry{code: domain.ReplayNotFoundCode, status: http.StatusNotFound, title: "Replay Not Found"}
+
+var matchNotReplayable = entry{code: domain.MatchNotReplayableCode, status: http.StatusUnprocessableEntity, title: "Match Not Replayable"}
+
 var domainEntries = map[domain.ProblemCode]entry{
 	dependencyUnavailable.code: dependencyUnavailable,
+	replayNotFound.code:        replayNotFound,
+	matchNotReplayable.code:    matchNotReplayable,
 }
 
 type body struct {
-	Type     string `json:"type"`
-	Title    string `json:"title"`
-	Status   int    `json:"status"`
-	Detail   string `json:"detail"`
-	Code     string `json:"code"`
-	TraceID  string `json:"traceId"`
-	Instance string `json:"instance"`
+	Type     string       `json:"type"`
+	Title    string       `json:"title"`
+	Status   int          `json:"status"`
+	Detail   string       `json:"detail"`
+	Code     string       `json:"code"`
+	TraceID  string       `json:"traceId"`
+	Instance string       `json:"instance"`
+	Errors   []FieldError `json:"errors,omitempty"`
+}
+
+// FieldError is one invalid field of a request, located either by a JSON
+// Pointer into the body or by the name of a query, path or header parameter.
+// Build it with BodyFieldError or ParameterError.
+type FieldError struct {
+	locator locator
+	at      string
+	detail  string
+}
+
+type locator string
+
+const (
+	pointerLocator   locator = "pointer"
+	parameterLocator locator = "parameter"
+)
+
+// MarshalJSON encodes f as {"<pointer|parameter>": at, "detail": detail}.
+func (f FieldError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{string(f.locator): f.at, "detail": f.detail})
+}
+
+// BodyFieldError returns the FieldError of the body member at pointer, a JSON
+// Pointer.
+func BodyFieldError(pointer, detail string) FieldError {
+	return FieldError{locator: pointerLocator, at: pointer, detail: detail}
+}
+
+// ParameterError returns the FieldError of the query, path or header
+// parameter called name.
+func ParameterError(name, detail string) FieldError {
+	return FieldError{locator: parameterLocator, at: name, detail: detail}
 }
 
 // Writer writes Problems and logs the causes it does not expose.
@@ -62,7 +105,7 @@ func NewWriter(logger *slog.Logger) Writer {
 	return Writer{logger: logger}
 }
 
-func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detail string) {
+func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detail string, fieldErrors ...FieldError) {
 	encoded, _ := json.Marshal(body{
 		Type:     typeBase + string(kind.code) + ".md",
 		Title:    kind.title,
@@ -71,6 +114,7 @@ func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detai
 		Code:     string(kind.code),
 		TraceID:  trace.SpanContextFromContext(r.Context()).TraceID().String(),
 		Instance: r.URL.EscapedPath(),
+		Errors:   fieldErrors,
 	})
 	w.Header().Set("Content-Type", mediaType)
 	w.WriteHeader(kind.status)
@@ -79,8 +123,8 @@ func (pw Writer) write(w http.ResponseWriter, r *http.Request, kind entry, detai
 
 // WriteError responds to r with the Problem of err. The request context must
 // hold the server span, whose trace id becomes the traceId. A DomainError with a
-// mapped ProblemCode keeps its detail; anything else becomes
-// common.internal-error with a fixed detail, and err is logged at error
+// mapped ProblemCode keeps its detail, and its cause, if any, is logged at warn
+// level; anything else becomes common.internal-error with a fixed detail, and err is logged at error
 // level with its ProblemCode, if any.
 func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	attrs := []slog.Attr{slog.String("error", err.Error())}
@@ -88,6 +132,11 @@ func (pw Writer) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var domainErr *domain.DomainError
 	if errors.As(err, &domainErr) {
 		if kind, mapped := domainEntries[domainErr.Code()]; mapped {
+			if cause := errors.Unwrap(domainErr); cause != nil {
+				pw.logger.LogAttrs(r.Context(), slog.LevelWarn, "request refused",
+					slog.String("code", string(kind.code)), slog.String("error", cause.Error()))
+			}
+
 			pw.write(w, r, kind, domainErr.Error())
 
 			return
@@ -139,3 +188,21 @@ func (d *unroutedReply) Header() http.Header { return d.header }
 func (d *unroutedReply) WriteHeader(status int) { d.status = status }
 
 func (d *unroutedReply) Write(body []byte) (int, error) { return len(body), nil }
+
+// WriteInvalidRequest responds to r with a common.invalid-request Problem
+// listing one FieldError per invalid field, or none for a body that is not
+// JSON.
+func (pw Writer) WriteInvalidRequest(w http.ResponseWriter, r *http.Request, fieldErrors ...FieldError) {
+	pw.write(w, r, invalidRequest, invalidRequestDetail(len(fieldErrors)), fieldErrors...)
+}
+
+func invalidRequestDetail(count int) string {
+	switch count {
+	case 0:
+		return "The body of the request is not a JSON object."
+	case 1:
+		return "The request has 1 invalid field."
+	default:
+		return fmt.Sprintf("The request has %d invalid fields.", count)
+	}
+}

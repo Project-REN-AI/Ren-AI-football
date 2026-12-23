@@ -260,6 +260,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
       OTEL_SERVICE_NAME: live
       CASSANDRA_HOSTS: cassandra
+      CATALOG_MANAGEMENT_BASE_URL: http://catalog:8081
+      INGESTION_API_BASE_URL: http://ingestion:8000
+      WEB_ORIGIN: http://localhost:3000
+      LIVE_HOSTS: localhost:8085,127.0.0.1:8085
     ports:
       - "127.0.0.1:8085:8080"
     depends_on:

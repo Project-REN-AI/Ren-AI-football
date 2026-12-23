@@ -1,0 +1,21 @@
+[
+  { "module": "IdempotentConsumer", "config": "TwoReplays", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "TwoEventsOfOneReplay", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "MalformedEvent", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "Progress", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "ProgressOfTwoEvents", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "ReprocessingOfTwoEvents", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "ProgressOfTwoReplays", "expect": "no-error" },
+  { "module": "IdempotentConsumer", "config": "ProgressPastMalformedEvent", "expect": "no-error" },
+  {
+    "module": "CommitBeforeStore",
+    "config": "CommitBeforeStore",
+    "expect": { "violatedInvariant": "NoOffsetCommittedUnsettled" }
+  },
+  {
+    "module": "CounterScoreboard",
+    "config": "CounterScoreboard",
+    "expect": { "violatedInvariant": "NoEventCountsTwice" }
+  },
+  { "module": "RetryInPlace", "config": "RetryInPlace", "expect": "violated-property" }
+]

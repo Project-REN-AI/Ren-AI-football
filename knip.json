@@ -7,7 +7,7 @@
   },
   "workspaces": {
     "scripts": {
-      "ignoreBinaries": ["go"]
+      "ignoreBinaries": ["go", "java"]
     },
     "web": {
       "ignoreDependencies": ["@fontsource-variable/archivo", "@fontsource-variable/jetbrains-mono"]

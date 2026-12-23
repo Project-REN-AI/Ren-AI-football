@@ -207,6 +207,28 @@ jobs:
         timeout-minutes: 10
         run: c4 --check govulncheck --kind vulnerability --fails-on 3 -- "govulncheck -C $TARGET_PATH ./..."
 
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.target.path)) != '' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.target.path)) != '' }}
+        name: Install TLC
+        env:
+          TLC_VERSION: 1.7.4
+          TLC_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v${TLC_VERSION}/tla2tools.jar"
+          echo "${TLC_SHA256}  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+
+      - if: ${{ hashFiles(format('{0}/spec/*.tla', matrix.target.path)) != '' }}
+        name: TLC (every model, and the broken variants it must reject)
+        timeout-minutes: 10
+        run: |
+          c4 --check model --kind static -- "bun scripts/model-check/main.ts --tlc $RUNNER_TEMP/tla2tools.jar $TARGET_PATH/spec"
+
       - if: ${{ matrix.target.language == 'python' }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

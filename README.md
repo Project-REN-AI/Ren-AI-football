@@ -57,7 +57,11 @@ git config core.hooksPath .githooks
 - **pre-commit:** `bun fmt --staged` formata só os arquivos em stage.
 - **pre-push:** roda as checagens da C1 que só precisam do Bun, do uv, do JDK e do Go com golangci-lint: formatação, typecheck, lint e teste do workspace `scripts/` e de cada **Serviço Afetado** (os mesmos comandos do job `service` do `ci.yml` no PR), `check-comments` nas linhas adicionadas, a política de workflows, o orçamento do Compose e o registro de **Códigos de Problema**. Os **Serviços Afetados** saem da mesma detecção do CI (`scripts/affected-services`), contra a `develop` do remoto do push. Os checks rodam na árvore de trabalho, então faça push com ela limpa.
 
-Ficam só no CI as checagens que dependem de ferramenta externa ou do PR: gitleaks, typos, lychee, osv-scanner, govulncheck, `docker compose config`, actionlint, zizmor e o título do PR.
+Ficam só no CI as checagens que dependem de ferramenta externa ou do PR: gitleaks, typos, lychee, osv-scanner, govulncheck, `docker compose config`, actionlint, zizmor, o TLC e o título do PR.
+
+## Specs TLA+
+
+O consumidor de eventos do `live` tem uma spec TLA+ em [`services/live/spec/`](./services/live/spec/README.md). O TLC a verifica no job `live / static` do CI, quando o `live` é **Serviço Afetado**, e na suíte noturna.
 
 ## Estado
 

@@ -69,8 +69,9 @@ public class MatchLinkAutoConfiguration {
   }
 
   @Bean
-  MatchLinkManagement matchLinkManagement(MatchLinkStore links, MatchLinking linking) {
-    return new MatchLinkManagement(links, linking);
+  MatchLinkManagement matchLinkManagement(
+      CatalogStore store, MatchLinkStore links, MatchLinking linking) {
+    return new MatchLinkManagement(store, links, linking);
   }
 
   @Bean

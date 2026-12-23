@@ -27,6 +27,10 @@ class MatchLinkManagementTest {
   private static final String STATSBOMB = "statsbomb";
   private static final String FOOTBALL_DATA = "football-data";
   private static final String WC = "WC";
+  private static final String LINK_NOT_FOUND = "catalog.match-link-not-found";
+  private static final String FRANCE = "France";
+  private static final String FRANCE_ID = "771";
+  private static final String ARGENTINA_ID = "779";
   private static final Instant NOW = Instant.parse("2026-12-18T10:00:00Z");
   private static final PageRequest FIRST_PAGE = new PageRequest(0, 50);
   private static final SourceEdition EDITION_2022 =
@@ -43,8 +47,8 @@ class MatchLinkManagementTest {
       new RawMatch(
           LocalDate.parse("2022-12-18"),
           Instant.parse("2022-12-18T15:00:00Z"),
-          new ProvidedTeam(reference("779"), "Argentina"),
-          new ProvidedTeam(reference("771"), "France"),
+          new ProvidedTeam(reference(ARGENTINA_ID), "Argentina"),
+          new ProvidedTeam(reference(FRANCE_ID), FRANCE),
           WORLD_CUP_2022.startDate(),
           WORLD_CUP_2022.endDate(),
           List.of(),
@@ -73,7 +77,7 @@ class MatchLinkManagementTest {
           TeamAliases.none(),
           new FakePause(clock),
           Duration.ofSeconds(1));
-  private final MatchLinkManagement management = new MatchLinkManagement(links, linking);
+  private final MatchLinkManagement management = new MatchLinkManagement(store, links, linking);
 
   @Test
   void listsOnlyTheLinksInForceInTheStateAskedFor() {
@@ -102,7 +106,7 @@ class MatchLinkManagementTest {
     MatchLinkNotFoundError error =
         catchThrowableOfType(MatchLinkNotFoundError.class, () -> management.link(FINAL));
 
-    assertThat(error.code()).isEqualTo(new ProblemCode("catalog.match-link-not-found"));
+    assertThat(error.code()).isEqualTo(new ProblemCode(LINK_NOT_FOUND));
   }
 
   @Test
@@ -151,7 +155,220 @@ class MatchLinkManagementTest {
         catchThrowableOfType(MatchLinkNotFoundError.class, () -> management.relink(FINAL));
 
     assertThat(List.of(error.code().value(), links.all()))
-        .containsExactly("catalog.match-link-not-found", List.of());
+        .containsExactly(LINK_NOT_FOUND, List.of());
+  }
+
+  @Test
+  void givesTheIdsOfTheMatchItsTeamsAndThePlayersOfBothLineups() {
+    syncWorldCup();
+    Match match = linkTheFinal(withSquads(RAW_FINAL));
+
+    assertThat(management.references(match.id(), STATSBOMB))
+        .isEqualTo(
+            new MatchReferences(
+                new EntityReference(match.id(), FINAL),
+                new EntityReference(match.homeTeam(), reference(ARGENTINA_ID)),
+                new EntityReference(match.awayTeam(), reference(FRANCE_ID)),
+                List.of(
+                    new EntityReference(player("5503"), reference("5503")),
+                    new EntityReference(player("3009"), reference("3009")))));
+  }
+
+  @Test
+  void givesTheIdOfTheTeamWhoseReferenceTheCatalogKeepsLinkedToAnotherTeam() {
+    syncWorldCup();
+    Team franceOf2018 = Team.named(ids.next(), FRANCE, NOW);
+    store.saveTeam(franceOf2018, reference(FRANCE_ID));
+    Match match = linkTheFinal(RAW_FINAL);
+
+    MatchReferences references = management.references(match.id(), STATSBOMB);
+
+    assertThat(List.of(match.awayTeam().equals(franceOf2018.id()), references.awayTeam()))
+        .containsExactly(false, new EntityReference(match.awayTeam(), reference(FRANCE_ID)));
+  }
+
+  @Test
+  void theTeamsThatChangedSidesSinceTheLinkKeepTheirIds() {
+    syncWorldCup();
+    Match match = linkTheFinal(RAW_FINAL);
+    store.saveMatch(
+        between(match, match.awayTeam(), match.homeTeam()),
+        new ExternalReference(FOOTBALL_DATA, "1"));
+
+    assertThat(sidesOf(management.references(match.id(), STATSBOMB)))
+        .containsExactly(
+            new EntityReference(match.awayTeam(), reference(FRANCE_ID)),
+            new EntityReference(match.homeTeam(), reference(ARGENTINA_ID)));
+  }
+
+  @Test
+  void theTeamWithoutItsOwnReferenceKeepsTheIdOfTheLinkWhenItChangesSides() {
+    syncWorldCup();
+    store.saveTeam(Team.named(ids.next(), FRANCE, NOW), reference(FRANCE_ID));
+    Match match = linkTheFinal(RAW_FINAL);
+    store.saveMatch(
+        between(match, match.awayTeam(), match.homeTeam()),
+        new ExternalReference(FOOTBALL_DATA, "1"));
+
+    assertThat(sidesOf(management.references(match.id(), STATSBOMB)))
+        .containsExactly(
+            new EntityReference(match.awayTeam(), reference(FRANCE_ID)),
+            new EntityReference(match.homeTeam(), reference(ARGENTINA_ID)));
+  }
+
+  @Test
+  void theTeamThatTookThePlaceOfAnotherSinceTheLinkHasTheIdOfItsSide() {
+    syncWorldCup();
+    Match match = linkTheFinal(RAW_FINAL);
+    Team renumbered = Team.named(ids.next(), FRANCE, NOW);
+    store.saveTeam(renumbered, new ExternalReference(FOOTBALL_DATA, "9773"));
+    store.saveMatch(
+        between(match, match.homeTeam(), renumbered.id()),
+        new ExternalReference(FOOTBALL_DATA, "1"));
+
+    assertThat(sidesOf(management.references(match.id(), STATSBOMB)))
+        .containsExactly(
+            new EntityReference(match.homeTeam(), reference(ARGENTINA_ID)),
+            new EntityReference(renumbered.id(), reference(FRANCE_ID)));
+  }
+
+  @Test
+  void referencesOfMatchThatTheCatalogLacksIsTheMatchNotFoundError() {
+    UUID missing = UUID.fromString("01900000-0000-7000-8000-0000000000ff");
+
+    MatchNotFoundError error =
+        catchThrowableOfType(
+            MatchNotFoundError.class, () -> management.references(missing, STATSBOMB));
+
+    assertThat(error.code().value()).isEqualTo("catalog.match-not-found");
+  }
+
+  @Test
+  void referencesOfMatchWithoutLinkOfTheDataProviderIsTheMatchLinkNotFoundError() {
+    syncWorldCup();
+    UUID unlinked =
+        store.matchReferencedBy(new ExternalReference(FOOTBALL_DATA, "1")).orElseThrow().id();
+
+    assertThat(
+            List.of(
+                codeOfTheReferences(unlinked, STATSBOMB),
+                codeOfTheReferences(unlinked, FOOTBALL_DATA)))
+        .containsExactly(LINK_NOT_FOUND, LINK_NOT_FOUND);
+  }
+
+  @Test
+  void referencesOfMatchWhoseLinkInForceFailedIsTheMatchLinkNotFoundErrorUntilItIsLinkedAgain() {
+    syncWorldCup();
+    final Match match = linkTheFinal(RAW_FINAL);
+    clock.advance(Duration.ofMinutes(1));
+    source.breakDown(new RawRecordFailure("missing-field", "the match lacks kick_off"));
+    management.relink(FINAL);
+    final String whileFailed = codeOfTheReferences(match.id(), STATSBOMB);
+    source.clear();
+    source.keep(EDITION_2022, FINAL, RAW_FINAL);
+    clock.advance(Duration.ofMinutes(1));
+    management.relink(FINAL);
+
+    assertThat(
+            List.of(whileFailed, management.references(match.id(), STATSBOMB).match().reference()))
+        .containsExactly(LINK_NOT_FOUND, FINAL);
+  }
+
+  @Test
+  void theCorrectedOpponentThatHasItsOwnIdKeepsIt() {
+    syncWorldCup();
+    final Match match = linkTheFinal(RAW_FINAL);
+    Team croatia = Team.named(ids.next(), "Croatia", NOW);
+    store.saveTeam(croatia, reference("785"));
+    store.saveTeam(croatia, new ExternalReference(FOOTBALL_DATA, "799"));
+    catalog.record(
+        new ProvidedCompetition(
+            new ExternalReference(FOOTBALL_DATA, "2000"),
+            "FIFA World Cup",
+            "World",
+            List.of(WORLD_CUP_2022),
+            List.of(
+                new ProvidedMatch(
+                    new ExternalReference(FOOTBALL_DATA, "1"),
+                    WORLD_CUP_2022.reference(),
+                    new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "762"), "Argentina"),
+                    new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "799"), "Croatia"),
+                    Instant.parse("2022-12-18T15:00:00Z"),
+                    MatchStatus.FINISHED,
+                    null))));
+    assertThat(
+            List.of(
+                store.match(match.id()).orElseThrow().awayTeam(),
+                management.references(match.id(), STATSBOMB).awayTeam()))
+        .containsExactly(croatia.id(), new EntityReference(croatia.id(), reference("785")));
+  }
+
+  @Test
+  void givesTheIdsOfTheLinkInForceUnderAnotherIdWhileTheLinkOfTheFirstFailed() {
+    syncWorldCup();
+    final Match match = linkTheFinal(RAW_FINAL);
+    clock.advance(Duration.ofMinutes(1));
+    source.breakDown(new RawRecordFailure("missing-field", "the match lacks kick_off"));
+    management.relink(FINAL);
+    source.clear();
+    source.keep(EDITION_2022, THIRD_PLACE, RAW_FINAL);
+    clock.advance(Duration.ofMinutes(1));
+    MatchLink second = linking.link(batchOf(EDITION_2022, THIRD_PLACE));
+    assertThat(
+            List.of(
+                second.state(),
+                second.linked().contains(new LinkedEntity(CatalogChanged.Entity.MATCH, match.id())),
+                management.references(match.id(), STATSBOMB).match()))
+        .containsExactly(MatchLinkState.LINKED, true, new EntityReference(match.id(), THIRD_PLACE));
+  }
+
+  private Match linkTheFinal(RawMatch raw) {
+    source.keep(EDITION_2022, FINAL, raw);
+    linking.link(batchOf(EDITION_2022, FINAL));
+    return store.matchReferencedBy(FINAL).orElseThrow();
+  }
+
+  private UUID player(String id) {
+    return store.playerReferencedBy(reference(id)).orElseThrow().id();
+  }
+
+  private String codeOfTheReferences(UUID match, String dataProvider) {
+    return catchThrowableOfType(
+            MatchLinkNotFoundError.class, () -> management.references(match, dataProvider))
+        .code()
+        .value();
+  }
+
+  private static List<EntityReference> sidesOf(MatchReferences references) {
+    return List.of(references.homeTeam(), references.awayTeam());
+  }
+
+  private static Match between(Match match, UUID hosts, UUID visitors) {
+    return new Match(
+        match.id(),
+        match.season(),
+        hosts,
+        visitors,
+        match.startsAt(),
+        match.status(),
+        match.result());
+  }
+
+  private static RawMatch withSquads(RawMatch raw) {
+    return new RawMatch(
+        raw.date(),
+        raw.startsAt(),
+        raw.homeTeam(),
+        raw.awayTeam(),
+        raw.seasonStart(),
+        raw.seasonEnd(),
+        List.of(member("5503", "Lionel Messi")),
+        List.of(member("3009", "Kylian Mbappé")));
+  }
+
+  private static ProvidedSquadMembership member(String id, String name) {
+    return new ProvidedSquadMembership(
+        new ProvidedPlayer(reference(id), name, null, null), 10, null);
   }
 
   private void syncWorldCup() {
@@ -169,7 +386,7 @@ class MatchLinkManagementTest {
                             WORLD_CUP_2022.reference(),
                             new ProvidedTeam(
                                 new ExternalReference(FOOTBALL_DATA, "762"), "Argentina"),
-                            new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "773"), "France"),
+                            new ProvidedTeam(new ExternalReference(FOOTBALL_DATA, "773"), FRANCE),
                             Instant.parse("2022-12-18T15:00:00Z"),
                             MatchStatus.FINISHED,
                             null))))

@@ -5,9 +5,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ai.renai.scout.catalog.domain.CatalogChanged;
+import ai.renai.scout.catalog.domain.EntityReference;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.LinkedEntity;
+import ai.renai.scout.catalog.domain.LinkedTeams;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
@@ -33,6 +35,7 @@ public abstract class MatchLinkStoreContract {
   private static final UUID SECOND_ID = UUID.fromString("01900000-0000-7000-8000-000000000002");
   private static final UUID THIRD_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a3");
   private static final UUID FOURTH_ID = UUID.fromString("01900000-0000-7000-8000-0000000000a4");
+  private static final UUID CATALOG_MATCH = UUID.fromString("01900000-0000-7000-8000-0000000000b3");
   private static final UUID BATCH = UUID.fromString("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
   private static final String STATSBOMB = "statsbomb";
   private static final SourceEdition WORLD_CUP_2022 =
@@ -56,6 +59,7 @@ public abstract class MatchLinkStoreContract {
                   new BigInteger("18446744073709551617"))),
           MatchLinkState.CREATED,
           null,
+          teams(),
           List.of(
               new LinkedEntity(
                   CatalogChanged.Entity.SEASON,
@@ -64,9 +68,7 @@ public abstract class MatchLinkStoreContract {
               new LinkedEntity(
                   CatalogChanged.Entity.TEAM,
                   UUID.fromString("01900000-0000-7000-8000-0000000000b2")),
-              new LinkedEntity(
-                  CatalogChanged.Entity.MATCH,
-                  UUID.fromString("01900000-0000-7000-8000-0000000000b3"))),
+              new LinkedEntity(CatalogChanged.Entity.MATCH, CATALOG_MATCH)),
           LINKED_AT);
 
   /** Returns a store that no test has saved into yet. */
@@ -139,6 +141,37 @@ public abstract class MatchLinkStoreContract {
     store.save(unlinked);
 
     assertThat(store.current(FINAL)).contains(unlinked);
+  }
+
+  @Test
+  void theLinkOfMatchOfTheCatalogIsTheResolvedOneLinkedLastUnderAnyIdOfTheDataProvider() {
+    MatchLinkStore store = newMatchLinkStore();
+    MatchLink underAnotherId = linkedTo(THIRD_ID, THIRD_PLACE, LINKED_AT.plusSeconds(60));
+    store.save(CREATED);
+    store.save(underAnotherId);
+    store.save(linkedTo(SECOND_ID, SEMI_FINAL, LINKED_AT.plusSeconds(120)));
+    store.save(
+        link(
+            FOURTH_ID,
+            SEMI_FINAL,
+            MatchLinkState.FAILED,
+            "unreachable: the ingestion did not answer",
+            LINKED_AT.plusSeconds(180)));
+
+    assertThat(
+            List.of(
+                store.currentOf(CATALOG_MATCH, STATSBOMB),
+                store.currentOf(CATALOG_MATCH, "football-data"),
+                store.currentOf(FIRST_ID, STATSBOMB)))
+        .containsExactly(Optional.of(underAnotherId), Optional.empty(), Optional.empty());
+  }
+
+  @Test
+  void theLinkThatCreatedTheMatchOfTheCatalogIsItsLink() {
+    MatchLinkStore store = newMatchLinkStore();
+    store.save(CREATED);
+
+    assertThat(store.currentOf(CATALOG_MATCH, STATSBOMB)).contains(CREATED);
   }
 
   @Test
@@ -219,6 +252,29 @@ public abstract class MatchLinkStoreContract {
         .isEqualTo(new Page<>(List.of(second), middle, 3));
   }
 
+  private static MatchLink linkedTo(UUID id, ExternalReference match, Instant linkedAt) {
+    MatchLink link = link(id, match, MatchLinkState.LINKED, null, linkedAt);
+    return new MatchLink(
+        id,
+        link.batch(),
+        link.state(),
+        null,
+        link.teams(),
+        List.of(new LinkedEntity(CatalogChanged.Entity.MATCH, CATALOG_MATCH)),
+        List.of(),
+        linkedAt);
+  }
+
+  private static LinkedTeams teams() {
+    return new LinkedTeams(
+        new EntityReference(
+            UUID.fromString("01900000-0000-7000-8000-0000000000b2"),
+            new ExternalReference(STATSBOMB, "779")),
+        new EntityReference(
+            UUID.fromString("01900000-0000-7000-8000-0000000000b4"),
+            new ExternalReference(STATSBOMB, "771")));
+  }
+
   private static MatchLink link(
       UUID id,
       ExternalReference match,
@@ -235,6 +291,7 @@ public abstract class MatchLinkStoreContract {
                 UUID.nameUUIDFromBytes(match.id().getBytes(UTF_8)), BigInteger.ONE)),
         state,
         reason,
+        reason == null ? teams() : null,
         List.of(),
         List.of(),
         linkedAt);

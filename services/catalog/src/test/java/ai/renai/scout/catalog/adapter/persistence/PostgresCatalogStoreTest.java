@@ -9,9 +9,11 @@ import ai.renai.scout.catalog.domain.CatalogChanged.Entity;
 import ai.renai.scout.catalog.domain.CatalogStore;
 import ai.renai.scout.catalog.domain.Competition;
 import ai.renai.scout.catalog.domain.DatedMatch;
+import ai.renai.scout.catalog.domain.EntityReference;
 import ai.renai.scout.catalog.domain.ExternalReference;
 import ai.renai.scout.catalog.domain.IngestionBatchIngested;
 import ai.renai.scout.catalog.domain.LinkedEntity;
+import ai.renai.scout.catalog.domain.LinkedTeams;
 import ai.renai.scout.catalog.domain.Match;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
@@ -28,9 +30,11 @@ import ai.renai.scout.catalog.support.CatalogStoreContract;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +58,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class PostgresCatalogStoreTest extends CatalogStoreContract {
 
   private static final String LIONEL_MESSI = "Lionel Messi";
+  private static final String MESSI_BIRTH_DATE = "1987-06-24";
+  private static final String SEMI_FINAL = "3869519";
+  private static final String CROATIA_NAME = "Croatia";
+  private static final String OPENING_DATE = "2022-11-20";
+  private static final String WORLD = "World";
+  private static final String WORLD_CUP_NAME = "FIFA World Cup";
   private static final String ARGENTINA_NAME = "Argentina";
   private static final String FINAL_DATE = "2022-12-18";
   private static final CatalogPostgres POSTGRES = new CatalogPostgres();
@@ -120,23 +130,21 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     POSTGRES.migrate(database, "8");
     CatalogStore store =
         new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    final PostgresMatchLinkStore links =
-        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+    Competition worldCup = new Competition(uuid(1), WORLD_CUP_NAME, WORLD);
     store.saveCompetition(worldCup, statsBomb("43"));
     Season season =
         new Season(
-            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
+            uuid(2), worldCup.id(), LocalDate.parse(OPENING_DATE), LocalDate.parse(FINAL_DATE));
     store.saveSeason(season, statsBomb(WORLD_CUP_2022));
     Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
     Team france = Team.named(uuid(4), "France", KICK_OFF);
-    Team croatia = Team.named(uuid(5), "Croatia", KICK_OFF);
+    Team croatia = Team.named(uuid(5), CROATIA_NAME, KICK_OFF);
     for (Team team : List.of(argentina, france, croatia)) {
       store.saveTeam(team, statsBomb(team.currentName().name()));
       store.addTeamToSeason(season.id(), team.id());
     }
     ExternalReference finalReference = statsBomb("3869685");
-    ExternalReference semiFinalReference = statsBomb("3869519");
+    ExternalReference semiFinalReference = statsBomb(SEMI_FINAL);
     Match theFinal = match(uuid(6), season, argentina, france);
     Match semiFinal = match(uuid(7), season, argentina, croatia);
     store.saveMatch(theFinal, finalReference);
@@ -154,14 +162,20 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     store.saveSquadMembership(messiInArgentina);
     store.saveSquadMembership(mbappeInFrance);
     store.saveSquadMembership(new SquadMembership(modric, croatia.id(), season.id(), 10, null));
-    links.save(link(uuid(11), finalReference, MatchLinkState.LINKED, theFinal.id(), messi, mbappe));
-    links.save(link(uuid(12), semiFinalReference, MatchLinkState.LINKED, semiFinal.id(), modric));
-    links.save(
+    saveLinkBeforeTheMigration(
+        database,
+        link(uuid(11), finalReference, MatchLinkState.LINKED, theFinal.id(), messi, mbappe));
+    saveLinkBeforeTheMigration(
+        database,
+        link(uuid(12), semiFinalReference, MatchLinkState.LINKED, semiFinal.id(), modric));
+    saveLinkBeforeTheMigration(
+        database,
         new MatchLink(
             uuid(13),
             batchOf(semiFinalReference),
             MatchLinkState.UNLINKED,
             "edition-not-mapped: the configuration maps no season to the edition",
+            null,
             List.of(),
             List.of(),
             KICK_OFF.plusSeconds(60)));
@@ -185,8 +199,6 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     POSTGRES.migrate(database, "8");
     CatalogStore store =
         new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    final PostgresMatchLinkStore links =
-        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
     Competition league = new Competition(uuid(1), "Premier League", "England");
     store.saveCompetition(league, statsBomb("2"));
     Season season =
@@ -212,8 +224,11 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     SquadMembership atChelsea = new SquadMembership(jorginho, chelsea.id(), season.id(), 5, null);
     store.saveSquadMembership(atArsenal);
     store.saveSquadMembership(atChelsea);
-    links.save(link(uuid(11), arsenalFulham, MatchLinkState.LINKED, againstFulham.id(), jorginho));
-    links.save(
+    saveLinkBeforeTheMigration(
+        database,
+        link(uuid(11), arsenalFulham, MatchLinkState.LINKED, againstFulham.id(), jorginho));
+    saveLinkBeforeTheMigration(
+        database,
         link(uuid(12), arsenalChelsea, MatchLinkState.LINKED, againstChelsea.id(), jorginho));
     POSTGRES.migrate(database);
     List<Object> migrated =
@@ -241,26 +256,143 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
   }
 
   @Test
+  void migrationKeepsTheTeamsOfEachLinkAndFailsTheOneWhoseTeamHasNoIdOfTheDataProvider() {
+    String database = POSTGRES.newDatabase();
+    POSTGRES.migrate(database, "10");
+    CatalogStore store =
+        new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    Competition worldCup = new Competition(uuid(1), WORLD_CUP_NAME, WORLD);
+    store.saveCompetition(worldCup, statsBomb("43"));
+    Season season =
+        new Season(
+            uuid(2), worldCup.id(), LocalDate.parse(OPENING_DATE), LocalDate.parse(FINAL_DATE));
+    store.saveSeason(season, statsBomb(WORLD_CUP_2022));
+    Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
+    Team france = Team.named(uuid(4), "France", KICK_OFF);
+    Team croatia = Team.named(uuid(5), CROATIA_NAME, KICK_OFF);
+    store.saveTeam(argentina, statsBomb(ARGENTINA));
+    store.saveTeam(france, statsBomb("771"));
+    store.saveTeam(croatia, new ExternalReference("football-data", "799"));
+    ExternalReference finalReference = statsBomb("3869685");
+    ExternalReference semiFinalReference = statsBomb(SEMI_FINAL);
+    Match theFinal = match(uuid(6), season, argentina, france);
+    Match semiFinal = match(uuid(7), season, argentina, croatia);
+    store.saveMatch(theFinal, finalReference);
+    store.saveMatch(semiFinal, semiFinalReference);
+    saveLinkBeforeTheMigration(
+        database, link(uuid(11), finalReference, MatchLinkState.LINKED, theFinal.id()));
+    saveLinkBeforeTheMigration(
+        database, link(uuid(12), semiFinalReference, MatchLinkState.CREATED, semiFinal.id()));
+
+    POSTGRES.migrate(database);
+
+    PostgresMatchLinkStore links =
+        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    MatchLink ofTheFinal = links.current(finalReference).orElseThrow();
+    MatchLink ofTheSemiFinal = links.current(semiFinalReference).orElseThrow();
+    assertThat(
+            List.of(
+                ofTheFinal.state(),
+                Optional.ofNullable(ofTheFinal.teams()),
+                ofTheSemiFinal.state(),
+                Optional.ofNullable(ofTheSemiFinal.teams()),
+                String.valueOf(ofTheSemiFinal.reason()).startsWith("teams-not-kept: ")))
+        .containsExactly(
+            MatchLinkState.LINKED,
+            Optional.of(
+                new LinkedTeams(
+                    new EntityReference(argentina.id(), statsBomb(ARGENTINA)),
+                    new EntityReference(france.id(), statsBomb("771")))),
+            MatchLinkState.FAILED,
+            Optional.empty(),
+            true);
+  }
+
+  @Test
+  void migrationTakesOutWhatTheLinkItFailsBroughtAsRemovingItsSquadsDoes() {
+    String database = POSTGRES.newDatabase();
+    POSTGRES.migrate(database, "10");
+    CatalogStore store =
+        new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    Competition worldCup = new Competition(uuid(1), WORLD_CUP_NAME, WORLD);
+    store.saveCompetition(worldCup, statsBomb("43"));
+    Season season =
+        new Season(
+            uuid(2), worldCup.id(), LocalDate.parse(OPENING_DATE), LocalDate.parse(FINAL_DATE));
+    store.saveSeason(season, statsBomb(WORLD_CUP_2022));
+    Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
+    Team croatia = Team.named(uuid(5), CROATIA_NAME, KICK_OFF);
+    store.saveTeam(argentina, statsBomb(ARGENTINA));
+    store.saveTeam(croatia, new ExternalReference("football-data", "799"));
+    ExternalReference semiFinalReference = statsBomb(SEMI_FINAL);
+    Match semiFinal = match(uuid(7), season, argentina, croatia);
+    store.saveMatch(semiFinal, semiFinalReference);
+    Player messi = new Player(uuid(8), LIONEL_MESSI, null, null);
+    Player modric = new Player(uuid(9), "Luka Modrić", null, null);
+    store.savePlayer(messi, statsBomb(MESSI));
+    store.savePlayer(modric, statsBomb("5463"));
+    SquadMembership inTheOpening =
+        new SquadMembership(messi, argentina.id(), season.id(), 10, "Right Wing");
+    store.replaceMatchSquads(
+        new DatedMatch(statsBomb("3857300"), LocalDate.parse("2022-11-22")), List.of(inTheOpening));
+    store.replaceMatchSquads(
+        new DatedMatch(semiFinalReference, LocalDate.parse("2022-12-13")),
+        List.of(
+            new SquadMembership(
+                new Player(messi.id(), "Leo Messi", LocalDate.parse(MESSI_BIRTH_DATE), null),
+                argentina.id(),
+                season.id(),
+                19,
+                null),
+            new SquadMembership(modric, croatia.id(), season.id(), 10, null)));
+    saveLinkBeforeTheMigration(
+        database,
+        link(uuid(12), semiFinalReference, MatchLinkState.LINKED, semiFinal.id(), messi, modric));
+
+    POSTGRES.migrate(database);
+
+    MatchLink failed =
+        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE))
+            .current(semiFinalReference)
+            .orElseThrow();
+    Player messiOfTheOpening =
+        new Player(messi.id(), LIONEL_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), null);
+    assertThat(
+            List.of(
+                failed.state(),
+                failed.linked(),
+                store.squadMembershipsOf(messi.id()),
+                store.squadMembershipsOf(modric.id()),
+                store.player(modric.id())))
+        .containsExactly(
+            MatchLinkState.FAILED,
+            List.of(),
+            List.of(
+                new SquadMembership(
+                    messiOfTheOpening, argentina.id(), season.id(), 10, "Right Wing")),
+            List.of(),
+            Optional.of(modric));
+  }
+
+  @Test
   void migrationCountsWhatTheCatalogKnewAsGivenByTheMostRecentMatchThatBroughtIt() {
     String database = POSTGRES.newDatabase();
     POSTGRES.migrate(database, "8");
     CatalogStore store =
         new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    final PostgresMatchLinkStore links =
-        new PostgresMatchLinkStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+    Competition worldCup = new Competition(uuid(1), WORLD_CUP_NAME, WORLD);
     store.saveCompetition(worldCup, statsBomb("43"));
     Season season =
         new Season(
-            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
+            uuid(2), worldCup.id(), LocalDate.parse(OPENING_DATE), LocalDate.parse(FINAL_DATE));
     store.saveSeason(season, statsBomb(WORLD_CUP_2022));
     Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
-    Team croatia = Team.named(uuid(4), "Croatia", KICK_OFF);
+    Team croatia = Team.named(uuid(4), CROATIA_NAME, KICK_OFF);
     for (Team team : List.of(argentina, croatia)) {
       store.saveTeam(team, statsBomb(team.currentName().name()));
       store.addTeamToSeason(season.id(), team.id());
     }
-    ExternalReference semiFinal = statsBomb("3869519");
+    ExternalReference semiFinal = statsBomb(SEMI_FINAL);
     Match semiFinalMatch =
         new Match(
             uuid(5),
@@ -271,10 +403,11 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
             MatchStatus.FINISHED,
             null);
     store.saveMatch(semiFinalMatch, semiFinal);
-    Player messi = new Player(uuid(6), LIONEL_MESSI, LocalDate.parse("1987-06-24"), null);
+    Player messi = new Player(uuid(6), LIONEL_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), null);
     savePlayerBeforeTheMigration(database, messi, statsBomb(MESSI));
     store.saveSquadMembership(new SquadMembership(messi, argentina.id(), season.id(), 10, null));
-    links.save(link(uuid(7), semiFinal, MatchLinkState.LINKED, semiFinalMatch.id(), messi));
+    saveLinkBeforeTheMigration(
+        database, link(uuid(7), semiFinal, MatchLinkState.LINKED, semiFinalMatch.id(), messi));
     POSTGRES.migrate(database);
     DatedMatch groupMatch = new DatedMatch(statsBomb("3857300"), LocalDate.parse("2022-11-22"));
 
@@ -306,9 +439,12 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
                     .map(membership -> membership.shirtNumber() + " " + membership.position())
                     .toList()))
         .containsExactly(
-            new Player(messi.id(), LIONEL_MESSI, LocalDate.parse("1987-06-24"), ARGENTINA_NAME),
+            new Player(messi.id(), LIONEL_MESSI, LocalDate.parse(MESSI_BIRTH_DATE), ARGENTINA_NAME),
             new Player(
-                messi.id(), "Lionel Andrés Messi", LocalDate.parse("1987-06-24"), ARGENTINA_NAME),
+                messi.id(),
+                "Lionel Andrés Messi",
+                LocalDate.parse(MESSI_BIRTH_DATE),
+                ARGENTINA_NAME),
             List.of("10 Right Wing"));
   }
 
@@ -575,11 +711,11 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     POSTGRES.migrate(database);
     CatalogStore store =
         new PostgresCatalogStore(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
-    Competition worldCup = new Competition(uuid(1), "FIFA World Cup", "World");
+    Competition worldCup = new Competition(uuid(1), WORLD_CUP_NAME, WORLD);
     store.saveCompetition(worldCup, statsBomb("43"));
     Season season =
         new Season(
-            uuid(2), worldCup.id(), LocalDate.parse("2022-11-20"), LocalDate.parse(FINAL_DATE));
+            uuid(2), worldCup.id(), LocalDate.parse(OPENING_DATE), LocalDate.parse(FINAL_DATE));
     store.saveSeason(season, statsBomb(WORLD_CUP_2022));
     Team argentina = Team.named(uuid(3), ARGENTINA_NAME, KICK_OFF);
     store.saveTeam(argentina, statsBomb(ARGENTINA));
@@ -683,7 +819,40 @@ class PostgresCatalogStoreTest extends CatalogStoreContract {
     for (Player player : players) {
       linked.add(new LinkedEntity(Entity.PLAYER, player.id()));
     }
-    return new MatchLink(id, batchOf(match), state, null, linked, List.of(), KICK_OFF);
+    LinkedTeams teamsTheOldSchemaLacks =
+        new LinkedTeams(
+            new EntityReference(uuid(98), statsBomb("home")),
+            new EntityReference(uuid(99), statsBomb("away")));
+    return new MatchLink(
+        id, batchOf(match), state, null, teamsTheOldSchemaLacks, linked, List.of(), KICK_OFF);
+  }
+
+  private static void saveLinkBeforeTheMigration(String database, MatchLink link) {
+    JdbcClient sql = JdbcClient.create(POSTGRES.dataSource(database, CatalogPostgres.ROLE));
+    sql.sql(
+            "insert into match_links (id, batch_id, data_provider, match_external_id,"
+                + " competition_external_id, season_external_id, lineups_raw_record_id,"
+                + " lineups_version, state, reason, linked_at) values (:id, :batch, :dataProvider,"
+                + " :match, :competition, :season, :lineups, 1, :state, :reason, :linkedAt)")
+        .param("id", link.id())
+        .param("batch", link.batch().batch())
+        .param("dataProvider", link.match().dataProvider())
+        .param("match", link.match().id())
+        .param("competition", link.batch().edition().competition().id())
+        .param("season", link.batch().edition().season().id())
+        .param("lineups", link.batch().lineups().id())
+        .param("state", link.state().name())
+        .param("reason", link.reason())
+        .param("linkedAt", link.linkedAt().atOffset(ZoneOffset.UTC))
+        .update();
+    for (int position = 0; position < link.linked().size(); position++) {
+      sql.sql("insert into match_link_entities values (:link, :position, 'LINKED', :type, :entity)")
+          .param("link", link.id())
+          .param("position", position)
+          .param("type", link.linked().get(position).entity().name())
+          .param("entity", link.linked().get(position).id())
+          .update();
+    }
   }
 
   private static void savePlayerBeforeTheMigration(

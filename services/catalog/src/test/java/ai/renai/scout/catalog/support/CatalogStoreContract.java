@@ -317,6 +317,15 @@ public abstract class CatalogStoreContract {
   }
 
   @Test
+  void snapshotReturnsWhatTheReadsReturn() {
+    CatalogStore store = newCatalogStore();
+    store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);
+
+    assertThat(store.snapshot(() -> store.competition(PREMIER_LEAGUE.id())))
+        .contains(PREMIER_LEAGUE);
+  }
+
+  @Test
   void atomicallyKeepsNoChangeWhenTheChangesThrow() {
     CatalogStore store = newCatalogStore();
     store.saveCompetition(PREMIER_LEAGUE, PREMIER_LEAGUE_REFERENCE);

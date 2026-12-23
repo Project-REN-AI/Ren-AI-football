@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 package ai.renai.scout.catalog.support;
 
+import ai.renai.scout.catalog.domain.CatalogChanged;
 import ai.renai.scout.catalog.domain.ExternalReference;
+import ai.renai.scout.catalog.domain.LinkedEntity;
 import ai.renai.scout.catalog.domain.MatchLink;
 import ai.renai.scout.catalog.domain.MatchLinkState;
 import ai.renai.scout.catalog.domain.MatchLinkStore;
@@ -16,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** In-memory {@link MatchLinkStore}. */
 public final class FakeMatchLinkStore implements MatchLinkStore {
@@ -40,17 +43,23 @@ public final class FakeMatchLinkStore implements MatchLinkStore {
   @Override
   public synchronized Page<MatchLink> current(Optional<MatchLinkState> state, PageRequest page) {
     List<MatchLink> inForce =
-        byId.values().stream()
-            .collect(
-                Collectors.toMap(
-                    MatchLink::match, link -> link, BinaryOperator.maxBy(BY_LINKED_AT_THEN_ID)))
-            .values()
-            .stream()
+        inForce()
             .filter(link -> state.map(wanted -> wanted == link.state()).orElse(true))
             .sorted(BY_LINKED_AT_THEN_ID.reversed())
             .toList();
     return new Page<>(
         inForce.stream().skip(page.offset()).limit(page.limit()).toList(), page, inForce.size());
+  }
+
+  @Override
+  public synchronized Optional<MatchLink> currentOf(UUID match, String dataProvider) {
+    LinkedEntity linked = new LinkedEntity(CatalogChanged.Entity.MATCH, match);
+    return inForce()
+        .filter(link -> link.match().dataProvider().equals(dataProvider))
+        .filter(
+            link -> link.state() == MatchLinkState.LINKED || link.state() == MatchLinkState.CREATED)
+        .filter(link -> link.linked().contains(linked) || link.created().contains(linked))
+        .max(BY_LINKED_AT_THEN_ID);
   }
 
   /** Returns every link saved, in the order they were first saved. */
@@ -61,5 +70,14 @@ public final class FakeMatchLinkStore implements MatchLinkStore {
   /** Forgets every link, as a new store. */
   public synchronized void clear() {
     byId.clear();
+  }
+
+  private Stream<MatchLink> inForce() {
+    return byId.values().stream()
+        .collect(
+            Collectors.toMap(
+                MatchLink::match, link -> link, BinaryOperator.maxBy(BY_LINKED_AT_THEN_ID)))
+        .values()
+        .stream();
   }
 }

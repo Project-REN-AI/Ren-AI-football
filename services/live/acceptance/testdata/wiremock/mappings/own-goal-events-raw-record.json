@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/raw-records",
+    "queryParameters": {
+      "match": {
+        "equalTo": "9000002"
+      },
+      "kind": {
+        "equalTo": "events"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "items": [
+        {
+          "id": "4e31af85-6d90-424b-8f57-a081b23d4e02",
+          "source": "statsbomb",
+          "kind": "events",
+          "match": 9000002,
+          "latest": {
+            "version": 1,
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "sha256": "453b9fc94563ae9184f28b591af4c39283bbaac3fc4b21bfb2f4332a68d38672",
+            "size": 5271,
+            "validation": {
+              "passed": true
+            }
+          }
+        }
+      ],
+      "offset": 0,
+      "limit": 50,
+      "total": 1
+    }
+  }
+}

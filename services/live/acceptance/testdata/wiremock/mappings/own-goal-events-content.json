@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/raw-records/4e31af85-6d90-424b-8f57-a081b23d4e02/versions/1/content"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "own-goal-events.json"
+  }
+}

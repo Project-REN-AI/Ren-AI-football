@@ -1,0 +1,830 @@
+[
+  {
+    "id": "00000000-0000-4000-8003-000000000001",
+    "index": 1,
+    "period": 1,
+    "timestamp": "00:00:00.000",
+    "minute": 0,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000002",
+    "index": 2,
+    "period": 1,
+    "timestamp": "00:00:00.000",
+    "minute": 0,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000003",
+    "index": 3,
+    "period": 1,
+    "timestamp": "00:00:02.000",
+    "minute": 0,
+    "second": 2,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 90201,
+      "name": "Clara Costa"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 87,
+        "name": "Open Play"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000004",
+    "index": 4,
+    "period": 1,
+    "timestamp": "00:00:04.000",
+    "minute": 0,
+    "second": 4,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 90101,
+      "name": "Ana Alves"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 87,
+        "name": "Open Play"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000005",
+    "index": 5,
+    "period": 1,
+    "timestamp": "00:00:06.000",
+    "minute": 0,
+    "second": 6,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000006",
+    "index": 6,
+    "period": 1,
+    "timestamp": "00:00:06.000",
+    "minute": 0,
+    "second": 6,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000007",
+    "index": 7,
+    "period": 5,
+    "timestamp": "00:00:00.000",
+    "minute": 120,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000008",
+    "index": 8,
+    "period": 5,
+    "timestamp": "00:00:00.000",
+    "minute": 120,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000009",
+    "index": 9,
+    "period": 5,
+    "timestamp": "00:00:01.000",
+    "minute": 120,
+    "second": 1,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 90101,
+      "name": "Ana Alves"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000010",
+    "index": 10,
+    "period": 5,
+    "timestamp": "00:00:02.000",
+    "minute": 120,
+    "second": 2,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 90201,
+      "name": "Clara Costa"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000011",
+    "index": 11,
+    "period": 5,
+    "timestamp": "00:00:03.000",
+    "minute": 120,
+    "second": 3,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 90101,
+      "name": "Ana Alves"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000012",
+    "index": 12,
+    "period": 5,
+    "timestamp": "00:00:04.000",
+    "minute": 120,
+    "second": 4,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 90201,
+      "name": "Clara Costa"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 100,
+        "name": "Saved"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000013",
+    "index": 13,
+    "period": 5,
+    "timestamp": "00:00:05.000",
+    "minute": 120,
+    "second": 5,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 90101,
+      "name": "Ana Alves"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 100,
+        "name": "Saved"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000014",
+    "index": 14,
+    "period": 5,
+    "timestamp": "00:00:06.000",
+    "minute": 120,
+    "second": 6,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 90201,
+      "name": "Clara Costa"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000015",
+    "index": 15,
+    "period": 5,
+    "timestamp": "00:00:07.000",
+    "minute": 120,
+    "second": 7,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 90101,
+      "name": "Ana Alves"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000016",
+    "index": 16,
+    "period": 5,
+    "timestamp": "00:00:08.000",
+    "minute": 120,
+    "second": 8,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 90201,
+      "name": "Clara Costa"
+    },
+    "position": {
+      "id": 23,
+      "name": "Center Forward"
+    },
+    "location": [
+      108.0,
+      40.0
+    ],
+    "duration": 0.8,
+    "shot": {
+      "statsbomb_xg": 0.1,
+      "end_location": [
+        120.0,
+        41.0,
+        1.2
+      ],
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      },
+      "type": {
+        "id": 88,
+        "name": "Penalty"
+      },
+      "outcome": {
+        "id": 100,
+        "name": "Saved"
+      }
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000017",
+    "index": 17,
+    "period": 5,
+    "timestamp": "00:00:09.000",
+    "minute": 120,
+    "second": 9,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "duration": 0.0
+  },
+  {
+    "id": "00000000-0000-4000-8003-000000000018",
+    "index": 18,
+    "period": 5,
+    "timestamp": "00:00:09.000",
+    "minute": 120,
+    "second": 9,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 901,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 9,
+      "name": "From Kick Off"
+    },
+    "team": {
+      "id": 902,
+      "name": "Boreal United"
+    },
+    "duration": 0.0
+  }
+]

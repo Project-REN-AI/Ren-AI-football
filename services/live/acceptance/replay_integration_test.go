@@ -10,16 +10,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
+	"github.com/moby/moby/api/types/container"
+	mobynetwork "github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	tccassandra "github.com/testcontainers/testcontainers-go/modules/cassandra"
 	"github.com/testcontainers/testcontainers-go/network"
@@ -41,34 +46,21 @@ const (
 
 	kafkaAlias        = "kafka"
 	kafkaAddress      = kafkaAlias + ":9092"
+	kafkaHostPort     = "29092/tcp"
 	kafkaStartTimeout = 2 * time.Minute
 )
-
-var singleNodeKafka = map[string]string{
-	"KAFKA_NODE_ID":                                  "1",
-	"KAFKA_PROCESS_ROLES":                            "broker,controller",
-	"KAFKA_LISTENERS":                                "PLAINTEXT://:9092,CONTROLLER://:9093",
-	"KAFKA_ADVERTISED_LISTENERS":                     "PLAINTEXT://" + kafkaAddress,
-	"KAFKA_CONTROLLER_LISTENER_NAMES":                "CONTROLLER",
-	"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":           "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
-	"KAFKA_CONTROLLER_QUORUM_VOTERS":                 "1@localhost:9093",
-	"KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR":         "1",
-	"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
-	"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "1",
-	"KAFKA_HEAP_OPTS":                                "-Xms384m -Xmx384m",
-}
 
 var errNoResponse = errors.New("the service has not answered: no request was made")
 
 func TestReplay(t *testing.T) {
 	service := &runningService{t: t}
 
-	testsupport.RunScenarios(t, []string{"replay.feature"}, func(sc *godog.ScenarioContext) {
+	testsupport.RunScenarios(t, []string{"replay.feature", "scoreboard.feature"}, func(sc *godog.ScenarioContext) {
 		scenario := &replayScenario{}
 
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-			baseURL, err := service.start()
-			scenario.baseURL = baseURL
+			endpoints, err := service.start()
+			scenario.endpoints = endpoints
 
 			return ctx, err
 		})
@@ -77,6 +69,7 @@ func TestReplay(t *testing.T) {
 		sc.Step(`^a viewer asks for a Replay of the Match$`, scenario.askForReplay)
 		sc.Step(`^the Replay is created$`, scenario.expectCreated)
 		sc.Step(`^the viewer reads the state of the Replay by its id$`, scenario.expectReadableState)
+		scenario.registerScoreboardSteps(sc)
 		sc.Step(`^the service refuses with (\d+) and a Problem of code "([^"]*)"$`, scenario.expectProblem)
 	})
 }
@@ -91,10 +84,13 @@ type replay struct {
 	ID    string `json:"id"`
 	Match string `json:"match"`
 	State string `json:"state"`
+
+	TotalEvents int `json:"totalEvents"`
 }
 
 type replayScenario struct {
-	baseURL string
+	endpoints
+
 	match   string
 	answer  *answer
 	created replay
@@ -186,32 +182,53 @@ func (s *replayScenario) decode(status int, mediaType string, target any) error 
 	return json.Unmarshal(s.answer.body, target)
 }
 
-type runningService struct {
-	t       *testing.T
-	once    sync.Once
+type endpoints struct {
 	baseURL string
-	err     error
+	broker  string
 }
 
-func (s *runningService) start() (string, error) {
-	s.once.Do(func() { s.baseURL, s.err = startService(s.t) })
-
-	return s.baseURL, s.err
+type runningService struct {
+	t         *testing.T
+	once      sync.Once
+	endpoints endpoints
+	err       error
 }
 
-func startService(t *testing.T) (string, error) {
+func (s *runningService) start() (endpoints, error) {
+	s.once.Do(func() { s.endpoints, s.err = startService(s.t) })
+
+	return s.endpoints, s.err
+}
+
+func singleNodeKafka(hostAddress string) map[string]string {
+	return map[string]string{
+		"KAFKA_NODE_ID":                                  "1",
+		"KAFKA_PROCESS_ROLES":                            "broker,controller",
+		"KAFKA_LISTENERS":                                "PLAINTEXT://:9092,HOST://:29092,CONTROLLER://:9093",
+		"KAFKA_ADVERTISED_LISTENERS":                     "PLAINTEXT://" + kafkaAddress + ",HOST://" + hostAddress,
+		"KAFKA_CONTROLLER_LISTENER_NAMES":                "CONTROLLER",
+		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":           "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT",
+		"KAFKA_CONTROLLER_QUORUM_VOTERS":                 "1@localhost:9093",
+		"KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR":         "1",
+		"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
+		"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "1",
+		"KAFKA_HEAP_OPTS":                                "-Xms384m -Xmx384m",
+	}
+}
+
+func startService(t *testing.T) (endpoints, error) {
 	t.Helper()
 
 	binary, err := buildLinuxBinary(t)
 	if err != nil {
-		return "", err
+		return endpoints{}, err
 	}
 
 	private, err := network.New(t.Context())
 	testcontainers.CleanupNetwork(t, private)
 
 	if err != nil {
-		return "", fmt.Errorf("create network: %w", err)
+		return endpoints{}, fmt.Errorf("create network: %w", err)
 	}
 
 	cassandra, err := tccassandra.Run(t.Context(), testsupport.ComposeImage(t, "cassandra"),
@@ -219,7 +236,7 @@ func startService(t *testing.T) (string, error) {
 	testcontainers.CleanupContainer(t, cassandra)
 
 	if err != nil {
-		return "", fmt.Errorf("start cassandra: %w", err)
+		return endpoints{}, fmt.Errorf("start cassandra: %w", err)
 	}
 
 	dependencies, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "wiremock"),
@@ -234,17 +251,28 @@ func startService(t *testing.T) (string, error) {
 	testcontainers.CleanupContainer(t, dependencies)
 
 	if err != nil {
-		return "", fmt.Errorf("start wiremock: %w", err)
+		return endpoints{}, fmt.Errorf("start wiremock: %w", err)
+	}
+
+	broker, err := unusedAddress(t)
+	if err != nil {
+		return endpoints{}, err
 	}
 
 	kafka, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "kafka"),
-		testcontainers.WithEnv(singleNodeKafka),
+		testcontainers.WithEnv(singleNodeKafka(broker.String())),
+		testcontainers.WithExposedPorts(kafkaHostPort),
+		testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
+			config.PortBindings = mobynetwork.PortMap{
+				mobynetwork.MustParsePort(kafkaHostPort): {{HostIP: broker.Addr(), HostPort: strconv.Itoa(int(broker.Port()))}},
+			}
+		}),
 		network.WithNetworkName([]string{kafkaAlias}, private.Name),
 		testcontainers.WithWaitStrategyAndDeadline(kafkaStartTimeout, wait.ForLog("Kafka Server started")))
 	testcontainers.CleanupContainer(t, kafka)
 
 	if err != nil {
-		return "", fmt.Errorf("start kafka: %w", err)
+		return endpoints{}, fmt.Errorf("start kafka: %w", err)
 	}
 
 	live, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"),
@@ -267,10 +295,25 @@ func startService(t *testing.T) (string, error) {
 	testcontainers.CleanupContainer(t, live)
 
 	if err != nil {
-		return "", fmt.Errorf("start the service: %w", err)
+		return endpoints{}, fmt.Errorf("start the service: %w", err)
 	}
 
-	return live.PortEndpoint(t.Context(), httpPort, "http")
+	baseURL, err := live.PortEndpoint(t.Context(), httpPort, "http")
+
+	return endpoints{baseURL: baseURL, broker: broker.String()}, err
+}
+
+func unusedAddress(t *testing.T) (netip.AddrPort, error) {
+	t.Helper()
+
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return netip.AddrPort{}, fmt.Errorf("find an unused port: %w", err)
+	}
+
+	address, err := netip.ParseAddrPort(listener.Addr().String())
+
+	return address, errors.Join(err, listener.Close())
 }
 
 func buildLinuxBinary(t *testing.T) (string, error) {

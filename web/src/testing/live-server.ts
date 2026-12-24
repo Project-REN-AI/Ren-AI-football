@@ -5,20 +5,63 @@ import type { AddressInfo } from "node:net";
 import { json as jsonOf } from "node:stream/consumers";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
+import { isOver, type Replay } from "../domain/replay";
 import { keepingContract, type LiveSchema, liveSchemaViolations } from "./live-contract";
 import { problemBody } from "./problem-contract";
 
 const LOOPBACK = "127.0.0.1";
 
+const CREATION = "POST /replays";
+const COMMAND = /^POST \/replays\/([^/]+)\/(pause|resume|end|speed)$/;
+
 const SCHEMAS: readonly (readonly [RegExp, LiveSchema])[] = [
   [/^GET \/matches\/[^/]+\/replayability$/, "Replayability"],
   [/^POST \/replays$/, "Replay"],
   [/^GET \/replays\/[^/]+$/, "Replay"],
+  [COMMAND, "Replay"],
   [/^GET \/replays\/[^/]+\/events\?/, "MatchEventPage"],
   [/^GET \/replays\/[^/]+\/scoreboard\?/, "Scoreboard"],
 ];
 
-type Answer = { readonly status: number; readonly raw: string } | "hang";
+interface Answer {
+  readonly status: number;
+  readonly raw: string;
+}
+
+type Command = "pause" | "resume" | "end" | "speed";
+
+function answerOf(request: string, body: unknown): Answer {
+  const schema = SCHEMAS.find(([pattern]) => pattern.test(request))?.[1];
+  if (schema === undefined) throw new Error(`contracts/live has no operation ${request}`);
+  return { status: request === CREATION ? 201 : 200, raw: JSON.stringify(keepingContract(schema, body)) };
+}
+
+function problemOf(status: number, code: string): Answer {
+  return { status, raw: JSON.stringify(keepingContract("Problem", problemBody(code, { status }))) };
+}
+
+function reply(response: ServerResponse, { status, raw }: Answer): void {
+  const contentType = status < 400 ? "application/json" : "application/problem+json";
+  response.writeHead(status, { "content-type": contentType }).end(raw);
+}
+
+function change(command: Command, body: unknown, watched: boolean): Partial<Replay> {
+  switch (command) {
+    case "pause":
+      return { state: "PAUSED" };
+    case "resume":
+      return { state: watched ? "PLAYING" : "PAUSED" };
+    case "end":
+      return { state: "ENDED" };
+    case "speed":
+      return body as Pick<Replay, "speed">;
+  }
+}
+
+async function jsonBody(request: IncomingMessage): Promise<unknown> {
+  if (request.headers["content-type"] !== "application/json") return undefined;
+  return jsonOf(request).catch(() => undefined);
+}
 
 /** One connection to the WebSocket of a Replay, seen from the server. */
 export class LiveStream {
@@ -61,16 +104,18 @@ export class LiveStream {
 
 /**
  * An in-process server standing in for the API of `live`. It answers each request, by method, path and query, with
- * what the test gave it and any other with a bare 404. As the real one, it refuses any other
- * origin than `origin`, and a WebSocket without one.
+ * what the test gave it or, without that, as the Replays it hosts. Of a Replay it does not host, a command gets
+ * `live.replay-not-found`; anything else gets a bare 404. As the real one, it refuses any other origin than `origin`,
+ * and a WebSocket without one.
  */
 export class LiveServer {
   /** Every connection to a WebSocket so far, the oldest first. */
   readonly streams: LiveStream[] = [];
   /** The body of every `POST /replays` that kept contracts/live, the oldest first; any other body, or one not sent as JSON, gets a bare 400. */
   readonly creations: unknown[] = [];
-  readonly #answers = new Map<string, Answer>();
-  readonly #hanging = new Set<ServerResponse>();
+  readonly #answers = new Map<string, Answer | "hang">();
+  readonly #hosted = new Map<string, Replay>();
+  readonly #hanging = new Map<ServerResponse, string>();
   readonly #sockets = new WebSocketServer({ noServer: true });
   readonly #server: Server;
   readonly #origin: string;
@@ -115,18 +160,12 @@ export class LiveServer {
 
   /** Answers `request`, such as `GET /replays/<id>`, with `body`, which must keep contracts/live. */
   answer(request: string, body: unknown): void {
-    const schema = SCHEMAS.find(([pattern]) => pattern.test(request))?.[1];
-    if (schema === undefined) throw new Error(`contracts/live has no operation ${request}`);
-    const status = request.startsWith("POST") ? 201 : 200;
-    this.#answers.set(request, { status, raw: JSON.stringify(keepingContract(schema, body)) });
+    this.#answers.set(request, answerOf(request, body));
   }
 
   /** Answers `request` with the Problem of `code` and `status`. */
   fail(request: string, status: number, code: string): void {
-    this.#answers.set(request, {
-      status,
-      raw: JSON.stringify(keepingContract("Problem", problemBody(code, { status }))),
-    });
+    this.#answers.set(request, problemOf(status, code));
   }
 
   answerRaw(request: string, status: number, raw: string): void {
@@ -138,15 +177,34 @@ export class LiveServer {
     this.#answers.set(request, "hang");
   }
 
-  /** Answers every hanging request with the Scoreboard `body`. */
-  release(body: unknown): void {
-    const raw = JSON.stringify(keepingContract("Scoreboard", body));
-    for (const response of this.#hanging) response.writeHead(200, { "content-type": "application/json" }).end(raw);
+  /** Answers the oldest hanging `request` with `body`, which must keep contracts/live. */
+  release(request: string, body: unknown): void {
+    const [response] = [...this.#hanging].find(([, asked]) => asked === request) ?? [];
+    if (response === undefined) throw new Error(`no ${request} hangs`);
+    this.#hanging.delete(response);
+    reply(response, answerOf(request, body));
   }
 
-  /** Forgets the answers, the creations and the connections, which it cuts. */
+  /**
+   * Keeps the Replay `body`, which must keep contracts/live, in the place of any other of its id. The commands change
+   * it as the real service does, and the streams of it open by then are told of each new state.
+   */
+  host(body: unknown): void {
+    const replay = keepingContract("Replay", body) as Replay;
+    this.#hosted.set(replay.id, replay);
+  }
+
+  /** The Replay `id`, as `host` and the commands since then left it. */
+  hosted(id: string): Replay {
+    const replay = this.#hosted.get(id);
+    if (replay === undefined) throw new Error(`no Replay ${id} is hosted`);
+    return replay;
+  }
+
+  /** Forgets the answers, the Replays, the creations and the connections, which it cuts. */
   reset(): void {
     this.#answers.clear();
+    this.#hosted.clear();
     this.creations.length = 0;
     for (const stream of this.streams.splice(0)) stream.drop();
   }
@@ -171,30 +229,44 @@ export class LiveServer {
       return;
     }
     const key = `${request.method} ${request.url}`;
-    if (request.method === "POST" && !(await this.#acceptsCreation(request))) {
+    const body = await jsonBody(request);
+    if (!this.#accepts(key, body)) {
       response.writeHead(400).end();
       return;
     }
-    const answer = this.#answers.get(key);
+    const answer = this.#answers.get(key) ?? this.#answerAsHost(key, body);
     if (answer === "hang") {
-      this.#hanging.add(response);
+      this.#hanging.set(response, key);
       response.on("close", () => this.#hanging.delete(response));
       return;
     }
-    if (answer === undefined) {
-      response.writeHead(404).end();
-      return;
-    }
-    const contentType = answer.status < 400 ? "application/json" : "application/problem+json";
-    response.writeHead(answer.status, { "content-type": contentType }).end(answer.raw);
+    if (answer === undefined) response.writeHead(404).end();
+    else reply(response, answer);
   }
 
-  async #acceptsCreation(request: IncomingMessage): Promise<boolean> {
-    if (request.headers["content-type"] !== "application/json") return false;
-    const body = await jsonOf(request).catch(() => undefined);
+  #accepts(request: string, body: unknown): boolean {
+    if (request.endsWith("/speed")) return liveSchemaViolations("ReplaySpeedChange", body).length === 0;
+    if (request !== CREATION) return true;
     if (liveSchemaViolations("ReplayCreation", body).length > 0) return false;
     this.creations.push(body);
     return true;
+  }
+
+  #answerAsHost(request: string, body: unknown): Answer | undefined {
+    const [, commanded, command] = COMMAND.exec(request) ?? [];
+    if (commanded === undefined) {
+      const read = this.#hosted.get(/^GET \/replays\/([^/]+)$/.exec(request)?.[1] ?? "");
+      return read === undefined ? undefined : answerOf(request, read);
+    }
+    const replay = this.#hosted.get(commanded);
+    if (replay === undefined) return problemOf(404, "live.replay-not-found");
+    if (isOver(replay.state)) return problemOf(409, "live.replay-not-active");
+    const watching = this.streams.filter((stream) => stream.replay === commanded && !stream.closed);
+    const obeyed = { ...replay, ...change(command as Command, body, watching.length > 0) };
+    this.host(obeyed);
+    if (obeyed.state !== replay.state)
+      for (const stream of watching) stream.send({ type: "STATE", state: obeyed.state });
+    return answerOf(request, obeyed);
   }
 
   #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {

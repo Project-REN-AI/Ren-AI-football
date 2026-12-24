@@ -14,7 +14,7 @@ test.beforeEach(async ({ baseURL }) => {
   live = await LiveServer.start({ origin: new URL(baseURL ?? "").origin, port: LIVE_PORT });
   live.answer(`GET /matches/${MATCH_ID}/replayability`, { replayable: true });
   live.answer("POST /replays", syntheticReplay("PAUSED"));
-  live.answer(`GET /replays/${REPLAY_ID}`, syntheticReplay("PLAYING"));
+  live.host(syntheticReplay("PLAYING"));
   live.answer(`GET /replays/${REPLAY_ID}/events?from=1&limit=200`, { items: [] });
 });
 
@@ -157,5 +157,79 @@ test(
     await expect(scoreboard).toHaveText("Arsenal FC 1 x 0 Chelsea FC");
     await expect(page.getByRole("contentinfo").getByRole("img", { name: "StatsBomb" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.dataset["alerted"])).toBeUndefined();
+  },
+);
+
+test(
+  "a fan pauses, goes back before the goal, returns to the live point and ends the Replay, all with the keyboard",
+  { tag: "@integration" },
+  async ({ page }) => {
+    for (const [position, { scoreboard }] of SYNTHETIC_MATCH.slice(0, 7).entries()) {
+      const index = position + 1;
+      live.answer(`GET /replays/${REPLAY_ID}/scoreboard?index=${index}`, { index, ...scoreboard });
+    }
+    const stream = await watchFromTheStart(page);
+    play(stream, 1, 7);
+    const scoreboard = page.getByRole("status", { name: "Placar" });
+    const point = page.getByRole("status", { name: "Ponto exibido" });
+    const slider = page.getByRole("slider", { name: "Ponto da Partida" });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await expect(slider).toHaveValue("7");
+
+    async function reach(control: Locator): Promise<void> {
+      await expect(async () => {
+        await page.keyboard.press("Tab");
+        await expect(control).toBeFocused({ timeout: 50 });
+      }).toPass({ intervals: [0], timeout: 10_000 });
+      await expect(control).toHaveCSS("outline-style", "solid");
+      await expect(control).toHaveCSS("outline-width", "2px");
+    }
+
+    await reach(button("Pausar"));
+    await page.keyboard.press("Enter");
+    await expect(button("Retomar")).toBeFocused();
+    await expect(page.getByText("Pausado")).toBeVisible();
+    await reach(button("10x"));
+    await page.keyboard.press("Space");
+    await expect(button("10x")).toHaveAttribute("aria-pressed", "true");
+    await expect(button("10x")).toBeFocused();
+
+    await reach(slider);
+    for (const index of ["6", "5", "4"]) {
+      await page.keyboard.press("ArrowLeft");
+      await expect(slider).toHaveValue(index);
+    }
+    await expect(scoreboard).toHaveText("Arsenal FC 0 x 0 Chelsea FC");
+    await expect(slider).toHaveAttribute("aria-valuetext", "03:18 1º tempo");
+    await expect(point).toHaveText("No passado");
+    await page.keyboard.press("ArrowRight");
+    await expect(scoreboard).toHaveText("Arsenal FC 1 x 0 Chelsea FC");
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveValue("1");
+    await expect(scoreboard).toHaveText("Arsenal FC 0 x 0 Chelsea FC");
+    play(stream, 8, 8);
+    await expect(slider).toHaveAttribute("max", "8");
+    await expect(slider).toHaveValue("1");
+    await page.keyboard.press("End");
+    await expect(slider).toHaveValue("8");
+    await expect(point).toHaveText("Ao vivo");
+    await expect(scoreboard).toHaveText("Arsenal FC 1 x 0 Chelsea FC");
+
+    await page.keyboard.press("Home");
+    await expect(scoreboard).toHaveText("Arsenal FC 0 x 0 Chelsea FC");
+    await reach(button("Voltar ao vivo"));
+    await page.keyboard.press("Enter");
+    await expect(scoreboard).toHaveText("Arsenal FC 1 x 0 Chelsea FC");
+    await expect(button("Voltar ao vivo")).toBeFocused();
+
+    await expect(async () => {
+      await page.keyboard.press("Shift+Tab");
+      await expect(button("Encerrar")).toBeFocused({ timeout: 50 });
+    }).toPass({ intervals: [0], timeout: 10_000 });
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Encerrado")).toBeVisible();
+    await expect(button("Encerrar")).toBeFocused();
+    await expect(button("Ir para o fim")).toBeVisible();
+    expect(live.hosted(REPLAY_ID)).toMatchObject({ state: "ENDED", speed: 10 });
   },
 );

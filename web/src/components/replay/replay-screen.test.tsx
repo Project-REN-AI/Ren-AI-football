@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureConsoleErrors } from "../../testing/capture-console-errors";
 import { FakeTimer } from "../../testing/fake-timer";
 import { carry, goal, matchEvent, pass, REPLAY_ID, replayBody, shot } from "../../testing/live-fixtures";
 import { useLiveServer } from "../../testing/live-page-server";
 import type { LiveStream } from "../../testing/live-server";
+import {
+  announced,
+  eventMessage,
+  historyFrom,
+  MATCH,
+  NOT_FOUND,
+  onThePitch,
+  scoreboardAt,
+  snapshot,
+  status,
+  timeline,
+} from "../../testing/replay-page";
 import { ReplayScreen } from "./replay-screen";
 
-const MATCH = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 const OTHER_MATCH = "0a1b2c3d-4e5f-4061-8273-94a5b6c7d8e9";
 const OTHER_REPLAY = "1f2e3d4c-5b6a-4798-8897-a6b5c4d3e2f1";
-const NOT_FOUND = "Não encontramos esse Replay. Ele pode ter expirado.";
 
 const live = useLiveServer();
 let timer: FakeTimer;
@@ -32,17 +42,9 @@ function openReplay(hash = REPLAY_ID): { readonly unmount: () => void } {
   );
 }
 
-function historyFrom(from: number, replay = REPLAY_ID): string {
-  return `GET /replays/${replay}/events?from=${from}&limit=200`;
-}
-
 function answerReplay({ items = [], replay = REPLAY_ID }: { items?: unknown[]; replay?: string } = {}): void {
   live().answer(`GET /replays/${replay}`, replayBody(MATCH, { id: replay }));
   live().answer(historyFrom(1, replay), { items });
-}
-
-function scoreboardAt(index: number): string {
-  return `GET /replays/${REPLAY_ID}/scoreboard?index=${index}`;
 }
 
 async function stream(count = 1): Promise<LiveStream> {
@@ -50,39 +52,6 @@ async function stream(count = 1): Promise<LiveStream> {
   const latest = live().streams.at(-1);
   if (latest === undefined) throw new Error("no stream");
   return latest;
-}
-
-function snapshot(home = 0, away = 0, state = "PLAYING"): unknown {
-  return { type: "SNAPSHOT", state, scoreboard: { home, away } };
-}
-
-function eventMessage(event: unknown, home = 0, away = 0, penaltyShootout?: unknown): unknown {
-  return {
-    type: "EVENT",
-    event,
-    scoreboard: { home, away, ...(penaltyShootout === undefined ? {} : { penaltyShootout }) },
-  };
-}
-
-function status(name: string): string | null {
-  return screen.getByRole("status", { name }).textContent;
-}
-
-function timeline(): (string | null)[] {
-  const list = screen.queryByRole("list", { name: "Linha do tempo" });
-  return list === null
-    ? []
-    : within(list)
-        .queryAllByRole("listitem")
-        .map((item) => item.textContent);
-}
-
-function announced(): (string | null)[] {
-  return [...screen.getByRole("log", { name: "Momentos principais" }).children].map((line) => line.textContent);
-}
-
-function onThePitch(): string | null | undefined {
-  return within(screen.getByRole("region", { name: "Campo" })).getAllByRole("paragraph")[0]?.textContent;
 }
 
 function silenced(region: HTMLElement): boolean {
@@ -288,7 +257,7 @@ describe("ReplayScreen, on a late event", () => {
     opened.send(eventMessage(goal(5), 2));
     await waitFor(() => expect(status("Placar")).toBe("Aurora 2 x 0 Boreal"));
 
-    live().release({ index: 4, home: 1, away: 1 });
+    live().release(scoreboardAt(4), { index: 4, home: 1, away: 1 });
 
     await waitFor(() => expect(status("Placar")).toBe("Aurora 2 x 1 Boreal"));
   });
@@ -322,7 +291,7 @@ describe("ReplayScreen, on a late event", () => {
     opened.send(eventMessage(goal(3)));
     opened.send(eventMessage(goal(4)));
     await waitFor(() => expect(timeline()).toHaveLength(3));
-    live().release({ index: 5, home: 1, away: 0 });
+    live().release(scoreboardAt(5), { index: 5, home: 1, away: 0 });
 
     await waitFor(() => expect(status("Placar")).toBe("Aurora 2 x 0 Boreal"));
   });
@@ -418,6 +387,18 @@ describe("ReplayScreen, when the Replay cannot go on", () => {
     expect(status("Placar")).toBe("Aurora 1 x 0 Boreal");
     expect(timeline()).toHaveLength(1);
     expect(status("Conexão")).toBe("");
+    expect(timer.pending).toBe(0);
+  });
+
+  it("stops when the Scoreboard it reads again is of a Replay not found", async () => {
+    const opened = await openedStream();
+    live().fail(scoreboardAt(3), 404, "live.replay-not-found");
+
+    opened.send(eventMessage(pass(3)));
+    opened.send(eventMessage(goal(2), 1));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(NOT_FOUND);
+    await waitFor(() => expect(opened.closed).toBe(true));
     expect(timer.pending).toBe(0);
   });
 

@@ -167,6 +167,7 @@ describe("MatchPage, to watch the Replay", () => {
   it.each([
     [422, "live.match-not-replayable", "Não dá para reproduzir essa Partida."],
     [429, "common.rate-limited", "Muitas tentativas seguidas. Aguarde um pouco e tente de novo."],
+    [429, "live.too-many-replays", "Já há Replays demais em andamento. Encerre um deles e tente de novo."],
     [
       503,
       "common.dependency-unavailable",

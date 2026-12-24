@@ -21,9 +21,11 @@ paths:
       description: >-
         Reads the latest version of the events of the Match, and of its freeze frames when it has them, and keeps a
         Replay of those versions for 24 hours. The Replay is created PAUSED and starts to publish its events once
-        someone watches it, by watchReplay. A version that comes later does not change it. When the answer is not 201,
-        no Replay is kept, except that after a 503 the service may keep one that nobody knows: it discards that Replay
-        once the store of the Replays answers again, unless it restarts before that.
+        someone watches it, by watchReplay, unless its viewer asked for a pause before, by pauseReplay. A version that
+        comes later does not change it. The service refuses to create a Replay while 10 of them, unless it was set up
+        with another number, are PLAYING, PAUSED or being created. When the answer is not 201, no Replay is kept,
+        except that after a 503 the service may keep one that nobody knows: it discards that Replay once the store of
+        the Replays answers again, unless it restarts before that.
       requestBody:
         required: true
         content:
@@ -76,6 +78,24 @@ paths:
                     status: 422
                     detail: The Match has no Match Link in force.
                     code: live.match-not-replayable
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /replays
+        "429":
+          description: >-
+            As many Replays as the service allows are PLAYING, PAUSED or being created: live.too-many-replays. Room
+            opens as they are COMPLETED or ENDED, expire, or fail to be created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                tooMany:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.too-many-replays.md
+                    title: Too Many Replays
+                    status: 429
+                    detail: The service plays at most 10 Replays at the same time.
+                    code: live.too-many-replays
                     traceId: 4bf92f3577b34da6a3ce929d0e0e4736
                     instance: /replays
         "500":
@@ -191,17 +211,19 @@ paths:
       summary: Opens a WebSocket that shows one Replay as it plays.
       description: >-
         The Replay publishes its events only while at least one of these connections is open. Without any it is
-        PAUSED, and after 10 minutes, unless the service was set up with another time, it is ENDED. It is also ENDED,
-        even with a connection open, when it reads its events again, as after a restart of the service, and they no
-        longer translate. The service sends JSON text messages, each one a ReplayMessage: first a SNAPSHOT, then an
-        EVENT for each stored event whose index is larger than after, and then an EVENT for each event as it is stored
-        and a STATE for each change of state. An event may come more than once, and after one of a larger index, whose
-        Scoreboard then no longer counts it: keep the events by their index, and read getReplayScoreboard again. To
-        connect again without losing any, send as after the largest index that has no gap before it. The browser sends
-        nothing: a message from it closes the connection. The service closes it with 1000 when the Replay expires,
-        1001 when the service stops, 1008 when the browser sent a message, 1011 when the service failed, and 1013 when
-        the browser was too slow or the store did not answer. A browser that stops reading loses the connection
-        without any of them. Unless the code is 1000 or 1008, connect again.
+        PAUSED, and goes on when one opens. A pause asked for by pauseReplay is another: opening a connection does not
+        end it, resumeReplay does. After 10 minutes without a connection, unless the service was set up with another
+        time, the Replay is ENDED, whatever paused it. A restart of the service starts that count again. It is also
+        ENDED, even with a connection open, by endReplay, or when it reads its events again, as after a restart of the
+        service, and cannot go on with them. The service sends JSON text messages, each one a ReplayMessage: first a
+        SNAPSHOT, then an EVENT for each stored event whose index is larger than after, and then an EVENT for each
+        event as it is stored and a STATE for each change of state. An event may come more than once, and after one of
+        a larger index, whose Scoreboard then no longer counts it: keep the events by their index, and read
+        getReplayScoreboard again. To connect again without losing any, send as after the largest index that has no
+        gap before it. The browser sends nothing: a message from it closes the connection. The service closes it with
+        1000 when the Replay expires, 1001 when the service stops, 1008 when the browser sent a message, 1011 when the
+        service failed, and 1013 when the browser was too slow or the store did not answer. A browser that stops
+        reading loses the connection without any of them. Unless the code is 1000 or 1008, connect again.
       parameters:
         - $ref: "#/components/parameters/id"
         - name: after
@@ -230,6 +252,165 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/DependencyUnavailable"
+  /replays/{id}/pause:
+    post:
+      operationId: pauseReplay
+      summary: Pauses one Replay until resumeReplay.
+      description: >-
+        The Replay is PAUSED, whoever watches it, until resumeReplay or until it is ENDED. Pausing again changes
+        nothing. ReplayState says from where it goes on afterwards, and ReplayStateChange which events may still come
+        after the answer. A body is ignored.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Replay after the command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+              examples:
+                obeyed:
+                  value:
+                    id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                    match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    state: PAUSED
+                    speed: 1
+                    totalEvents: 4407
+                    versions: { events: 2, freezeFrames: 1 }
+                    createdAt: "2026-12-23T18:30:00Z"
+                    expiresAt: "2026-12-24T18:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "409":
+          $ref: "#/components/responses/ReplayNotActive"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/CommandUnanswered"
+  /replays/{id}/resume:
+    post:
+      operationId: resumeReplay
+      summary: Undoes the pause its viewer asked of one Replay.
+      description: >-
+        The Replay goes on, from where ReplayState says: it is PLAYING when someone watches it, by watchReplay, and
+        otherwise stays PAUSED until someone does. Resuming a Replay that nobody paused changes nothing. A body is
+        ignored.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Replay after the command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+              examples:
+                obeyed:
+                  value:
+                    id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                    match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    state: PLAYING
+                    speed: 1
+                    totalEvents: 4407
+                    versions: { events: 2, freezeFrames: 1 }
+                    createdAt: "2026-12-23T18:30:00Z"
+                    expiresAt: "2026-12-24T18:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "409":
+          $ref: "#/components/responses/ReplayNotActive"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/CommandUnanswered"
+  /replays/{id}/speed:
+    post:
+      operationId: changeReplaySpeed
+      summary: Changes the speed of one Replay.
+      description: >-
+        The Replay goes on at the new speed, from where ReplayState says. This does not end a pause asked for by
+        pauseReplay.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaySpeedChange"
+            examples:
+              faster:
+                value: { speed: 10 }
+      responses:
+        "200":
+          description: The Replay after the command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+              examples:
+                obeyed:
+                  value:
+                    id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                    match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    state: PLAYING
+                    speed: 10
+                    totalEvents: 4407
+                    versions: { events: 2, freezeFrames: 1 }
+                    createdAt: "2026-12-23T18:30:00Z"
+                    expiresAt: "2026-12-24T18:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "409":
+          $ref: "#/components/responses/ReplayNotActive"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/CommandUnanswered"
+  /replays/{id}/end:
+    post:
+      operationId: endReplay
+      summary: Ends one Replay for good.
+      description: >-
+        The Replay is ENDED. What it has shown stays readable until it expires. Ending it again answers 409.
+        ReplayStateChange says which events may still come after the answer. A body is ignored.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The Replay after the command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replay"
+              examples:
+                obeyed:
+                  value:
+                    id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                    match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    state: ENDED
+                    speed: 1
+                    totalEvents: 4407
+                    versions: { events: 2, freezeFrames: 1 }
+                    createdAt: "2026-12-23T18:30:00Z"
+                    expiresAt: "2026-12-24T18:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "409":
+          $ref: "#/components/responses/ReplayNotActive"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/CommandUnanswered"
   /matches/{id}/replayability:
     get:
       operationId: getMatchReplayability
@@ -345,6 +526,31 @@ components:
                 code: live.replay-not-found
                 traceId: 4bf92f3577b34da6a3ce929d0e0e4736
                 instance: /replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+    ReplayNotActive:
+      description: "The Replay is COMPLETED or ENDED and takes no more commands: live.replay-not-active."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            ended:
+              value:
+                type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.replay-not-active.md
+                title: Replay Not Active
+                status: 409
+                detail: The Replay is ENDED and takes no more commands.
+                code: live.replay-not-active
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                instance: /replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9/pause
+    CommandUnanswered:
+      description: >-
+        The service could not tell in time that the Replay obeyed, as when the store of the Replays does not answer,
+        or it is stopping: common.dependency-unavailable. The command may still take effect, now or later. Asking
+        again is harmless, and answers 409 if the Replay is COMPLETED or ENDED by then.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     InternalError:
       description: "The server failed to complete the request: common.internal-error."
       content:
@@ -380,12 +586,22 @@ components:
         speed:
           $ref: "#/components/schemas/Speed"
           default: 1
+    ReplaySpeedChange:
+      type: object
+      required: [speed]
+      additionalProperties: false
+      properties:
+        speed:
+          $ref: "#/components/schemas/Speed"
     ReplayState:
       type: string
       enum: [PLAYING, PAUSED, COMPLETED, ENDED]
       description: >-
-        PLAYING publishes its events; PAUSED has events still to publish and publishes none, as when nobody watches
-        it; COMPLETED published them all; ENDED stopped for good before its last event.
+        PLAYING publishes its events; PAUSED has events still to publish and waits, because nobody watches it or its
+        viewer asked for a pause; COMPLETED published them all; ENDED stopped for good before its last event. The
+        Replay keeps the instant of the Match it is at, also between two events, while it is PAUSED and when its speed
+        changes, as long as the service runs. When the service restarts, the Replay goes on from the last event it
+        recorded as published, and may publish the one after it again.
     Speed:
       type: integer
       enum: [1, 2, 5, 10, 30]
@@ -402,7 +618,7 @@ components:
       properties:
         id:
           $ref: "#/components/schemas/Id"
-          description: Random id of the Replay. Who knows it can read the Replay.
+          description: Random id of the Replay. Who knows it can read and control the Replay.
         match:
           $ref: "#/components/schemas/Id"
           description: Id of the Match in the catalog.
@@ -528,7 +744,8 @@ components:
     ReplayStateChange:
       type: object
       description: >-
-        The new state of the Replay. COMPLETED may come before the last events, which are published but not stored yet.
+        The new state of the Replay. While PAUSED, COMPLETED or ENDED, it starts to publish no event, but those it had
+        published, or was publishing, may still come after this message, in any number, as they are stored.
       required: [type, state]
       additionalProperties: false
       properties:

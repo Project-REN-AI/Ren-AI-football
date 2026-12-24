@@ -97,7 +97,6 @@ func (s *FakeReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.R
 	return replay, nil
 }
 
-// SaveProgress keeps the State and the Position of replay if it has the Replay.
 func (s *FakeReplayStore) SaveProgress(ctx context.Context, replay domain.Replay) error {
 	if err := s.answers(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
@@ -107,15 +106,14 @@ func (s *FakeReplayStore) SaveProgress(ctx context.Context, replay domain.Replay
 	defer s.mu.Unlock()
 
 	if kept, found := s.kept[replay.ID]; found {
-		kept.State, kept.Position = replay.State, replay.Position
+		kept.State, kept.Position, kept.Speed, kept.PauseRequested = replay.State, replay.Position, replay.Speed, replay.PauseRequested
 		s.kept[replay.ID] = kept
 	}
 
 	return nil
 }
 
-// Active returns the ids of the active Replays that did not expire.
-func (s *FakeReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error) {
+func (s *FakeReplayStore) Standings(ctx context.Context) ([]domain.ReplayStanding, error) {
 	if err := s.answers(ctx); err != nil {
 		return nil, domain.DependencyUnavailable(err)
 	}
@@ -123,15 +121,15 @@ func (s *FakeReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var active []domain.ReplayID
+	var standings []domain.ReplayStanding
 
 	for id, replay := range s.kept {
-		if replay.State.Active() && !replay.Expired(s.clock.Now()) {
-			active = append(active, id)
+		if !replay.Expired(s.clock.Now()) {
+			standings = append(standings, domain.ReplayStanding{ID: id, State: replay.State, ExpiresAt: replay.ExpiresAt})
 		}
 	}
 
-	return active, nil
+	return standings, nil
 }
 
 // Len returns how many Replays were kept, expired ones included.

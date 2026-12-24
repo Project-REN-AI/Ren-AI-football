@@ -96,6 +96,7 @@ func TestACreationAnsweredUnavailableIsDiscardedOnceTheStoreAnswers(t *testing.T
 	svc := start(t, ports)
 	t.Cleanup(func() { _ = svc.Shutdown(context.WithoutCancel(t.Context())) })
 
+	request(t, svc, http.MethodPost, "/replays", fmt.Sprintf(`{"match": %q}`, linkedMatch))
 	store.LoseAnswers()
 
 	creation := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/replays", strings.NewReader(fmt.Sprintf(`{"match": %q}`, linkedMatch)))
@@ -104,16 +105,16 @@ func TestACreationAnsweredUnavailableIsDiscardedOnceTheStoreAnswers(t *testing.T
 	response := httptest.NewRecorder()
 	svc.Handler.ServeHTTP(response, creation)
 
-	if kept := store.Len(); response.Code != http.StatusServiceUnavailable || kept != 1 {
-		t.Fatalf("POST /replays = %d with %d Replays kept, want %d with 1", response.Code, kept, http.StatusServiceUnavailable)
+	if kept := store.Len(); response.Code != http.StatusServiceUnavailable || kept != 2 {
+		t.Fatalf("POST /replays = %d with %d Replays kept, want %d with 2", response.Code, kept, http.StatusServiceUnavailable)
 	}
 
 	store.Start()
 	testsupport.Eventually(t, replayTimeout, func(context.Context) error {
 		clock.Advance(time.Second)
 
-		if kept := store.Len(); kept != 0 {
-			return fmt.Errorf("%d Replays are kept, want none", kept)
+		if kept := store.Len(); kept != 1 {
+			return fmt.Errorf("%d Replays are kept, want only the one created", kept)
 		}
 
 		return nil

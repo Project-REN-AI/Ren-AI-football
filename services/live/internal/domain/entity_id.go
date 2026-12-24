@@ -13,7 +13,7 @@ type MatchID string
 type PlayerID string
 
 // ReplayID is the random id of a Replay, a lowercase UUID. Who knows it can
-// read the Replay. See ADR-0031.
+// read and control the Replay. See ADR-0031.
 type ReplayID string
 
 // ParseMatchID returns text as a MatchID, and false if it is not a lowercase

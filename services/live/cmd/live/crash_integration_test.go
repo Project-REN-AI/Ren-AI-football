@@ -67,10 +67,12 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	environment := maps.Clone(settings)
 	environment["CATALOG_MANAGEMENT_BASE_URL"] = "http://catalog:8080"
 	environment["INGESTION_API_BASE_URL"] = "http://ingestion:8080"
+	environment["REPLAY_MAX_ACTIVE"] = "1"
 
 	service := runService(t, private.Name, buildLinuxBinary(t, false), environment)
 	store := replayStore(t, database)
 	id := createReplay(t, service)
+	expectNoRoom(t, service)
 	watch(t, service, id)
 
 	awaitProgress(t, store, id, domain.ReplayPlaying, beforeTheGap)
@@ -91,6 +93,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	}
 
 	awaitProgress(t, store, id, domain.ReplayPaused, beforeTheGap)
+	expectNoRoom(t, service)
 	watch(t, service, id)
 
 	awaitProgress(t, store, id, domain.ReplayCompleted, totalEvents)
@@ -102,6 +105,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	}
 
 	expectStored(t, service, id, contents)
+	createReplay(t, service)
 }
 
 func expectStored(t *testing.T, service *testcontainers.DockerContainer, id domain.ReplayID, contents map[int][]byte) {
@@ -229,6 +233,25 @@ func replayStore(t *testing.T, database *tccassandra.CassandraContainer) *cassan
 func createReplay(t *testing.T, service *testcontainers.DockerContainer) domain.ReplayID {
 	t.Helper()
 
+	status, id := askForReplay(t, service)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /replays = %d, want %d", status, http.StatusCreated)
+	}
+
+	return id
+}
+
+func expectNoRoom(t *testing.T, service *testcontainers.DockerContainer) {
+	t.Helper()
+
+	if status, _ := askForReplay(t, service); status != http.StatusTooManyRequests {
+		t.Fatalf("POST /replays above the limit = %d, want %d", status, http.StatusTooManyRequests)
+	}
+}
+
+func askForReplay(t *testing.T, service *testcontainers.DockerContainer) (status int, id domain.ReplayID) {
+	t.Helper()
+
 	endpoint, err := service.PortEndpoint(t.Context(), httpPort, "http")
 	if err != nil {
 		t.Fatalf("resolve endpoint: %v", err)
@@ -254,11 +277,11 @@ func createReplay(t *testing.T, service *testcontainers.DockerContainer) domain.
 	var created struct {
 		ID domain.ReplayID `json:"id"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&created); err != nil || response.StatusCode != http.StatusCreated {
+	if err := json.NewDecoder(response.Body).Decode(&created); err != nil {
 		t.Fatalf("POST /replays = %d, %v", response.StatusCode, err)
 	}
 
-	return created.ID
+	return response.StatusCode, created.ID
 }
 
 func watch(t *testing.T, service *testcontainers.DockerContainer, id domain.ReplayID) {

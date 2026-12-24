@@ -4,6 +4,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -24,6 +25,8 @@ const (
 	webOrigin = "http://localhost:3000"
 	knownHost = "localhost:8085"
 
+	maxActive = 2
+
 	linkedMatch   domain.MatchID  = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
 	knownPlayer   domain.PlayerID = "5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d"
 	otherMatch    domain.MatchID  = "1a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
@@ -40,6 +43,7 @@ type world struct {
 	events  *testsupport.FakeMatchEventStore
 	clock   *testsupport.FakeClock
 	ids     *testsupport.FakeReplayIDGenerator
+	limit   int
 }
 
 func newWorld() *world {
@@ -51,11 +55,27 @@ func newWorld() *world {
 		events:  testsupport.NewFakeMatchEventStore(clock),
 		clock:   clock,
 		ids:     &testsupport.FakeReplayIDGenerator{},
+		limit:   maxActive,
 	}
 }
 
 func (w *world) replays() *domain.Replays {
-	return domain.NewReplays(w.matches, w.store, w.events, w.clock, w.ids, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}})
+	return domain.NewReplays(w.matches, w.store, w.events, w.clock, w.ids, domain.NewRoster(w.store, w.clock, w.limit),
+		domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}, Command: w.obey})
+}
+
+func (w *world) obey(ctx context.Context, id domain.ReplayID, command domain.ReplayCommand) (domain.Replay, error) {
+	replay, err := w.store.Get(ctx, id)
+	if err != nil {
+		return domain.Replay{}, err
+	}
+
+	obeyed, err := replay.Obey(command)
+	if err != nil {
+		return domain.Replay{}, err
+	}
+
+	return obeyed, w.store.SaveProgress(ctx, obeyed)
 }
 
 func worldWithLinkedMatch(t *testing.T) *world {

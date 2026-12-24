@@ -29,6 +29,8 @@ const MESSAGES = new Map(
     "ingestion.unknown-edition": "Essa edição do StatsBomb não está entre as ingeridas; nenhum lote foi planejado.",
     "live.match-not-replayable": "Não dá para reproduzir essa Partida.",
     "live.replay-not-found": "Não encontramos esse Replay. Ele pode ter expirado.",
+    "live.replay-not-active": "Esse Replay já terminou. Crie outro para assistir de novo.",
+    "live.too-many-replays": "Já há Replays demais em andamento. Encerre um deles e tente de novo.",
     "live.reprocessing-in-progress": "Já há um reprocessamento da DLQ rodando. Espere ele terminar.",
   }) as [ProblemCode, string][],
 ) as ReadonlyMap<ProblemCode, string>;

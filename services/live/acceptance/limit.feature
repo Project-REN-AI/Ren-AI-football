@@ -3,7 +3,7 @@ Feature: Limit of active Replays
   The service keeps no more than 10 active Replays, playing or paused, unless it is set up with
   another number. A Replay that ends makes room for another one.
 
-  @pending @issue-359
+  @issue-359
   Scenario: refuses a Replay above the limit until one ends
     Given a Match linked to the Data Provider, with its events ingested
     And 10 viewers who paused their own Replay of the Match

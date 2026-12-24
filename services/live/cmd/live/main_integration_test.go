@@ -111,25 +111,37 @@ func TestServiceRefusesToStartWithoutItsSettings(t *testing.T) {
 	}
 }
 
-func TestServiceRefusesAnAbandonmentThatIsNoTime(t *testing.T) {
+func TestServiceRefusesToStartWithAnInvalidLimitOfTheReplays(t *testing.T) {
 	t.Parallel()
 
 	binary := buildLinuxBinary(t, false)
 
-	for _, value := range []string{"10", "0s", "-1m", "soon"} {
-		command := exec.CommandContext(t.Context(), binary)
-		command.Env = []string{"REPLAY_ABANDONED_AFTER=" + value}
+	for name, tt := range map[string]struct {
+		variable, want string
+		values         []string
+	}{
+		"an abandonment that is no time": {"REPLAY_ABANDONED_AFTER", "must be a duration", []string{"10", "0s", "-1m", "soon"}},
+		"a limit that is no count":       {"REPLAY_MAX_ACTIVE", "must be a whole number from 1 up", []string{"0", "-1", "2.5", "many", "99999999999999999999"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		for variable, setting := range settings {
-			command.Env = append(command.Env, variable+"="+setting)
-		}
+			for _, value := range tt.values {
+				command := exec.CommandContext(t.Context(), binary)
+				command.Env = []string{tt.variable + "=" + value}
 
-		output, err := command.CombinedOutput()
+				for variable, setting := range settings {
+					command.Env = append(command.Env, variable+"="+setting)
+				}
 
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "REPLAY_ABANDONED_AFTER must be a duration") {
-			t.Errorf("service with %q = %v, want exit 1 naming the variable:\n%s", value, err, output)
-		}
+				output, err := command.CombinedOutput()
+
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), tt.variable+" "+tt.want) {
+					t.Errorf("service with %q = %v, want exit 1 naming the variable:\n%s", value, err, output)
+				}
+			}
+		})
 	}
 }
 

@@ -15,13 +15,13 @@ import (
 
 const (
 	insertReplay = `INSERT INTO live.replays (id, match, state, speed, position, total_events, events_raw_record, events_version,
-		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
+		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
 	selectReplay = `SELECT match, state, speed, position, total_events, events_raw_record, events_version,
-		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at FROM live.replays WHERE id = ?`
-	updateProgress = `UPDATE live.replays USING TTL ? SET state = ?, position = ? WHERE id = ?`
-	deleteReplay   = `DELETE FROM live.replays WHERE id = ?`
-	selectStates   = `SELECT id, state, expires_at FROM live.replays`
+		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested FROM live.replays WHERE id = ?`
+	updateProgress  = `UPDATE live.replays USING TTL ? SET state = ?, position = ?, speed = ?, pause_requested = ? WHERE id = ?`
+	deleteReplay    = `DELETE FROM live.replays WHERE id = ?`
+	selectStandings = `SELECT id, state, expires_at FROM live.replays`
 )
 
 // ReplayStore is the ReplayStore port over a table whose rows the cluster
@@ -61,7 +61,7 @@ func (s *ReplayStore) Create(ctx context.Context, replay domain.Replay) error {
 		replay.Position, replay.TotalEvents,
 		replay.Reading.Versions.Events.RawRecord, replay.Reading.Versions.Events.Version, freezeFramesRecord, freezeFramesVersion,
 		replay.Reading.References.HomeTeam, replay.Reading.References.AwayTeam, convertValues[string](replay.Reading.References.Players),
-		replay.CreatedAt, replay.ExpiresAt, secondsUntil(replay.ExpiresAt, now)).ExecContext(ctx); err != nil {
+		replay.CreatedAt, replay.ExpiresAt, replay.PauseRequested, secondsUntil(replay.ExpiresAt, now)).ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
 
@@ -86,10 +86,11 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		homeTeam, awayTeam         string
 		players                    map[string]string
 		createdAt, expiresAt       time.Time
+		pauseRequested             bool
 	)
 
 	err = session.Query(selectReplay, string(id)).ScanContext(ctx, &match, &state, &speed, &position, &totalEvents, &eventsRecord, &eventsVersion,
-		&freezeFramesRecord, &freezeFramesVersion, &homeTeam, &awayTeam, &players, &createdAt, &expiresAt)
+		&freezeFramesRecord, &freezeFramesVersion, &homeTeam, &awayTeam, &players, &createdAt, &expiresAt, &pauseRequested)
 	if errors.Is(err, gocql.ErrNotFound) {
 		return domain.Replay{}, domain.ReplayNotFound(id)
 	}
@@ -111,6 +112,8 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		},
 		CreatedAt: createdAt.UTC(),
 		ExpiresAt: expiresAt.UTC(),
+
+		PauseRequested: pauseRequested,
 	}
 	if replay.Expired(s.clock.Now()) {
 		return domain.Replay{}, domain.ReplayNotFound(id)
@@ -143,7 +146,6 @@ func (s *ReplayStore) Discard(ctx context.Context, id domain.ReplayID) error {
 	return nil
 }
 
-// SaveProgress keeps the state and the position of replay while it has not expired.
 func (s *ReplayStore) SaveProgress(ctx context.Context, replay domain.Replay) error {
 	now := s.clock.Now()
 	if replay.Expired(now) {
@@ -155,32 +157,31 @@ func (s *ReplayStore) SaveProgress(ctx context.Context, replay domain.Replay) er
 		return domain.DependencyUnavailable(err)
 	}
 
-	if err := session.Query(updateProgress, secondsUntil(replay.ExpiresAt, now), string(replay.State), replay.Position, string(replay.ID)).
-		ExecContext(ctx); err != nil {
+	if err := session.Query(updateProgress, secondsUntil(replay.ExpiresAt, now), string(replay.State), replay.Position,
+		int(replay.Speed), replay.PauseRequested, string(replay.ID)).ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
 
 	return nil
 }
 
-// Active returns the ids of the active Replays that did not expire.
-func (s *ReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error) {
+func (s *ReplayStore) Standings(ctx context.Context) ([]domain.ReplayStanding, error) {
 	session, err := s.session.open(ctx)
 	if err != nil {
 		return nil, domain.DependencyUnavailable(err)
 	}
 
 	var (
-		active    []domain.ReplayID
+		standings []domain.ReplayStanding
 		id, state string
 		expiresAt time.Time
 		now       = s.clock.Now()
-		rows      = session.Query(selectStates).IterContext(ctx)
+		rows      = session.Query(selectStandings).IterContext(ctx)
 	)
 
 	for rows.Scan(&id, &state, &expiresAt) {
-		if domain.ReplayState(state).Active() && now.Before(expiresAt) {
-			active = append(active, domain.ReplayID(id))
+		if now.Before(expiresAt) {
+			standings = append(standings, domain.ReplayStanding{ID: domain.ReplayID(id), State: domain.ReplayState(state), ExpiresAt: expiresAt.UTC()})
 		}
 	}
 
@@ -188,7 +189,7 @@ func (s *ReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error) {
 		return nil, domain.DependencyUnavailable(err)
 	}
 
-	return active, nil
+	return standings, nil
 }
 
 func secondsUntil(instant, now time.Time) int {

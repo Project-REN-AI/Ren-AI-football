@@ -24,6 +24,9 @@ import (
 // DefaultAbandonedAfter is the AbandonedAfter of who does not choose one.
 const DefaultAbandonedAfter = domain.AbandonedAfter
 
+// DefaultMaxActiveReplays is the MaxActiveReplays of who does not choose one.
+const DefaultMaxActiveReplays = domain.MaxActiveReplays
+
 // ServiceName names the service in its log lines and telemetry.
 const ServiceName = "live"
 
@@ -63,6 +66,9 @@ type Settings struct {
 	Access Access
 	// AbandonedAfter is how long a Replay that nobody watches waits before it ends.
 	AbandonedAfter time.Duration
+	// MaxActiveReplays is how many Replays may be active before the service refuses
+	// to create another.
+	MaxActiveReplays int
 }
 
 // New builds the service on ports with settings, starts to store the events
@@ -81,6 +87,11 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 
 	delivered, err := signals.DeliveredEvents()
 	if err != nil {
+		return nil, errors.Join(err, signals.Shutdown(ctx))
+	}
+
+	roster := domain.NewRoster(ports.Replays, ports.Clock, settings.MaxActiveReplays)
+	if err := signals.ObserveReplays(roster.CountByState); err != nil {
 		return nil, errors.Join(err, signals.Shutdown(ctx))
 	}
 
@@ -103,12 +114,12 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		DeadLettered: func(ctx context.Context, cause domain.FailureCause) { counters.DeadLettered(ctx, string(cause)) },
 	})
 
-	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, audience, ports.Clock, signals.Logger(),
+	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, audience, roster, ports.Clock, signals.Logger(),
 		settings.AbandonedAfter, streams.StateChanged)
 	publishing.Resume()
 
-	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Events, ports.Clock, ports.IDs,
-		domain.ReplayPlayer{Start: publishing.Start, Discard: publishing.Discard})
+	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Events, ports.Clock, ports.IDs, roster,
+		domain.ReplayPlayer{Start: publishing.Start, Discard: publishing.Discard, Command: publishing.Command})
 	handler := httpapi.NewHandler(ports.Readiness, replays, streams.Serve, settings.Access, signals.Logger())
 
 	deadLetters := domain.NewDeadLetters(ports.DeadLetters, ports.Publisher, ports.Replays, ports.Events, ports.Clock)

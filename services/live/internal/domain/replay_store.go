@@ -2,7 +2,10 @@
 
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ReplayNotFoundCode is the ProblemCode of a Replay that never existed or
 // expired.
@@ -11,6 +14,13 @@ const ReplayNotFoundCode ProblemCode = "live.replay-not-found"
 // ReplayNotFound returns the DomainError of the missing Replay with id.
 func ReplayNotFound(id ReplayID) *DomainError {
 	return NewDomainError(ReplayNotFoundCode, "No Replay has the id "+string(id)+".")
+}
+
+// ReplayStanding is where a Replay is in its life, and until when it exists.
+type ReplayStanding struct {
+	ID        ReplayID
+	State     ReplayState
+	ExpiresAt time.Time
 }
 
 // ReplayStore is the port that keeps the state of the Replays until they
@@ -24,9 +34,10 @@ type ReplayStore interface {
 	Discard(ctx context.Context, id ReplayID) error
 	// Get returns the Replay with id, or a DomainError of ReplayNotFoundCode.
 	Get(ctx context.Context, id ReplayID) (Replay, error)
-	// SaveProgress keeps the State and the Position of replay, and nothing else of
-	// it, until its ExpiresAt. It does nothing for a Replay the store does not have.
+	// SaveProgress keeps the State, the Position, the Speed and the PauseRequested
+	// of replay, and nothing else of it, until its ExpiresAt. It does nothing for a
+	// Replay the store does not have.
 	SaveProgress(ctx context.Context, replay Replay) error
-	// Active returns the ids of the Replays in an active ReplayState, in any order.
-	Active(ctx context.Context) ([]ReplayID, error)
+	// Standings returns where every Replay that did not expire is, in any order.
+	Standings(ctx context.Context) ([]ReplayStanding, error)
 }

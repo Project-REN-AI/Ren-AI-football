@@ -15,33 +15,49 @@ type Replays struct {
 	events MatchEventStore
 	clock  Clock
 	ids    ReplayIDGenerator
+	roster *Roster
 	player ReplayPlayer
 }
 
-// ReplayPlayer is what publishes the events of the Replays created. Neither
-// function blocks: Start plays a Replay the store keeps, and Discard makes the
-// store keep none with the id, as soon as it answers.
+// ReplayPlayer is what publishes the events of the Replays created. Start and
+// Discard do not block: Start plays a Replay the store keeps, and Discard makes the
+// store keep none with the id, as soon as it answers. Command returns the Replay
+// once it obeyed and the store keeps it so, or a DomainError: ReplayNotFoundCode,
+// ReplayNotActiveCode, or DependencyUnavailableCode when it could not tell in time,
+// and the Replay may still obey.
 type ReplayPlayer struct {
 	Start   func(ReplayID)
 	Discard func(ReplayID)
+	Command func(context.Context, ReplayID, ReplayCommand) (Replay, error)
 }
 
-// NewReplays returns the Replays of the Matches of source, kept in store and
-// played by player, whose events shown so far are in events.
-func NewReplays(source MatchSource, store ReplayStore, events MatchEventStore, clock Clock, ids ReplayIDGenerator, player ReplayPlayer) *Replays {
-	return &Replays{source: source, store: store, events: events, clock: clock, ids: ids, player: player}
+// NewReplays returns the Replays of the Matches of source, kept in store, limited
+// by roster and played by player, whose events shown so far are in events.
+func NewReplays(source MatchSource, store ReplayStore, events MatchEventStore, clock Clock, ids ReplayIDGenerator, roster *Roster, player ReplayPlayer) *Replays {
+	return &Replays{source: source, store: store, events: events, clock: clock, ids: ids, roster: roster, player: player}
 }
 
 // Create keeps, starts and returns a new Replay of match at speed, from the latest
-// versions of its Raw Records. When a DomainError of a port stops it, it discards what the store
-// may have kept.
+// versions of its Raw Records, or a DomainError of TooManyReplaysCode. When a
+// DomainError of a port stops it, it discards what the store may have kept.
 func (r *Replays) Create(ctx context.Context, match MatchID, speed Speed) (Replay, error) {
+	id := r.ids.NewReplayID()
+	if err := r.roster.Admit(ctx, id); err != nil {
+		return Replay{}, err
+	}
+
+	enrolled := false
+
+	defer func() {
+		if !enrolled {
+			r.roster.Remove(id)
+		}
+	}()
+
 	reading, err := r.source.LatestReading(ctx, match)
 	if err != nil {
 		return Replay{}, err
 	}
-
-	id := r.ids.NewReplayID()
 
 	events, err := r.source.MatchEvents(ctx, id, reading)
 	if err != nil {
@@ -55,9 +71,19 @@ func (r *Replays) Create(ctx context.Context, match MatchID, speed Speed) (Repla
 		return Replay{}, err
 	}
 
+	r.roster.Enrol(replay)
+
+	enrolled = true
+
 	r.player.Start(replay.ID)
 
 	return replay, nil
+}
+
+// Command makes the Replay with id obey command and returns it, or fails as the
+// Command of the ReplayPlayer.
+func (r *Replays) Command(ctx context.Context, id ReplayID, command ReplayCommand) (Replay, error) {
+	return r.player.Command(ctx, id, command)
 }
 
 // Get returns the Replay with id, or a DomainError of ReplayNotFoundCode.

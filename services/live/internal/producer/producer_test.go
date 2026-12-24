@@ -28,6 +28,8 @@ const (
 
 	tick     = 100 * time.Millisecond
 	patience = 10 * time.Minute
+
+	maxActive = 3
 )
 
 func TestPublishesInTheOrderOfTheIndexAtTheRhythmOfTheMatch(t *testing.T) {
@@ -297,6 +299,10 @@ func TestDiscardStopsAReplayThatIsPlaying(t *testing.T) {
 		if published, kept := len(world.publisher.Publications(id)), world.store.Len(); published != 2 || kept != 0 {
 			t.Errorf("%d events were published and %d Replays were kept, want 2 and none", published, kept)
 		}
+
+		for range maxActive {
+			world.createUnwatched(t, domain.RealTime)
+		}
 	})
 }
 
@@ -314,7 +320,7 @@ func TestStopsAReplayThatCannotGoOn(t *testing.T) {
 			w.clock.Advance(24 * time.Hour)
 			w.let(tick)
 			w.publisher.Start()
-		}, "No Replay has the id"},
+		}, "the replay expired"},
 		"its events do not translate any more": {func(t *testing.T, w *world, id domain.ReplayID) {
 			t.Helper()
 			w.shutdown(t)
@@ -337,9 +343,7 @@ func TestStopsAReplayThatCannotGoOn(t *testing.T) {
 				world.assertLogged(t, "replay stopped", tt.want)
 				world.assertTold(t, id, domain.ReplayPlaying, domain.ReplayEnded)
 
-				if active, err := world.store.Active(t.Context()); err != nil || len(active) > 0 {
-					t.Errorf("Active() = %v, %v, want none left without anyone to play it", active, err)
-				}
+				world.assertNoneLeftActive(t)
 			})
 		})
 	}
@@ -440,6 +444,7 @@ type world struct {
 	ids       *testsupport.FakeReplayIDGenerator
 	log       *bytes.Buffer
 	audience  *domain.Audience
+	roster    *domain.Roster
 	leave     map[domain.ReplayID]func()
 
 	mu   sync.Mutex
@@ -481,8 +486,13 @@ func (w *world) restart(t *testing.T) {
 	synctest.Wait()
 }
 
-func (w *world) produceWith(publisher domain.MatchEventPublisher) {
-	w.producer = producer.New(w.matches, w.store, publisher, w.audience, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), patience,
+func (w *world) produceWith(publisher domain.MatchEventPublisher) { w.produce(publisher, w.store) }
+
+func (w *world) keepIn(store domain.ReplayStore) { w.produce(w.publisher, store) }
+
+func (w *world) produce(publisher domain.MatchEventPublisher, store domain.ReplayStore) {
+	w.roster = domain.NewRoster(store, w.clock, maxActive)
+	w.producer = producer.New(w.matches, store, publisher, w.audience, w.roster, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), patience,
 		func(id domain.ReplayID, state domain.ReplayState) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -545,8 +555,8 @@ func (w *world) createUnwatched(t *testing.T, speed domain.Speed) domain.ReplayI
 }
 
 func (w *world) replays() *domain.Replays {
-	return domain.NewReplays(w.matches, w.store, testsupport.NewFakeMatchEventStore(w.clock), w.clock, w.ids,
-		domain.ReplayPlayer{Start: w.producer.Start, Discard: w.producer.Discard})
+	return domain.NewReplays(w.matches, w.store, testsupport.NewFakeMatchEventStore(w.clock), w.clock, w.ids, w.roster,
+		domain.ReplayPlayer{Start: w.producer.Start, Discard: w.producer.Discard, Command: w.producer.Command})
 }
 
 func (w *world) let(elapse time.Duration) {
@@ -604,6 +614,27 @@ func (w *world) assertProgress(t *testing.T, id domain.ReplayID, state domain.Re
 	replay, err := w.store.Get(t.Context(), id)
 	if err != nil || replay.State != state || replay.Position != position {
 		t.Errorf("the store has %s at %d, %v, want %s at %d", replay.State, replay.Position, err, state, position)
+	}
+}
+
+func (w *world) assertNoneLeftActive(t *testing.T) {
+	t.Helper()
+
+	for id := range w.leave {
+		w.stopWatching(id)
+	}
+
+	w.let(patience + tick)
+
+	standings, err := w.store.Standings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, standing := range standings {
+		if standing.State.Active() {
+			t.Errorf("a Replay is still %s, with nobody left to play it", standing.State)
+		}
 	}
 }
 

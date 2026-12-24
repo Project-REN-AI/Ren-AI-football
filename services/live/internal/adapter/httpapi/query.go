@@ -71,7 +71,7 @@ func (q *query) refuse(name, detail string) {
 
 func (q *query) required(name string, most int) int {
 	if !q.values.Has(name) {
-		q.refuse(name, "is required")
+		q.refuse(name, required)
 
 		return 0
 	}

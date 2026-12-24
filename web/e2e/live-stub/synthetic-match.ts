@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { carry, goal, matchEvent, pass, replayBody, shot } from "../../src/testing/live-fixtures";
+import {
+  carry,
+  framePlayer,
+  freezeFrame,
+  goal,
+  matchEvent,
+  pass,
+  replayBody,
+  shot,
+} from "../../src/testing/live-fixtures";
 
 /** The Match of the catalog stub that has a Replay. */
 export const MATCH_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -10,6 +19,28 @@ export interface PlayedEvent {
   readonly event: Readonly<Record<string, unknown>>;
   readonly scoreboard: { readonly home: number; readonly away: number };
 }
+
+const GOAL_FRAME = freezeFrame([
+  framePlayer(108, 40, { actor: true }),
+  framePlayer(101, 27),
+  framePlayer(97, 52),
+  framePlayer(118, 41, { teammate: false, keeper: true }),
+  framePlayer(111, 36, { teammate: false }),
+]);
+const CARD_FRAME = freezeFrame(
+  [
+    framePlayer(40, 20, { actor: true }),
+    framePlayer(30, 34),
+    framePlayer(42, 22, { teammate: false }),
+    framePlayer(55, 12, { teammate: false }),
+  ],
+  [
+    { x: 15, y: 2 },
+    { x: 66, y: 2 },
+    { x: 60, y: 48 },
+    { x: 22, y: 48 },
+  ],
+);
 
 type Overrides = Readonly<Record<string, unknown>>;
 type Builder = (index: number, overrides: Overrides) => PlayedEvent["event"];
@@ -34,9 +65,9 @@ const SCRIPT: readonly (readonly [Builder, Overrides, home: number, away: number
   [matchEvent, { type: "PERIOD_START", team: "AWAY", minute: 0, second: 0 }, 0, 0],
   [pass, { minute: 0, second: 4 }, 0, 0],
   [carry, { minute: 3, second: 18 }, 0, 0],
-  [goal, { minute: 12, second: 41 }, 1, 0],
+  [goal, { minute: 12, second: 41, ...GOAL_FRAME }, 1, 0],
   [pass, { minute: 15, second: 2 }, 1, 0],
-  [card, { ...AWAY, minute: 27, second: 30 }, 1, 0],
+  [card, { ...AWAY, minute: 27, second: 30, ...CARD_FRAME }, 1, 0],
   [missedShot, { ...AWAY, minute: 38, second: 9 }, 1, 0],
   [matchEvent, { type: "PERIOD_END", minute: 46, second: 0 }, 1, 0],
   [matchEvent, { type: "PERIOD_END", team: "AWAY", minute: 46, second: 0 }, 1, 0],

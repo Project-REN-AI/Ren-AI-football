@@ -5,6 +5,7 @@
 
 @theme {
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-mark-in: mark-in var(--duration-enter) var(--ease-spring);
 
   @keyframes shimmer {
     from {
@@ -12,6 +13,12 @@
     }
     to {
       transform: translateX(300%);
+    }
+  }
+
+  @keyframes mark-in {
+    from {
+      transform: scale(1.3);
     }
   }
 }

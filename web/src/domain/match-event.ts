@@ -47,7 +47,9 @@ interface EventBase<Type extends string> {
   readonly second: number;
   readonly type: Type;
   readonly team: Side;
+  readonly player?: EventPlayer;
   readonly location?: PitchLocation;
+  readonly endLocation?: PitchLocation;
   readonly freezeFrame?: FreezeFrame;
 }
 

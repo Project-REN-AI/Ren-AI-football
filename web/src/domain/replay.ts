@@ -3,6 +3,8 @@
 import { type KeyMoment, keyMoment, type TeamNamesBySide } from "./key-moment";
 import type { MatchEvent, Period } from "./match-event";
 
+const LATEST_EVENTS_LIMIT = 6;
+
 export type ReplayState = "PLAYING" | "PAUSED" | "COMPLETED" | "ENDED";
 
 /** A Replay: its state and the Match of the catalog it reproduces. */
@@ -33,6 +35,7 @@ export class ReplayRecord {
   #contiguousIndex = 0;
   #latestIndex = 0;
   #clock: MatchTime | null = null;
+  #latestEvents: readonly MatchEvent[] = [];
   #moments: readonly KeyMoment[] = [];
   #announcements: readonly KeyMoment[] = [];
 
@@ -53,6 +56,11 @@ export class ReplayRecord {
   /** The furthest point of the Match among the events, so it never goes back. */
   get clock(): MatchTime | null {
     return this.#clock;
+  }
+
+  /** The few events of largest index, in ascending order, the current one last; the same array until one changes. */
+  get latestEvents(): readonly MatchEvent[] {
+    return this.#latestEvents;
   }
 
   /** The key moments, the latest of the Match first; the same array until one changes. */
@@ -76,10 +84,18 @@ export class ReplayRecord {
     if (this.#clock === null || isAfter(event, this.#clock)) {
       this.#clock = { period: event.period, minute: event.minute, second: event.second };
     }
+    this.#keepLatest(event);
     this.#tell(keyMoment(event, this.#teams), announce);
     if (event.index < this.#latestIndex) return "late";
     this.#latestIndex = event.index;
     return "new";
+  }
+
+  #keepLatest(event: MatchEvent): void {
+    const latest = [...this.#latestEvents, event]
+      .toSorted((left, right) => left.index - right.index)
+      .slice(-LATEST_EVENTS_LIMIT);
+    if (latest.includes(event)) this.#latestEvents = latest;
   }
 
   #tell(moment: KeyMoment | null, announce: boolean): void {

@@ -8,6 +8,7 @@ import type { ReplayView } from "../../live/replay-session";
 import { EmptyState } from "../ui/empty-state";
 import { FailureAlert } from "../ui/failure-alert";
 import { Timeline } from "../ui/timeline";
+import { ReplayPitch } from "./replay-pitch";
 import { ReplayStateBadge } from "./replay-state-badge";
 
 const CONNECTION_NOTICE: Readonly<Record<ReplayView["connection"], string>> = {
@@ -32,7 +33,7 @@ function MatchClock({ clock }: { readonly clock: MatchTime | null }) {
 
 /** What is known of a Replay, with the live region that announces its key moments. */
 export function ReplayPanel({ view, teams }: { readonly view: ReplayView; readonly teams: TeamNamesBySide }) {
-  const { announcements, clock, connection, failure, moments, scoreboard, state } = view;
+  const { announcements, clock, connection, failure, latestEvents, moments, scoreboard, state } = view;
   return (
     <div className="grid gap-6">
       {failure === null ? null : <FailureAlert failure={failure} />}
@@ -56,6 +57,7 @@ export function ReplayPanel({ view, teams }: { readonly view: ReplayView; readon
           </output>
         </div>
       </div>
+      <ReplayPitch events={latestEvents} teams={teams} />
       <section aria-label="Linha do tempo" className="grid gap-3">
         <h2 className="font-display text-xl font-bold">Linha do tempo</h2>
         {moments.length === 0 ? (

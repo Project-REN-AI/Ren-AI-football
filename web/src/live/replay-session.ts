@@ -2,6 +2,7 @@
 
 import type { Timer } from "../clock/timer";
 import type { KeyMoment, TeamNamesBySide } from "../domain/key-moment";
+import type { MatchEvent } from "../domain/match-event";
 import type { ProblemCode } from "../domain/problem";
 import { type MatchTime, ReplayRecord, type ReplayState } from "../domain/replay";
 import { mergeScoreboards, type Scoreboard } from "../domain/scoreboard";
@@ -24,6 +25,8 @@ export interface ReplayView {
   readonly state: ReplayState | null;
   readonly scoreboard: Scoreboard | null;
   readonly clock: MatchTime | null;
+  /** The latest events in ascending order, the current one last. */
+  readonly latestEvents: readonly MatchEvent[];
   readonly moments: readonly KeyMoment[];
   readonly announcements: readonly KeyMoment[];
   /** Why the Replay cannot go on; only with the connection closed for good. */
@@ -36,6 +39,7 @@ export const EMPTY_REPLAY_VIEW: ReplayView = {
   state: null,
   scoreboard: null,
   clock: null,
+  latestEvents: [],
   moments: [],
   announcements: [],
   failure: null,
@@ -163,8 +167,8 @@ class ReplaySession {
 
   #publish(change: Partial<ReplayView>): void {
     if (this.#signal.aborted) return;
-    const { clock, moments, announcements } = this.#record;
-    this.#view = { ...this.#view, ...change, clock, moments, announcements };
+    const { clock, latestEvents, moments, announcements } = this.#record;
+    this.#view = { ...this.#view, ...change, clock, latestEvents, moments, announcements };
     this.#options.onChange(this.#view);
   }
 }

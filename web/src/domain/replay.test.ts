@@ -17,12 +17,13 @@ function read(body: unknown): MatchEvent {
 
 describe("ReplayRecord", () => {
   it("is empty before the first event", () => {
-    const { clock, contiguousIndex, latestIndex, moments, announcements } = new ReplayRecord(TEAMS);
+    const { clock, contiguousIndex, latestIndex, latestEvents, moments, announcements } = new ReplayRecord(TEAMS);
 
-    expect({ clock, contiguousIndex, latestIndex, moments, announcements }).toEqual({
+    expect({ clock, contiguousIndex, latestIndex, latestEvents, moments, announcements }).toEqual({
       clock: null,
       contiguousIndex: 0,
       latestIndex: 0,
+      latestEvents: [],
       moments: [],
       announcements: [],
     });
@@ -65,6 +66,35 @@ describe("ReplayRecord", () => {
 
     expect(afterPass).toBe(before);
     expect(record.moments).not.toBe(before);
+  });
+
+  it("keeps the 6 events of largest index in order, with a late one in its place", () => {
+    const record = new ReplayRecord(TEAMS);
+    const latest = [1, 2, 4, 5, 6, 7, 8, 3].map((index) => {
+      record.add(read(pass(index)), ANNOUNCED);
+      return record.latestEvents.map((event) => event.index);
+    });
+
+    expect(latest.slice(4)).toEqual([
+      [1, 2, 4, 5, 6],
+      [1, 2, 4, 5, 6, 7],
+      [2, 4, 5, 6, 7, 8],
+      [3, 4, 5, 6, 7, 8],
+    ]);
+  });
+
+  it("changes the array of the latest events only when one of them changes", () => {
+    const record = new ReplayRecord(TEAMS);
+    for (const index of [2, 3, 4, 5, 6, 7]) record.add(read(pass(index)), ANNOUNCED);
+    const before = record.latestEvents;
+
+    record.add(read(goal(7)), ANNOUNCED);
+    const afterRepeated = record.latestEvents;
+    record.add(read(pass(1)), ANNOUNCED);
+
+    expect(afterRepeated).toBe(before);
+    expect(record.latestEvents).toBe(before);
+    expect(before.at(-1)?.type).toBe("PASS");
   });
 
   it("orders the clock by period before minute", () => {

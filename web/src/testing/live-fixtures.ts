@@ -8,6 +8,12 @@ type Json = Readonly<Record<string, unknown>>;
 
 const SPOT = { x: 108, y: 40 };
 const GOAL_MOUTH = { x: 120, y: 38, z: 1 };
+const VISIBLE_AREA = [
+  { x: 80, y: 10 },
+  { x: 118, y: 5 },
+  { x: 120, y: 70 },
+  { x: 85, y: 60 },
+];
 
 /** A Replay of `match` in contracts/live, playing, with the given overrides. */
 export function replayBody(match: string, overrides: Json = {}): Json {
@@ -39,6 +45,16 @@ export function matchEvent(index: number, overrides: Json = {}): Json {
     ...overrides,
   };
   return keepingContract("MatchEvent", event);
+}
+
+/** A player of a freeze frame, a teammate of who acts unless overridden. */
+export function framePlayer(x: number, y: number, overrides: Json = {}): Json {
+  return { teammate: true, actor: false, keeper: false, location: { x, y }, ...overrides };
+}
+
+/** The `freezeFrame` of an event, with a visible area of four corners unless another is given. */
+export function freezeFrame(players: readonly Json[], visibleArea: readonly Json[] = VISIBLE_AREA): Json {
+  return { freezeFrame: { visibleArea, players } };
 }
 
 export function pass(index: number, overrides: Json = {}): Json {

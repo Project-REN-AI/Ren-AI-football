@@ -31,7 +31,13 @@ try {
   await step("match", () => h1("Partida"));
   await page.getByRole("button", { name: "Assistir ao Replay" }).click();
   const moments = page.getByRole("list", { name: "Linha do tempo" });
-  await step("replay-goal", () => moments.getByText("Gol de Lia Duarte (Arsenal FC)").waitFor());
+  const pitch = page.getByRole("region", { name: "Campo" });
+  await step("replay-goal", async () => {
+    await moments.getByText("Gol de Lia Duarte (Arsenal FC)").waitFor();
+    await pitch.getByText("Quadro 360: Arsenal FC com 3 jogadores e Chelsea FC com 2 jogadores na imagem").waitFor();
+  });
+  await step("replay-freeze-frame-away", () =>
+    pitch.getByText("Quadro 360: Arsenal FC com 2 jogadores e Chelsea FC com 2 jogadores na imagem").waitFor());
   await step("replay-completed", () => page.getByText("Concluído").waitFor());
   await page.goBack();
   await h1("Partida");

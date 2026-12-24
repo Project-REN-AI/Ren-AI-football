@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// Package matchsource holds the adapter of the MatchSource port over the
-// management API of the catalog and the read API of the ingestion.
+// Package matchsource holds the adapters of the MatchSource port, over the
+// management API of the catalog and the read API of the ingestion, and of the
+// MatchResultSource port, over the public API of the catalog.
 package matchsource
 
 import (
@@ -26,6 +27,8 @@ const (
 
 	eventsKind       = "events"
 	freezeFramesKind = "three-sixty"
+
+	matchNotFound = "catalog.match-not-found"
 )
 
 var errBaseURL = errors.New("not an absolute http URL")
@@ -146,7 +149,7 @@ func (m matchReferences) toDomain() domain.MatchReferences {
 func (s *Source) matchReferences(ctx context.Context, match domain.MatchID) (matchReferences, error) {
 	target := s.catalogURL.JoinPath("matches", string(match), "references", dataProvider)
 
-	answer, err := s.get(ctx, target)
+	answer, err := get(ctx, s.client, target)
 	if err != nil {
 		return matchReferences{}, domain.DependencyUnavailable(err)
 	}
@@ -164,20 +167,18 @@ func (s *Source) matchReferences(ctx context.Context, match domain.MatchID) (mat
 }
 
 func (s *Source) withoutReferences(answer answer) error {
-	var problem struct {
-		Code string `json:"code"`
-	}
-	if err := s.problem.Decode(answer.body, &problem); err != nil {
-		return domain.DependencyUnavailable(fmt.Errorf("%s answered 404 without a Problem: %w", answer.url, err))
+	code, err := answer.problemCode(s.problem)
+	if err != nil {
+		return domain.DependencyUnavailable(err)
 	}
 
-	switch problem.Code {
-	case "catalog.match-not-found":
+	switch code {
+	case matchNotFound:
 		return domain.MatchNotReplayable("The catalog has no such Match.")
 	case "catalog.match-link-not-found":
 		return domain.MatchNotReplayable("The Match has no Match Link in force.")
 	default:
-		return domain.DependencyUnavailable(fmt.Errorf("%s answered 404 %s", answer.url, problem.Code))
+		return domain.DependencyUnavailable(fmt.Errorf("%s answered 404 %s", answer.url, code))
 	}
 }
 
@@ -197,7 +198,7 @@ func (s *Source) latestVersion(ctx context.Context, externalMatch, kind string) 
 	target := s.ingestionURL.JoinPath("raw-records")
 	target.RawQuery = url.Values{"match": {externalMatch}, "kind": {kind}}.Encode()
 
-	answer, err := s.get(ctx, target)
+	answer, err := get(ctx, s.client, target)
 	if err != nil {
 		return nil, domain.DependencyUnavailable(err)
 	}
@@ -222,7 +223,7 @@ func (s *Source) latestVersion(ctx context.Context, externalMatch, kind string) 
 func (s *Source) content(ctx context.Context, version domain.RawRecordVersion) ([]byte, error) {
 	target := s.ingestionURL.JoinPath("raw-records", version.RawRecord, "versions", strconv.FormatInt(version.Version, 10), "content")
 
-	answer, err := s.get(ctx, target)
+	answer, err := get(ctx, s.client, target)
 	if err != nil {
 		return nil, domain.DependencyUnavailable(err)
 	}

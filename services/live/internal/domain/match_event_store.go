@@ -17,6 +17,8 @@ type MatchEventStore interface {
 	Store(ctx context.Context, event MatchEvent, expiresAt time.Time) (bool, error)
 	// Contains tells whether the store has the event of replay with index.
 	Contains(ctx context.Context, replay ReplayID, index int) (bool, error)
+	// StoredIndexes returns, in order, the index of every event of replay.
+	StoredIndexes(ctx context.Context, replay ReplayID) ([]int, error)
 	// Events returns, in the order of their index, the first limit events of replay
 	// whose index is from first to last, both included.
 	Events(ctx context.Context, replay ReplayID, first, last, limit int) ([]MatchEvent, error)

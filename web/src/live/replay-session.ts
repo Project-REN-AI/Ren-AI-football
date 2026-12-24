@@ -43,6 +43,11 @@ export interface ReplayView extends ReplayPoint {
   readonly state: ReplayState | null;
   readonly speed: ReplaySpeed | null;
   readonly scoreboard: Scoreboard | null;
+  /**
+   * How many events of the whole Replay are missing. While it is not 0, the Scoreboard and the moments of any point, past
+   * ones included, may be incomplete. It only falls once the Scoreboard shown counts the late events.
+   */
+  readonly missingEvents: number;
   /** The largest index published to the viewer; 0 with no event. */
   readonly latestIndex: number;
   /** The index of the past point shown; `null` at the live one. */
@@ -60,6 +65,7 @@ export const EMPTY_REPLAY_VIEW: ReplayView = {
   state: null,
   speed: null,
   scoreboard: null,
+  missingEvents: 0,
   clock: null,
   latestEvents: [],
   moments: [],
@@ -101,7 +107,10 @@ export interface ReplaySessionOptions {
 }
 
 type Ending = ApiFailure | "retry";
-type Known = Pick<ReplayView, "connection" | "state" | "speed" | "scoreboard" | "command" | "failure">;
+type Known = Pick<
+  ReplayView,
+  "connection" | "state" | "speed" | "scoreboard" | "missingEvents" | "command" | "failure"
+>;
 
 interface PastPoint extends ReplayPoint {
   readonly index: number;
@@ -124,6 +133,8 @@ class ReplaySession implements ReplayControls {
   #known: Known = EMPTY_REPLAY_VIEW;
   #past: PastPoint | null = null;
   #pastReading = new AbortController();
+  #pastIsRead = true;
+  #missingShown = 0;
   #announcements: readonly KeyMoment[] = [];
   #historyFrom: number | null = 1;
   #failures = 0;
@@ -167,6 +178,7 @@ class ReplaySession implements ReplayControls {
   returnToLive(): void {
     this.#pastReading.abort();
     this.#past = null;
+    this.#pastIsRead = true;
     this.#show();
   }
 
@@ -265,7 +277,12 @@ class ReplaySession implements ReplayControls {
       case "SNAPSHOT":
         this.#failures = 0;
         this.#statesTold += 1;
-        this.#publish({ connection: "open", state: message.state, scoreboard: this.#merged(message.scoreboard) });
+        this.#publish({
+          connection: "open",
+          state: message.state,
+          scoreboard: this.#merged(message.scoreboard),
+          missingEvents: Math.max(this.#known.missingEvents, message.missingEvents),
+        });
         break;
       case "EVENT":
         this.#keep(message.event);
@@ -274,6 +291,9 @@ class ReplaySession implements ReplayControls {
       case "STATE":
         this.#statesTold += 1;
         this.#publish({ state: message.state });
+        break;
+      case "GAP":
+        this.#publish({ missingEvents: message.missingEvents });
         break;
     }
   }
@@ -304,8 +324,8 @@ class ReplaySession implements ReplayControls {
         this.#signal,
       );
       if (read === null) return;
-      this.#publish({ scoreboard: this.#merged(read) });
       if (this.#correction === "running") this.#correction = "none";
+      this.#publish({ scoreboard: this.#merged(read) });
     }
   }
 
@@ -313,6 +333,7 @@ class ReplaySession implements ReplayControls {
     this.#pastReading.abort();
     this.#pastReading = new AbortController();
     this.#past = { ...this.#record.upTo(index), index, scoreboard };
+    this.#pastIsRead = false;
     this.#show();
     void this.#readPastScoreboard(this.#past, AbortSignal.any([this.#signal, this.#pastReading.signal]));
   }
@@ -322,6 +343,7 @@ class ReplaySession implements ReplayControls {
     const scoreboard = await this.#untilAnswered(() => client.getScoreboard(replay, past.index, signal), signal);
     if (scoreboard === null) return;
     this.#past = { ...past, scoreboard };
+    this.#pastIsRead = true;
     this.#show();
   }
 
@@ -336,9 +358,13 @@ class ReplaySession implements ReplayControls {
     if (this.#options.signal.aborted) return;
     const { clock, latestEvents, moments } = this.#past ?? this.#record;
     if (this.#past === null) this.#announcements = this.#record.announcements;
+    const { missingEvents } = this.#known;
+    const corrected = this.#correction === "none" && this.#pastIsRead;
+    this.#missingShown = corrected ? missingEvents : Math.max(this.#missingShown, missingEvents);
     this.#options.onChange({
       ...this.#known,
       ...(this.#past === null ? {} : { scoreboard: this.#past.scoreboard }),
+      missingEvents: this.#missingShown,
       clock,
       latestEvents,
       moments,

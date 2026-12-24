@@ -37,6 +37,7 @@ type notice struct {
 	ctx       context.Context
 	published domain.Publication
 	state     domain.ReplayState
+	missing   *int
 }
 
 type viewer struct {
@@ -46,6 +47,7 @@ type viewer struct {
 	end       context.CancelCauseFunc
 	told      chan notice
 	tally     []domain.MatchEvent
+	missing   int
 	attending sync.WaitGroup
 }
 

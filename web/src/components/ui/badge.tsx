@@ -17,7 +17,7 @@ export function StatusBadge({
   const { icon: Icon, soft } = STATUS_LOOK[status];
   return (
     <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold", soft, className)}>
-      <Icon aria-hidden="true" className="size-4" strokeWidth={ICON_STROKE} />
+      <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={ICON_STROKE} />
       {children}
     </span>
   );

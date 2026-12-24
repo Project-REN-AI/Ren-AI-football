@@ -76,6 +76,8 @@ var settings = app.Settings{
 	Access:           app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}},
 	AbandonedAfter:   app.DefaultAbandonedAfter,
 	MaxActiveReplays: app.DefaultMaxActiveReplays,
+	GapAfter:         app.DefaultGapAfter,
+	CheckAfter:       app.DefaultCheckAfter,
 }
 
 func fakePorts(readiness domain.ReadinessCheck) app.Ports {
@@ -85,6 +87,7 @@ func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 	return app.Ports{
 		Readiness:    readiness,
 		Matches:      testsupport.NewFakeMatchSource(),
+		Results:      testsupport.NewFakeMatchResultSource(),
 		Replays:      testsupport.NewFakeReplayStore(clock),
 		Events:       testsupport.NewFakeMatchEventStore(clock),
 		Publisher:    publisher,

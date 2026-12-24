@@ -19,10 +19,12 @@ type ingestedVersion struct {
 	events         []EventTime
 }
 
-// EventTime is when in the Match an event happened.
+// EventTime is when in the Match an event happened, and which Team scored by it, if
+// any.
 type EventTime struct {
 	Period int
 	Time   domain.PeriodTime
+	Goal   domain.Side
 }
 
 var errNoContent = errors.New("the version has no content")
@@ -38,7 +40,7 @@ type fakeMatch struct {
 
 // FakeMatchSource is a domain.MatchSource of the Matches the test links and
 // ingests, over a catalog and an ingestion the test stops and starts. Every
-// event of its Matches starts a period. It implements MatchSourceFixture and is
+// event of its Matches starts a period, or is a goal. It implements MatchSourceFixture and is
 // safe for concurrent use.
 type FakeMatchSource struct {
 	availability FakeReadinessCheck
@@ -198,6 +200,10 @@ func (s *FakeMatchSource) MatchEvents(ctx context.Context, replay domain.ReplayI
 			Replay: replay, Index: i + 1, TotalEvents: len(ingested.events), Period: at.Period, PeriodTime: at.Time,
 			Type: domain.EventPeriodStart, Team: domain.SideHome,
 		})
+
+		if at.Goal != "" {
+			events[i].Type, events[i].Team = domain.EventOwnGoalFor, at.Goal
+		}
 	}
 
 	events[0].Player = &domain.Player{ID: reading.References.Players[firstPlayer], Name: "Ana Alves"}

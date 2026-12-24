@@ -26,9 +26,15 @@ type Shape = Readonly<Record<string, Reader<unknown>>>;
 
 /** One message of the WebSocket of a Replay. */
 export type ReplayMessage =
-  | { readonly type: "SNAPSHOT"; readonly state: ReplayState; readonly scoreboard: Scoreboard }
+  | {
+      readonly type: "SNAPSHOT";
+      readonly state: ReplayState;
+      readonly scoreboard: Scoreboard;
+      readonly missingEvents: number;
+    }
   | { readonly type: "EVENT"; readonly event: MatchEvent; readonly scoreboard: Scoreboard }
-  | { readonly type: "STATE"; readonly state: ReplayState };
+  | { readonly type: "STATE"; readonly state: ReplayState }
+  | { readonly type: "GAP"; readonly missingEvents: number };
 
 /** One page of the events of a Replay; `next` is where the next one starts, absent on the last. */
 export interface MatchEventPage {
@@ -42,6 +48,7 @@ const name: Reader<string> = (value) => text(value);
 const count: Reader<number> = (value) => integer(value, 0);
 const positive: Reader<number> = (value) => integer(value, 1);
 const eventIndex: Reader<number> = (value) => integer(value, 1, MAX_INT32);
+const missingEvents: Reader<number> = (value) => integer(value, 0, MAX_INT32);
 const coordinate: Reader<number> = (value) => number(value);
 const boolean = oneOf(true, false);
 
@@ -360,9 +367,10 @@ const matchEventPage = record(
 );
 
 const replayMessage = byType<ReplayMessage>({
-  SNAPSHOT: record({ type: oneOf("SNAPSHOT"), state, scoreboard: runningScore }, {}),
+  SNAPSHOT: record({ type: oneOf("SNAPSHOT"), state, scoreboard: runningScore, missingEvents }, {}),
   EVENT: record({ type: oneOf("EVENT"), event: matchEvent, scoreboard: runningScore }, {}),
   STATE: record({ type: oneOf("STATE"), state }, {}),
+  GAP: record({ type: oneOf("GAP"), missingEvents }, {}),
 });
 
 /**

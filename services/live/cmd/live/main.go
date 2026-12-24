@@ -40,6 +40,9 @@ const (
 	hostsVariable          = "LIVE_HOSTS"
 	abandonedVariable      = "REPLAY_ABANDONED_AFTER"
 	maxActiveVariable      = "REPLAY_MAX_ACTIVE"
+	gapAfterVariable       = "REPLAY_GAP_AFTER"
+	checkAfterVariable     = "REPLAY_CHECK_AFTER"
+	catalogAPIVariable     = "CATALOG_API_BASE_URL"
 )
 
 func main() {
@@ -82,7 +85,7 @@ func run() error {
 		return err
 	}
 
-	svc, err := app.New(ctx, os.Stdout, app.Ports{
+	ports := app.Ports{
 		Readiness:    session,
 		Matches:      matches,
 		Replays:      cassandra.NewReplayStore(session, clock.System{}),
@@ -93,12 +96,25 @@ func run() error {
 		DeadLetters:  publisher.DeadLetterQueue(),
 		Clock:        clock.System{},
 		IDs:          identity.Random{},
-	}, settings.service)
+	}
+
+	checksScoreboards := settings.catalogAPIURL != ""
+	if checksScoreboards {
+		if ports.Results, err = matchsource.NewResults(settings.catalogAPIURL, settings.contractsDir); err != nil {
+			return fmt.Errorf("%s is refused: %w", catalogAPIVariable, err)
+		}
+	}
+
+	svc, err := app.New(ctx, os.Stdout, ports, settings.service)
 	if err != nil {
 		return err
 	}
 
 	slog.SetDefault(svc.Logger)
+
+	if !checksScoreboards {
+		svc.Logger.WarnContext(ctx, "scoreboards not checked against the results", slog.String("unset", catalogAPIVariable))
+	}
 
 	commands, stopCommands := context.WithCancel(ctx)
 	defer stopCommands()
@@ -145,6 +161,7 @@ type settings struct {
 	cassandraHosts []string
 	kafkaServers   []string
 	catalogURL     string
+	catalogAPIURL  string
 	ingestionURL   string
 	contractsDir   string
 	service        app.Settings
@@ -172,16 +189,29 @@ func readSettings() (settings, error) {
 		refused = append(refused, err)
 	}
 
+	gapAfter, err := positiveDuration(gapAfterVariable, app.DefaultGapAfter)
+	if err != nil {
+		refused = append(refused, err)
+	}
+
+	checkAfter, err := positiveDuration(checkAfterVariable, app.DefaultCheckAfter)
+	if err != nil {
+		refused = append(refused, err)
+	}
+
 	configured := settings{
 		cassandraHosts: listed(read(cassandraHostsVariable)),
 		kafkaServers:   listed(read(kafkaServersVariable)),
 		catalogURL:     read(catalogURLVariable),
+		catalogAPIURL:  os.Getenv(catalogAPIVariable),
 		ingestionURL:   read(ingestionURLVariable),
 		contractsDir:   read(contractsDirVariable),
 		service: app.Settings{
 			Access:           app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
 			AbandonedAfter:   abandonedAfter,
 			MaxActiveReplays: maxActive,
+			GapAfter:         gapAfter,
+			CheckAfter:       checkAfter,
 		},
 	}
 

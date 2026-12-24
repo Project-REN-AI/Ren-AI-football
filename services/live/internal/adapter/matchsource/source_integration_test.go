@@ -52,6 +52,18 @@ func TestSourceOverWireMock(t *testing.T) {
 
 	testsupport.MatchSourceContract(t, source, fixture)
 
+	t.Run("holds a MatchResultSource", func(t *testing.T) {
+		results, err := matchsource.NewResults(endpoint+"/catalog", contractsDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fixture.stub(t, `{"priority": 9, "request": {"urlPathPattern": "/catalog/matches/[^/]*"}, "response": {"status": 404, "jsonBody": `+
+			notFound("catalog.match-not-found").body+`}}`)
+
+		testsupport.MatchResultSourceContract(t, results, fixture)
+	})
+
 	t.Run("translates a whole synthetic Match", func(t *testing.T) {
 		const whole domain.MatchID = "10000000-0000-4000-8000-000000000099"
 
@@ -142,6 +154,38 @@ func (f *wireMockFixture) IngestUnknownEventType(t *testing.T, match domain.Matc
 	t.Helper()
 
 	f.ingest(t, match, "events", "["+rawEvent(1, "Drone On")+"]", true)
+}
+
+func (f *wireMockFixture) Finish(t *testing.T, match domain.MatchID, result domain.MatchResult) {
+	t.Helper()
+
+	body := `, "result": {"regularTime": ` + goalsBody(&result.RegularTime)
+	if result.ExtraTime != nil {
+		body += `, "extraTime": ` + goalsBody(result.ExtraTime)
+	}
+
+	if result.Penalties != nil {
+		body += `, "penalties": ` + goalsBody(result.Penalties)
+	}
+
+	f.stubMatch(t, match, matchBody(match, "FINISHED", body+"}"))
+}
+
+func (f *wireMockFixture) Schedule(t *testing.T, match domain.MatchID) {
+	t.Helper()
+
+	f.stubMatch(t, match, matchBody(match, "SCHEDULED", ""))
+}
+
+func (f *wireMockFixture) stubMatch(t *testing.T, match domain.MatchID, body string) {
+	t.Helper()
+
+	requireContract(t, "catalog", "Match", body)
+	f.stub(t, fmt.Sprintf(`{"request": {"urlPath": "/catalog/matches/%s"}, "response": {"jsonBody": %s}}`, match, body))
+}
+
+func goalsBody(goals *domain.Goals) string {
+	return fmt.Sprintf(`{"home": %d, "away": %d}`, goals.Home, goals.Away)
 }
 
 func (f *wireMockFixture) Stop(t *testing.T) {

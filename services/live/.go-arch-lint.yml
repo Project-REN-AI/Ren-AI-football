@@ -56,6 +56,8 @@ components:
     in: internal/producer
   consumer:
     in: internal/consumer
+  reconciler:
+    in: internal/reconciler
   websocket:
     in: internal/websocket
   testsupport:
@@ -110,6 +112,9 @@ deps:
   consumer:
     mayDependOn:
       - domain
+  reconciler:
+    mayDependOn:
+      - domain
   websocket:
     mayDependOn:
       - domain
@@ -127,6 +132,7 @@ deps:
       - consumer
       - domain
       - producer
+      - reconciler
       - websocket
   main:
     mayDependOn:

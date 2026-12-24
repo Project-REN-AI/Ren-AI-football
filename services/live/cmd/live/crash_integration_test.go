@@ -66,6 +66,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 
 	environment := maps.Clone(settings)
 	environment["CATALOG_MANAGEMENT_BASE_URL"] = "http://catalog:8080"
+	environment["CATALOG_API_BASE_URL"] = "http://catalog:8080"
 	environment["INGESTION_API_BASE_URL"] = "http://ingestion:8080"
 	environment["REPLAY_MAX_ACTIVE"] = "1"
 
@@ -105,6 +106,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	}
 
 	expectStored(t, service, id, contents)
+	expectLogged(t, service, "scoreboard diverges from the result", linkedMatch, `"scoreboard":"1-0"`, `"result":"0-0"`)
 	createReplay(t, service)
 }
 
@@ -186,6 +188,11 @@ func startKafka(t *testing.T, networkName string) (string, testcontainers.Contai
 	return address, broker
 }
 
+const goallessMatch = `{"request": {"method": "GET", "urlPath": "/matches/` + linkedMatch + `"}, "response": {"jsonBody": {
+	"id": "` + linkedMatch + `", "season": "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b", "startsAt": "2025-08-15T19:00:00Z", "status": "FINISHED",
+	"homeTeam": {"id": "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b", "name": "Aurora FC"}, "awayTeam": {"id": "4d5e6f70-8192-43a4-b5c6-d7e8f90a1b2c", "name": "Boreal FC"},
+	"result": {"regularTime": {"home": 0, "away": 0}}}}}`
+
 func startCatalogAndIngestion(t *testing.T, networkName string) {
 	t.Helper()
 
@@ -201,7 +208,8 @@ func startCatalogAndIngestion(t *testing.T, networkName string) {
 	dependencies, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "wiremock"),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: stubs, ContainerFilePath: "/home/wiremock", FileMode: 0o755},
-			testcontainers.ContainerFile{Reader: strings.NewReader(withAGap), ContainerFilePath: "/home/wiremock/__files/events.json", FileMode: 0o644}),
+			testcontainers.ContainerFile{Reader: strings.NewReader(withAGap), ContainerFilePath: "/home/wiremock/__files/events.json", FileMode: 0o644},
+			testcontainers.ContainerFile{Reader: strings.NewReader(goallessMatch), ContainerFilePath: "/home/wiremock/mappings/goalless-match.json", FileMode: 0o644}),
 		network.WithNetworkName([]string{"catalog", "ingestion"}, networkName),
 		testcontainers.WithExposedPorts(httpPort),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/__admin/mappings").WithPort(httpPort)))

@@ -43,6 +43,7 @@ type Producer struct {
 	logger    *slog.Logger
 
 	abandonedAfter time.Duration
+	published      func(domain.ReplayID, int)
 	changed        func(domain.ReplayID, domain.ReplayState)
 
 	stop    context.CancelFunc
@@ -60,16 +61,18 @@ type playback struct {
 }
 
 // New returns a Producer that plays nothing until Resume or Start. It ends a Replay
-// that nobody watched for abandonedAfter, recalls roster, and tells changed, which must not block,
-// each new state of a Replay once the store keeps it.
+// that nobody watched for abandonedAfter, and recalls roster. It tells published the
+// index of each event once the publisher confirms it, and changed each new state of a
+// Replay once the store keeps it. Neither may block.
 func New(matches domain.MatchSource, replays domain.ReplayStore, publisher domain.MatchEventPublisher, audience *domain.Audience, roster *domain.Roster,
-	clock domain.Clock, logger *slog.Logger, abandonedAfter time.Duration, changed func(domain.ReplayID, domain.ReplayState),
+	clock domain.Clock, logger *slog.Logger, abandonedAfter time.Duration,
+	published func(domain.ReplayID, int), changed func(domain.ReplayID, domain.ReplayState),
 ) *Producer {
 	stopped, stop := context.WithCancel(context.Background())
 
 	return &Producer{
 		matches: matches, replays: replays, publisher: publisher, audience: audience, roster: roster, clock: clock, logger: logger,
-		abandonedAfter: abandonedAfter, changed: changed,
+		abandonedAfter: abandonedAfter, published: published, changed: changed,
 		stop: stop, stopped: stopped,
 		playing: map[domain.ReplayID]playback{}, refused: map[domain.ReplayID]struct{}{},
 	}

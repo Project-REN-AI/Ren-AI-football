@@ -138,9 +138,12 @@ func (p *performance) publishRest(ctx, watched context.Context) error {
 			return err
 		}
 
-		if err := p.publish(ctx, watched, p.events[p.replay.Position]); err != nil {
+		event := p.events[p.replay.Position]
+		if err := p.publish(ctx, watched, event); err != nil {
 			return err
 		}
+
+		p.published(p.replay.ID, event.Index)
 
 		if err := p.keep(ctx, next); err != nil {
 			return err

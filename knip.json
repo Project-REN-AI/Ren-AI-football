@@ -11,6 +11,7 @@
     },
     "web": {
       "entry": ["e2e/live-stub/main.ts"],
+      "playwright": { "config": ["playwright*.config.ts"] },
       "ignoreDependencies": ["@fontsource-variable/archivo", "@fontsource-variable/jetbrains-mono"]
     }
   }

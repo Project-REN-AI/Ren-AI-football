@@ -19,6 +19,7 @@
     "test:integration": "vitest run --project integration --passWithNoTests",
     "test:architecture": "vitest run --project architecture",
     "test:e2e": "playwright test",
+    "test:e2e:chain": "bun e2e-chain/main.ts",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {

@@ -48,7 +48,7 @@ function mark(page: Page, title: string): Locator {
 async function watchFromTheStart(page: Page): Promise<LiveStream> {
   await page.goto(`/matches/${MATCH_ID}/replay#${REPLAY_ID}`);
   const stream = await connection(1);
-  stream.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 0, away: 0 } });
+  stream.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 0, away: 0 }, missingEvents: 0 });
   return stream;
 }
 
@@ -132,7 +132,7 @@ test(
     expect(live.creations).toEqual([{ match: MATCH_ID }]);
 
     const first = await connection(1);
-    first.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 0, away: 0 } });
+    first.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 0, away: 0 }, missingEvents: 0 });
     play(first, 1, 5);
     const scoreboard = page.getByRole("status", { name: "Placar" });
     const moments = page.getByRole("list", { name: "Linha do tempo" }).getByRole("listitem");
@@ -143,7 +143,7 @@ test(
     first.drop();
     await expect(page.getByRole("status", { name: "Conexão" })).toHaveText("Reconectando…");
     const second = await connection(2);
-    second.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 1, away: 0 } });
+    second.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 1, away: 0 }, missingEvents: 0 });
     play(second, 5, 7);
 
     await expect(page.getByRole("timer", { name: "Relógio" })).toHaveText("27:30 1º tempo");
@@ -231,5 +231,35 @@ test(
     await expect(button("Encerrar")).toBeFocused();
     await expect(button("Ir para o fim")).toBeVisible();
     expect(live.hosted(REPLAY_ID)).toMatchObject({ state: "ENDED", speed: 10 });
+  },
+);
+
+test(
+  "a fan is warned that a goal is missing, sees it come late in its place, and the warning go",
+  { tag: "@integration" },
+  async ({ page }) => {
+    const stream = await watchFromTheStart(page);
+    const scoreboard = page.getByRole("status", { name: "Placar" });
+    const notice = page.getByRole("status", { name: "Aviso de lacuna" });
+    const moments = page.getByRole("list", { name: "Linha do tempo" }).getByRole("listitem");
+    const start = "Início do 1º tempo1º tempo, 00:00";
+    const card = "Cartão amarelo para Caio Telles (Chelsea FC)1º tempo, 27:30";
+    live.answer(`GET /replays/${REPLAY_ID}/scoreboard?index=7`, { index: 7, home: 1, away: 0 });
+    const [late, ...after] = SYNTHETIC_MATCH.slice(4, 7);
+
+    play(stream, 1, 4);
+    for (const { event } of after) stream.send({ type: "EVENT", event, scoreboard: { home: 0, away: 0 } });
+    await expect(moments).toHaveText([card, start]);
+    await expect(notice).toHaveText("");
+    stream.send({ type: "GAP", missingEvents: 1 });
+    await expect(notice).toHaveText("Falta 1 evento. O Placar e a linha do tempo podem estar incompletos.");
+    await expect(scoreboard).toHaveText("Arsenal FC 0 x 0 Chelsea FC");
+
+    stream.send({ type: "EVENT", ...late });
+    stream.send({ type: "GAP", missingEvents: 0 });
+
+    await expect(notice).toHaveText("");
+    await expect(scoreboard).toHaveText("Arsenal FC 1 x 0 Chelsea FC");
+    await expect(moments).toHaveText([card, `${GOAL}1º tempo, 12:41`, start]);
   },
 );

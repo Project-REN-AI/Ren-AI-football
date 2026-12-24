@@ -5,19 +5,12 @@ package testsupport
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
-// Publication is a MatchEvent and when it was published.
-type Publication struct {
-	Event domain.MatchEvent
-	At    time.Time
-}
-
 type fakePublication struct {
-	Publication
+	domain.Publication
 
 	malformed bool
 }
@@ -48,7 +41,7 @@ func (p *FakeMatchEventPublisher) Publish(ctx context.Context, event domain.Matc
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.append(fakePublication{Publication: Publication{Event: event, At: p.clock.Now()}})
+	p.append(fakePublication{Publication: domain.Publication{Event: event, At: p.clock.Now()}})
 
 	return nil
 }
@@ -59,7 +52,7 @@ func (p *FakeMatchEventPublisher) PublishMalformed(replay domain.ReplayID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.append(fakePublication{Publication: Publication{Event: domain.MatchEvent{Replay: replay}, At: p.clock.Now()}, malformed: true})
+	p.append(fakePublication{Publication: domain.Publication{Event: domain.MatchEvent{Replay: replay}, At: p.clock.Now()}, malformed: true})
 }
 
 func (p *FakeMatchEventPublisher) append(published fakePublication) {
@@ -68,11 +61,11 @@ func (p *FakeMatchEventPublisher) append(published fakePublication) {
 }
 
 // Publications returns what was published of replay, in order.
-func (p *FakeMatchEventPublisher) Publications(replay domain.ReplayID) []Publication {
+func (p *FakeMatchEventPublisher) Publications(replay domain.ReplayID) []domain.Publication {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var published []Publication
+	var published []domain.Publication
 
 	for _, publication := range p.publications {
 		if publication.Event.Replay == replay && !publication.malformed {

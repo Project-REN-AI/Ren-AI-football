@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +39,7 @@ func TestStoresEachEventOnceAndCountsTheRepetitions(t *testing.T) {
 		world.assertStored(t, replay, 1, 2, 3)
 		world.assertStored(t, other, 1)
 		world.assertSettled(t, counts{consumer.Stored: 4, consumer.Repeated: 2})
+		world.assertNotified(t, world.publisher.Publications(replay), world.publisher.Publications(other))
 		world.shutdown(t)
 	})
 }
@@ -54,6 +56,7 @@ func TestDropsTheEventsOfAReplayThatExpiredOrThatNobodyKeeps(t *testing.T) {
 
 		world.assertStored(t, replay)
 		world.assertSettled(t, counts{consumer.Expired: 2})
+		world.assertNotified(t)
 		world.shutdown(t)
 	})
 }
@@ -121,6 +124,8 @@ func TestAnEventIsSettledOnlyOnceItIsStored(t *testing.T) {
 				world.publish(t, replay, 1, 2)
 				world.let(5 * time.Minute)
 
+				world.assertNotified(t)
+
 				if unsettled := world.subscription.Unsettled(); unsettled != 2 || len(world.settled) > 0 {
 					t.Errorf("%d events are unsettled and %v counted, want 2 and none", unsettled, world.settled)
 				}
@@ -134,6 +139,7 @@ func TestAnEventIsSettledOnlyOnceItIsStored(t *testing.T) {
 
 				world.assertStored(t, replay, 1, 2)
 				world.assertSettled(t, counts{consumer.Stored: 2})
+				world.assertNotified(t, world.publisher.Publications(replay))
 				world.shutdown(t)
 			})
 		})
@@ -189,7 +195,7 @@ func TestShutdownGivesUpAtItsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		world := newWorld(t)
 		release := make(chan struct{})
-		stuck := consumer.Start(stuckSubscription{release}, world.replays, world.events, world.clock, slog.New(slog.DiscardHandler), world.observe)
+		stuck := consumer.Start(stuckSubscription{release}, world.replays, world.events, world.clock, slog.New(slog.DiscardHandler), world.notify, world.observe)
 
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -206,7 +212,7 @@ type stuckSubscription struct {
 	release <-chan struct{}
 }
 
-func (s stuckSubscription) Receive(ctx context.Context, _ func(context.Context, domain.MatchEvent) error) error {
+func (s stuckSubscription) Receive(ctx context.Context, _ func(context.Context, domain.Publication) error) error {
 	<-s.release
 
 	return ctx.Err()
@@ -220,6 +226,8 @@ type world struct {
 	events       *testsupport.FakeMatchEventStore
 	log          *bytes.Buffer
 	settled      counts
+	notified     []domain.Publication
+	onNotify     func(domain.Publication)
 	consumer     *consumer.Consumer
 }
 
@@ -243,10 +251,18 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
+func (w *world) notify(_ context.Context, published domain.Publication) {
+	w.notified = append(w.notified, published)
+
+	if w.onNotify != nil {
+		w.onNotify(published)
+	}
+}
+
 func (w *world) observe(_ context.Context, outcome consumer.Outcome) { w.settled[outcome]++ }
 
 func (w *world) start() {
-	w.consumer = consumer.Start(w.subscription, w.replays, w.events, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), w.observe)
+	w.consumer = consumer.Start(w.subscription, w.replays, w.events, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), w.notify, w.observe)
 }
 
 func (w *world) shutdown(t *testing.T) {
@@ -300,4 +316,30 @@ func (w *world) assertSettled(t *testing.T, want counts) {
 	if unsettled := w.subscription.Unsettled(); unsettled != 0 || !maps.Equal(w.settled, want) {
 		t.Errorf("settled %v with %d left, want %v and none", w.settled, unsettled, want)
 	}
+}
+
+func (w *world) assertNotified(t *testing.T, want ...[]domain.Publication) {
+	t.Helper()
+
+	if want := slices.Concat(want...); len(w.notified) != len(want) || len(want) > 0 && !reflect.DeepEqual(w.notified, want) {
+		t.Errorf("notified %v, want %v", w.notified, want)
+	}
+}
+
+func TestAnEventIsNotifiedOnceItIsStoredAndBeforeItIsSettled(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		world := newWorld(t)
+		world.onNotify = func(published domain.Publication) {
+			stored, err := world.events.Contains(t.Context(), published.Event.Replay, published.Event.Index)
+			if unsettled := world.subscription.Unsettled(); err != nil || !stored || unsettled != 1 {
+				t.Errorf("notified with the event stored = %v, %v, and %d unsettled, want it stored and unsettled", stored, err, unsettled)
+			}
+		}
+		world.start()
+		world.publish(t, replay, 1)
+		world.assertNotified(t, world.publisher.Publications(replay))
+		world.shutdown(t)
+	})
 }

@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/kafka"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
@@ -48,6 +49,7 @@ func TestSubscription(t *testing.T) {
 	t.Run("is a MatchEventSubscription", func(t *testing.T) {
 		testsupport.MatchEventSubscriptionContract(t, testsupport.SubscriptionOnBroker{
 			Subscription: subscription,
+			Clock:        clock.System{},
 			Publisher:    publisher,
 			PublishMalformed: func(t *testing.T, replay domain.ReplayID) {
 				t.Helper()
@@ -122,8 +124,8 @@ func TestSubscription(t *testing.T) {
 
 		var settledIn trace.SpanContext
 
-		err := subscription.Receive(receiving, func(ctx context.Context, event domain.MatchEvent) error {
-			if event.Replay == replay {
+		err := subscription.Receive(receiving, func(ctx context.Context, published domain.Publication) error {
+			if published.Event.Replay == replay {
 				settledIn = trace.SpanContextFromContext(ctx)
 
 				stop()
@@ -189,9 +191,9 @@ func receiveIndexes(t *testing.T, subscription *kafka.Subscription, one, other d
 	go func() {
 		defer close(ended)
 
-		_ = subscription.Receive(ctx, func(_ context.Context, event domain.MatchEvent) error {
-			if received, wanted := indexes[event.Replay]; wanted {
-				received <- event.Index
+		_ = subscription.Receive(ctx, func(_ context.Context, published domain.Publication) error {
+			if received, wanted := indexes[published.Event.Replay]; wanted {
+				received <- published.Event.Index
 			}
 
 			return nil

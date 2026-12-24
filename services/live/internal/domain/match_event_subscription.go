@@ -2,7 +2,16 @@
 
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+// Publication is a MatchEvent and when it was published.
+type Publication struct {
+	Event MatchEvent
+	At    time.Time
+}
 
 // MatchEventSubscription is the port that delivers the MatchEvents a
 // MatchEventPublisher keeps, at least once each.
@@ -15,5 +24,5 @@ type MatchEventSubscription interface {
 	// Receive or to the next one, and they come after it. Receive waits for a broker
 	// that is out, and returns the error of ctx a few seconds after ctx is done at
 	// the latest, whether the broker is out or not.
-	Receive(ctx context.Context, settle func(ctx context.Context, event MatchEvent) error) error
+	Receive(ctx context.Context, settle func(ctx context.Context, published Publication) error) error
 }

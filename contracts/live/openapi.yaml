@@ -19,10 +19,10 @@ paths:
       summary: Creates a Replay of one Match.
       description: >-
         Reads the latest version of the events of the Match, and of its freeze frames when it has them, and keeps a
-        Replay of those versions for 24 hours. The Replay starts to publish its events at once. A version that comes
-        later does not change it. When the answer is not 201, no Replay is kept, except that after a 503 the service
-        may keep one that nobody knows: it discards that Replay once the store of the Replays answers again, but plays
-        it if it restarts before that.
+        Replay of those versions for 24 hours. The Replay is created PAUSED and starts to publish its events once
+        someone watches it, by watchReplay. A version that comes later does not change it. When the answer is not 201,
+        no Replay is kept, except that after a 503 the service may keep one that nobody knows: it discards that Replay
+        once the store of the Replays answers again, unless it restarts before that.
       requestBody:
         required: true
         content:
@@ -51,7 +51,7 @@ paths:
                   value:
                     id: 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
                     match: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
-                    state: PLAYING
+                    state: PAUSED
                     speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
@@ -184,6 +184,51 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/DependencyUnavailable"
+  /replays/{id}/stream:
+    get:
+      operationId: watchReplay
+      summary: Opens a WebSocket that shows one Replay as it plays.
+      description: >-
+        The Replay publishes its events only while at least one of these connections is open. Without any it is
+        PAUSED, and after 10 minutes, unless the service was set up with another time, it is ENDED. It is also ENDED,
+        even with a connection open, when it reads its events again, as after a restart of the service, and they no
+        longer translate. The service sends JSON text messages, each one a ReplayMessage: first a SNAPSHOT, then an
+        EVENT for each stored event whose index is larger than after, and then an EVENT for each event as it is stored
+        and a STATE for each change of state. An event may come more than once, and after one of a larger index, whose
+        Scoreboard then no longer counts it: keep the events by their index, and read getReplayScoreboard again. To
+        connect again without losing any, send as after the largest index that has no gap before it. The browser sends
+        nothing: a message from it closes the connection. The service closes it with 1000 when the Replay expires,
+        1001 when the service stops, 1008 when the browser sent a message, 1011 when the service failed, and 1013 when
+        the browser was too slow or the store did not answer. A browser that stops reading loses the connection
+        without any of them. Unless the code is 1000 or 1008, connect again.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: after
+          in: query
+          required: false
+          description: The largest index the browser has without a gap before it; 0 when it has none.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: Origin
+          in: header
+          required: true
+          description: The origin of the web. Unlike the other operations, this one refuses a request without it.
+          schema:
+            type: string
+      responses:
+        "101":
+          description: The WebSocket is open; every message in it is a ReplayMessage.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
   /matches/{id}/replayability:
     get:
       operationId: getMatchReplayability
@@ -280,8 +325,10 @@ components:
           default: 1
     ReplayState:
       type: string
-      enum: [PLAYING, COMPLETED]
-      description: PLAYING has events still to publish; COMPLETED published them all.
+      enum: [PLAYING, PAUSED, COMPLETED, ENDED]
+      description: >-
+        PLAYING publishes its events; PAUSED has events still to publish and publishes none, as when nobody watches
+        it; COMPLETED published them all; ENDED stopped for good before its last event.
     Speed:
       type: integer
       enum: [1, 2, 5, 10, 30]
@@ -374,6 +421,64 @@ components:
         penaltyShootout:
           $ref: "#/components/schemas/Goals"
           description: Goals of the penalty shootout; absent until it starts.
+    RunningScore:
+      type: object
+      description: The Scoreboard at the point the message is about.
+      required: [home, away]
+      additionalProperties: false
+      properties:
+        home:
+          type: integer
+          minimum: 0
+          description: Goals of the home Team, those of the penalty shootout aside.
+        away:
+          type: integer
+          minimum: 0
+          description: Goals of the away Team, those of the penalty shootout aside.
+        penaltyShootout:
+          $ref: "#/components/schemas/Goals"
+          description: Goals of the penalty shootout; absent until it starts.
+    ReplayMessage:
+      description: One message of watchReplay.
+      oneOf:
+        - $ref: "#/components/schemas/ReplaySnapshot"
+        - $ref: "#/components/schemas/ReplayEvent"
+        - $ref: "#/components/schemas/ReplayStateChange"
+    ReplaySnapshot:
+      type: object
+      description: The first message of each connection, with the Scoreboard of every event stored so far.
+      required: [type, state, scoreboard]
+      additionalProperties: false
+      properties:
+        type:
+          const: SNAPSHOT
+        state:
+          $ref: "#/components/schemas/ReplayState"
+        scoreboard:
+          $ref: "#/components/schemas/RunningScore"
+    ReplayEvent:
+      type: object
+      description: A stored event, with the Scoreboard up to it.
+      required: [type, event, scoreboard]
+      additionalProperties: false
+      properties:
+        type:
+          const: EVENT
+        event:
+          $ref: "./match-event.schema.json"
+        scoreboard:
+          $ref: "#/components/schemas/RunningScore"
+    ReplayStateChange:
+      type: object
+      description: >-
+        The new state of the Replay. COMPLETED may come before the last events, which are published but not stored yet.
+      required: [type, state]
+      additionalProperties: false
+      properties:
+        type:
+          const: STATE
+        state:
+          $ref: "#/components/schemas/ReplayState"
     Replayability:
       type: object
       required: [replayable]

@@ -4,7 +4,7 @@
 
 ## Quando ocorre
 
-`GET /replays/{id}`, no serviço `live`, recebeu um id que nenhum Replay tem. O Replay nunca existiu ou expirou: ele deixa de existir 24 h depois de criado.
+`GET /replays/{id}`, ou uma das rotas abaixo dela, no serviço `live`, recebeu um id que nenhum Replay tem. O Replay nunca existiu ou expirou: ele deixa de existir 24 h depois de criado.
 
 ## O que o cliente deve fazer
 

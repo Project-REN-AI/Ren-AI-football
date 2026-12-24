@@ -34,7 +34,7 @@ func TestCreateKeepsAReplayOfTheLatestReadingForOneDay(t *testing.T) {
 	want := domain.Replay{
 		ID:          "00000000-0000-4000-8000-000000000001",
 		Match:       match,
-		State:       domain.ReplayPlaying,
+		State:       domain.ReplayPaused,
 		Speed:       10,
 		TotalEvents: 3,
 		Reading:     reading,

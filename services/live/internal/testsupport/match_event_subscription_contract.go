@@ -21,12 +21,13 @@ const (
 
 var errNotSettled = errors.New("the test does not settle the event")
 
-// SubscriptionOnBroker is a domain.MatchEventSubscription, the publisher to the
-// same broker, how a test stops and starts that broker and publishes, where the
+// SubscriptionOnBroker is a domain.MatchEventSubscription, the clock and the
+// publisher of the same broker, how a test stops and starts that broker and publishes, where the
 // events of a Replay go, a message that is no MatchEvent, and a new Replay that
 // such a message of another does not hold.
 type SubscriptionOnBroker struct {
 	Subscription     domain.MatchEventSubscription
+	Clock            domain.Clock
 	Publisher        domain.MatchEventPublisher
 	PublishMalformed func(t *testing.T, replay domain.ReplayID)
 	ReplayApartFrom  func(t *testing.T, replay domain.ReplayID) domain.ReplayID
@@ -49,6 +50,21 @@ func MatchEventSubscriptionContract(t *testing.T, on SubscriptionOnBroker) {
 		on.publish(t, passEvent(replay, 1))
 		receiving.await(t, replay, 1)
 		receiving.end(t)
+	})
+
+	t.Run("tells when each event was published", func(t *testing.T) {
+		replay := ids.NewReplayID()
+		earliest := on.Clock.Now().Truncate(time.Millisecond)
+		on.publish(t, passEvent(replay, 1))
+		latest := on.Clock.Now()
+
+		receiving := receive(t, on.Subscription, nil)
+		receiving.await(t, replay, 1)
+		receiving.end(t)
+
+		if at := receiving.publishedAt[len(receiving.publishedAt)-1]; at.Before(earliest) || at.After(latest) || at.Location() != time.UTC {
+			t.Errorf("published at %v, want an instant in UTC from %v to %v", at, earliest, latest)
+		}
 	})
 
 	t.Run("delivers the events of each Replay in order, repetitions included", func(t *testing.T) {
@@ -150,6 +166,8 @@ type receiving struct {
 
 	mu       sync.Mutex
 	received map[domain.ReplayID][]int
+
+	publishedAt []time.Time
 }
 
 func receive(t *testing.T, subscription domain.MatchEventSubscription, refuses func(domain.MatchEvent) bool) *receiving {
@@ -161,9 +179,12 @@ func receive(t *testing.T, subscription domain.MatchEventSubscription, refuses f
 	go func() {
 		defer close(r.ended)
 
-		r.err = subscription.Receive(ctx, func(ctx context.Context, event domain.MatchEvent) error {
+		r.err = subscription.Receive(ctx, func(ctx context.Context, published domain.Publication) error {
+			event := published.Event
+
 			r.mu.Lock()
 			r.received[event.Replay] = append(r.received[event.Replay], event.Index)
+			r.publishedAt = append(r.publishedAt, published.At)
 			r.mu.Unlock()
 
 			if refuses != nil && refuses(event) {

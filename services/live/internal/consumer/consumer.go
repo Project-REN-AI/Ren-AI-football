@@ -26,7 +26,8 @@ const (
 
 // Consumer stores each MatchEvent of a subscription until its Replay expires,
 // and only then settles it, as services/live/spec/IdempotentConsumer.tla
-// describes. A store that is out holds the events until it is back. Shutdown
+// describes. It tells who watches the Replay of every event stored, repeated or
+// not, before it settles it. A store that is out holds the events until it is back. Shutdown
 // stops it.
 type Consumer struct {
 	subscription domain.MatchEventSubscription
@@ -34,20 +35,22 @@ type Consumer struct {
 	events       domain.MatchEventStore
 	clock        domain.Clock
 	logger       *slog.Logger
+	notify       func(ctx context.Context, published domain.Publication)
 	observe      func(ctx context.Context, outcome Outcome)
 
 	stop    context.CancelFunc
 	stopped chan struct{}
 }
 
-// Start returns a Consumer that already receives. It tells observe the Outcome of
-// each event it settles.
+// Start returns a Consumer that already receives. It hands each event the store has
+// to notify, which must not block, and tells observe the Outcome of each one it
+// settles.
 func Start(subscription domain.MatchEventSubscription, replays domain.ReplayStore, events domain.MatchEventStore, clock domain.Clock,
-	logger *slog.Logger, observe func(ctx context.Context, outcome Outcome),
+	logger *slog.Logger, notify func(ctx context.Context, published domain.Publication), observe func(ctx context.Context, outcome Outcome),
 ) *Consumer {
 	ctx, stop := context.WithCancel(context.Background())
 	c := &Consumer{
-		subscription: subscription, replays: replays, events: events, clock: clock, logger: logger, observe: observe,
+		subscription: subscription, replays: replays, events: events, clock: clock, logger: logger, notify: notify, observe: observe,
 		stop: stop, stopped: make(chan struct{}),
 	}
 
@@ -75,10 +78,14 @@ func (c *Consumer) Shutdown(ctx context.Context) error {
 	}
 }
 
-func (c *Consumer) settle(ctx context.Context, event domain.MatchEvent) error {
-	outcome, err := c.store(ctx, event)
+func (c *Consumer) settle(ctx context.Context, published domain.Publication) error {
+	outcome, err := c.store(ctx, published.Event)
 	if err != nil {
 		return err
+	}
+
+	if outcome != Expired {
+		c.notify(ctx, published)
 	}
 
 	c.observe(ctx, outcome)

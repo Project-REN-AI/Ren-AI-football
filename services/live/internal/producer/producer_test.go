@@ -8,7 +8,9 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,7 +26,8 @@ const (
 
 	firstReplay domain.ReplayID = "00000000-0000-4000-8000-000000000001"
 
-	tick = 100 * time.Millisecond
+	tick     = 100 * time.Millisecond
+	patience = 10 * time.Minute
 )
 
 func TestPublishesInTheOrderOfTheIndexAtTheRhythmOfTheMatch(t *testing.T) {
@@ -332,9 +335,43 @@ func TestStopsAReplayThatCannotGoOn(t *testing.T) {
 
 				world.assertPublishedOnce(t, id, 1)
 				world.assertLogged(t, "replay stopped", tt.want)
+				world.assertTold(t, id, domain.ReplayPlaying, domain.ReplayEnded)
+
+				if active, err := world.store.Active(t.Context()); err != nil || len(active) > 0 {
+					t.Errorf("Active() = %v, %v, want none left without anyone to play it", active, err)
+				}
 			})
 		})
 	}
+}
+
+func TestTheCauseThatStopsAReplayIsLoggedEvenWithTheStoreOut(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		world := newWorld(t, everySecond(3)...)
+		id := world.create(t, domain.RealTime)
+		world.let(tick)
+		world.shutdown(t)
+
+		world.matches.SpoilEvents(t, match)
+		world.matches.Stop(t)
+		world.restart(t)
+		world.store.Stop()
+		world.matches.Start(t)
+		world.let(time.Minute)
+
+		world.assertLogged(t, "replay stopped", "unknown type")
+		world.assertLogged(t, "save the progress of the replay", "the dependency is out")
+
+		world.store.Start()
+		world.let(time.Minute)
+		world.assertProgress(t, id, domain.ReplayEnded, 1)
+
+		if logged := strings.Count(world.log.String(), "replay stopped"); logged != 1 {
+			t.Errorf("the cause was logged %d times, want once:\n%s", logged, world.log)
+		}
+	})
 }
 
 func TestShutdownKeepsThePositionOfTheEventTheBrokerConfirmsMeanwhile(t *testing.T) {
@@ -342,7 +379,7 @@ func TestShutdownKeepsThePositionOfTheEventTheBrokerConfirmsMeanwhile(t *testing
 
 	synctest.Test(t, func(t *testing.T) {
 		world := newWorld(t, everySecond(3)...)
-		world.producer = producer.New(world.matches, world.store, confirmsLate{world.publisher}, world.clock, slog.New(slog.DiscardHandler))
+		world.produceWith(confirmsLate{world.publisher})
 		id := world.create(t, domain.RealTime)
 		synctest.Wait()
 
@@ -369,7 +406,7 @@ func TestShutdownGivesUpWaitingWhenItsContextIsDone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stuck := &stuckPublisher{release: make(chan struct{})}
 		world := newWorld(t, everySecond(1)...)
-		world.producer = producer.New(world.matches, world.store, stuck, world.clock, slog.New(slog.DiscardHandler))
+		world.produceWith(stuck)
 		world.create(t, domain.RealTime)
 		synctest.Wait()
 
@@ -402,6 +439,11 @@ type world struct {
 	producer  *producer.Producer
 	ids       *testsupport.FakeReplayIDGenerator
 	log       *bytes.Buffer
+	audience  *domain.Audience
+	leave     map[domain.ReplayID]func()
+
+	mu   sync.Mutex
+	told map[domain.ReplayID][]domain.ReplayState
 }
 
 func newWorld(t *testing.T, times ...testsupport.EventTime) *world {
@@ -415,6 +457,8 @@ func newWorld(t *testing.T, times ...testsupport.EventTime) *world {
 		publisher: testsupport.NewFakeMatchEventPublisher(clock),
 		ids:       &testsupport.FakeReplayIDGenerator{},
 		log:       &bytes.Buffer{},
+		leave:     map[domain.ReplayID]func(){},
+		told:      map[domain.ReplayID][]domain.ReplayState{},
 	}
 	world.matches.Link(t, match, player)
 	world.matches.IngestEventsAt(t, match, times...)
@@ -427,9 +471,43 @@ func newWorld(t *testing.T, times ...testsupport.EventTime) *world {
 func (w *world) restart(t *testing.T) {
 	t.Helper()
 
-	w.producer = producer.New(w.matches, w.store, w.publisher, w.clock, slog.New(slog.NewTextHandler(w.log, nil)))
+	w.audience = domain.NewAudience(w.clock)
+	for id := range w.leave {
+		w.watch(id)
+	}
+
+	w.produceWith(w.publisher)
 	w.producer.Resume()
 	synctest.Wait()
+}
+
+func (w *world) produceWith(publisher domain.MatchEventPublisher) {
+	w.producer = producer.New(w.matches, w.store, publisher, w.audience, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), patience,
+		func(id domain.ReplayID, state domain.ReplayState) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+
+			w.told[id] = append(w.told[id], state)
+		})
+}
+
+func (w *world) watch(id domain.ReplayID) { w.leave[id] = w.audience.Join(id) }
+
+func (w *world) stopWatching(id domain.ReplayID) {
+	w.leave[id]()
+	delete(w.leave, id)
+	synctest.Wait()
+}
+
+func (w *world) assertTold(t *testing.T, id domain.ReplayID, want ...domain.ReplayState) {
+	t.Helper()
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if !slices.Equal(w.told[id], want) {
+		t.Errorf("told the states %v, want %v", w.told[id], want)
+	}
 }
 
 func (w *world) shutdown(t *testing.T) {
@@ -447,6 +525,15 @@ func (w *world) shutdown(t *testing.T) {
 }
 
 func (w *world) create(t *testing.T, speed domain.Speed) domain.ReplayID {
+	t.Helper()
+
+	id := w.createUnwatched(t, speed)
+	w.watch(id)
+
+	return id
+}
+
+func (w *world) createUnwatched(t *testing.T, speed domain.Speed) domain.ReplayID {
 	t.Helper()
 
 	replay, err := w.replays().Create(t.Context(), match, speed)

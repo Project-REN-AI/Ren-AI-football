@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +66,7 @@ func TestReadinessAnswersWithinTheProbeTimeoutWhenTheDependencyHangs(t *testing.
 		started := time.Now()
 		response := httptest.NewRecorder()
 
-		httpapi.NewHandler(hangingCheck{}, newWorld().replays(), access, slog.New(slog.DiscardHandler)).
+		httpapi.NewHandler(hangingCheck{}, newWorld().replays(), unwatched, access, slog.New(slog.DiscardHandler)).
 			ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
 
 		if elapsed := time.Since(started); response.Code != http.StatusServiceUnavailable || elapsed >= composeProbeTimeout {
@@ -102,6 +103,11 @@ func TestWrongMethodIsAMethodNotAllowedProblemWithAllow(t *testing.T) {
 	if got.allow != "GET, HEAD" {
 		t.Errorf("Allow = %q, want %q", got.allow, "GET, HEAD")
 	}
+}
+
+func unwatched(w http.ResponseWriter, _ *http.Request, id domain.ReplayID, after int) {
+	w.WriteHeader(http.StatusSwitchingProtocols)
+	_, _ = fmt.Fprintf(w, "%s after %d", id, after)
 }
 
 type hangingCheck struct{}
@@ -147,7 +153,7 @@ func send(t *testing.T, readiness domain.ReadinessCheck, world *world, request *
 	}
 
 	recorder := httptest.NewRecorder()
-	signals.Instrument(httpapi.NewHandler(readiness, world.replays(), access, signals.Logger())).ServeHTTP(recorder, request)
+	signals.Instrument(httpapi.NewHandler(readiness, world.replays(), unwatched, access, signals.Logger())).ServeHTTP(recorder, request)
 
 	got := exchange{
 		status:      recorder.Code,

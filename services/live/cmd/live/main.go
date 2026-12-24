@@ -35,6 +35,7 @@ const (
 	contractsDirVariable   = "CONTRACTS_DIR"
 	webOriginVariable      = "WEB_ORIGIN"
 	hostsVariable          = "LIVE_HOSTS"
+	abandonedVariable      = "REPLAY_ABANDONED_AFTER"
 )
 
 func main() {
@@ -86,7 +87,7 @@ func run() error {
 		Subscription: subscription,
 		Clock:        clock.System{},
 		IDs:          identity.Random{},
-	}, settings.access)
+	}, settings.service)
 	if err != nil {
 		return err
 	}
@@ -127,19 +128,24 @@ type settings struct {
 	catalogURL     string
 	ingestionURL   string
 	contractsDir   string
-	access         app.Access
+	service        app.Settings
 }
 
 func readSettings() (settings, error) {
-	var missing []error
+	var refused []error
 
 	read := func(variable string) string {
 		value := os.Getenv(variable)
 		if value == "" {
-			missing = append(missing, fmt.Errorf("%s is not set", variable))
+			refused = append(refused, fmt.Errorf("%s is not set", variable))
 		}
 
 		return value
+	}
+
+	abandonedAfter, err := positiveDuration(abandonedVariable, app.DefaultAbandonedAfter)
+	if err != nil {
+		refused = append(refused, err)
 	}
 
 	configured := settings{
@@ -148,10 +154,27 @@ func readSettings() (settings, error) {
 		catalogURL:     read(catalogURLVariable),
 		ingestionURL:   read(ingestionURLVariable),
 		contractsDir:   read(contractsDirVariable),
-		access:         app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
+		service: app.Settings{
+			Access:         app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
+			AbandonedAfter: abandonedAfter,
+		},
 	}
 
-	return configured, errors.Join(missing...)
+	return configured, errors.Join(refused...)
+}
+
+func positiveDuration(variable string, fallback time.Duration) (time.Duration, error) {
+	value := os.Getenv(variable)
+	if value == "" {
+		return fallback, nil
+	}
+
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration <= 0 {
+		return 0, fmt.Errorf("%s must be a duration longer than zero, such as 10m", variable)
+	}
+
+	return duration, nil
 }
 
 func listed(value string) []string {

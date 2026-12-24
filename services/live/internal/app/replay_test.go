@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/app"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
@@ -23,7 +25,7 @@ const (
 	replayTimeout                = 10 * time.Second
 )
 
-func TestAReplayPublishesAsSoonAsItIsCreatedAndCompletesAcrossARestart(t *testing.T) {
+func TestAReplayPublishesOnceItIsWatchedAndCompletesAcrossARestart(t *testing.T) {
 	t.Parallel()
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
@@ -44,15 +46,21 @@ func TestAReplayPublishesAsSoonAsItIsCreatedAndCompletesAcrossARestart(t *testin
 
 	first := start(t, ports)
 	created := request(t, first, http.MethodPost, "/replays", fmt.Sprintf(`{"match": %q, "speed": 30}`, linkedMatch))
+	awaitReplay(t, first, publisher, created.ID, "PAUSED", 0)
+
+	watched := watch(t, serveOnPipe(t, first), created.ID, "")
 	awaitReplay(t, first, publisher, created.ID, "PLAYING", 1)
 
 	if err := first.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
 
+	watched.expectClosed(t, websocket.StatusGoingAway)
+
 	second := start(t, ports)
 	t.Cleanup(func() { _ = second.Shutdown(context.WithoutCancel(t.Context())) })
 
+	watch(t, serveOnPipe(t, second), created.ID, "?after=1")
 	testsupport.Eventually(t, replayTimeout, func(context.Context) error {
 		clock.Advance(time.Second)
 
@@ -117,7 +125,7 @@ type replayAnswer struct {
 func start(t *testing.T, ports app.Ports) *app.Service {
 	t.Helper()
 
-	svc, err := app.New(t.Context(), io.Discard, ports, access)
+	svc, err := app.New(t.Context(), io.Discard, ports, settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

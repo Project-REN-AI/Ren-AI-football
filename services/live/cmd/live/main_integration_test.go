@@ -109,6 +109,28 @@ func TestServiceRefusesToStartWithoutItsSettings(t *testing.T) {
 	}
 }
 
+func TestServiceRefusesAnAbandonmentThatIsNoTime(t *testing.T) {
+	t.Parallel()
+
+	binary := buildLinuxBinary(t, false)
+
+	for _, value := range []string{"10", "0s", "-1m", "soon"} {
+		command := exec.CommandContext(t.Context(), binary)
+		command.Env = []string{"REPLAY_ABANDONED_AFTER=" + value}
+
+		for variable, setting := range settings {
+			command.Env = append(command.Env, variable+"="+setting)
+		}
+
+		output, err := command.CombinedOutput()
+
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "REPLAY_ABANDONED_AFTER must be a duration") {
+			t.Errorf("service with %q = %v, want exit 1 naming the variable:\n%s", value, err, output)
+		}
+	}
+}
+
 func expect(t *testing.T, url string, wantStatus int, wantBody string) {
 	t.Helper()
 

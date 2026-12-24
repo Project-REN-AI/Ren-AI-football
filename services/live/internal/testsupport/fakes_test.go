@@ -91,10 +91,12 @@ func TestFakeMatchEventPublisher(t *testing.T) {
 func TestFakeMatchEventSubscription(t *testing.T) {
 	t.Parallel()
 
-	publisher := testsupport.NewFakeMatchEventPublisher(testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)))
+	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
+	publisher := testsupport.NewFakeMatchEventPublisher(clock)
 
 	testsupport.MatchEventSubscriptionContract(t, testsupport.SubscriptionOnBroker{
 		Subscription:     testsupport.NewFakeMatchEventSubscription(publisher),
+		Clock:            clock,
 		Publisher:        publisher,
 		PublishMalformed: func(_ *testing.T, replay domain.ReplayID) { publisher.PublishMalformed(replay) },
 		ReplayApartFrom:  func(*testing.T, domain.ReplayID) domain.ReplayID { return "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b" },

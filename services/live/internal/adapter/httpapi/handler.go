@@ -25,20 +25,25 @@ func HealthPaths() []string {
 	return []string{livenessPath, readinessPath}
 }
 
-// NewHandler serves replays, as contracts/live/openapi.yaml describes, to who
-// has access, and the health probes to anyone. It answers every error, unknown
+// Stream sends, over the WebSocket it upgrades r to, the events of the Replay with
+// id after the index after. It answers every r with a valid handshake.
+type Stream func(w http.ResponseWriter, r *http.Request, id domain.ReplayID, after int)
+
+// NewHandler serves replays and the stream of each, as contracts/live/openapi.yaml
+// describes, to who has access, and the health probes to anyone. It answers every error, unknown
 // routes and wrong methods included, with a Problem, logging the causes it
 // hides to logger. The liveness probe always answers 200; the readiness one
 // answers 200 while readiness passes and 503 otherwise.
-func NewHandler(readiness domain.ReadinessCheck, replays *domain.Replays, access Access, logger *slog.Logger) http.Handler {
+func NewHandler(readiness domain.ReadinessCheck, replays *domain.Replays, stream Stream, access Access, logger *slog.Logger) http.Handler {
 	problems := problem.NewWriter(logger)
-	routes := replayRoutes{replays: replays, problems: problems}
+	routes := replayRoutes{replays: replays, stream: stream, problems: problems}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /replays", routes.create)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}", routes.get)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}/events", routes.events)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}/scoreboard", routes.scoreboard)
+	mux.HandleFunc("GET /replays/{"+idParameter+"}/stream", routes.watch)
 	mux.HandleFunc("GET /matches/{"+idParameter+"}/replayability", routes.replayability)
 	mux.HandleFunc("GET "+livenessPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

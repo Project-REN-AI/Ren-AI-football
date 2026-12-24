@@ -49,7 +49,7 @@ const (
 	replayDeadline    = time.Minute
 )
 
-func TestAServiceKilledBetweenTheConfirmationAndThePositionPublishesEveryEvent(t *testing.T) {
+func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(t *testing.T) {
 	t.Parallel()
 
 	private, err := network.New(t.Context())
@@ -81,7 +81,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionPublishesEveryEvent(t
 	awaitProgress(t, store, id, domain.ReplayPlaying, beforeTheGap)
 	nodetool(t, database, "disablebinary")
 
-	published := awaitIndexes(t, broker, beforeTheGap+1)
+	published, _ := awaitMessages(t, broker, beforeTheGap+1)
 	kill(t, service)
 	nodetool(t, database, "enablebinary")
 
@@ -98,9 +98,30 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionPublishesEveryEvent(t
 	awaitProgress(t, store, id, domain.ReplayCompleted, totalEvents)
 
 	want := []int{1, 2, 3, 4, 4, 5, 6, 7, 8}
-	if got := awaitIndexes(t, broker, len(want)); !slices.Equal(got, want) {
+	got, contents := awaitMessages(t, broker, len(want))
+	if !slices.Equal(got, want) {
 		t.Errorf("the topic has the indexes %v, want %v", got, want)
 	}
+
+	expectStored(t, service, id, contents)
+}
+
+func expectStored(t *testing.T, service *testcontainers.DockerContainer, id domain.ReplayID, contents map[int][]byte) {
+	t.Helper()
+
+	endpoint, err := service.PortEndpoint(t.Context(), httpPort, "http")
+	if err != nil {
+		t.Fatalf("resolve endpoint: %v", err)
+	}
+
+	items := make([]string, 0, len(contents))
+	for _, index := range slices.Sorted(maps.Keys(contents)) {
+		items = append(items, string(contents[index]))
+	}
+
+	path := endpoint + "/replays/" + string(id)
+	expect(t, path+"/events", http.StatusOK, `{"items":[`+strings.Join(items, ",")+`]}`)
+	expect(t, fmt.Sprintf("%s/scoreboard?index=%d", path, totalEvents), http.StatusOK, fmt.Sprintf(`{"index":%d,"home":1,"away":0}`, totalEvents))
 }
 
 func startKafka(t *testing.T, networkName string) string {
@@ -245,7 +266,7 @@ func awaitProgress(t *testing.T, store *cassandra.ReplayStore, id domain.ReplayI
 	})
 }
 
-func awaitIndexes(t *testing.T, broker string, count int) []int {
+func awaitMessages(t *testing.T, broker string, count int) ([]int, map[int][]byte) {
 	t.Helper()
 
 	consumer, err := kgo.NewClient(kgo.SeedBrokers(broker), kgo.ConsumeTopics(eventsTopic))
@@ -279,7 +300,7 @@ func awaitIndexes(t *testing.T, broker string, count int) []int {
 		})
 	}
 
-	return indexes
+	return indexes, contents
 }
 
 func indexOf(t *testing.T, record *kgo.Record) int {

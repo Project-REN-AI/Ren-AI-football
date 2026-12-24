@@ -307,6 +307,11 @@ jobs:
         timeout-minutes: 10
         run: c4 --check smoke --kind test -- "uv run --directory $TARGET_PATH --locked pytest -n 0 -m smoke"
 
+      - if: ${{ matrix.target.name == 'live' }}
+        name: smoke (StatsBomb Open Data)
+        timeout-minutes: 10
+        run: c4 --check smoke --kind test -- "go -C $TARGET_PATH test -count=1 -tags smoke ./smoke"
+
       - if: ${{ hashFiles(format('{0}/Dockerfile', matrix.target.path)) != '' }}
         name: image build
         timeout-minutes: 10

@@ -90,8 +90,8 @@ func TestPublisher(t *testing.T) {
 			t.Errorf("message = %s: %s, want %s: %s", got[0].Key, got[0].Value, event.Replay, value)
 		}
 
-		if want := []kgo.RecordHeader{{Key: "index", Value: []byte("12")}}; !reflect.DeepEqual(got[0].Headers, want) {
-			t.Errorf("headers = %v, want %v", got[0].Headers, want)
+		if headers := got[0].Headers; len(headers) != 2 || !reflect.DeepEqual(headers[0], kgo.RecordHeader{Key: "index", Value: []byte("12")}) || headers[1].Key != "traceparent" {
+			t.Errorf("headers = %v, want the index 12 and a traceparent", headers)
 		}
 	})
 
@@ -147,7 +147,7 @@ func TestPublisher(t *testing.T) {
 }
 
 func eventOf(replay domain.ReplayID, index int) domain.MatchEvent {
-	return domain.MatchEvent{Replay: replay, Index: index, TotalEvents: 12, Period: 1, Type: domain.EventPressure, Team: domain.SideHome}
+	return domain.MatchEvent{Replay: replay, Index: index, TotalEvents: 12, Period: 1, Type: domain.EventPeriodStart, Team: domain.SideHome}
 }
 
 func publish(t *testing.T, publisher *kafka.Publisher, event domain.MatchEvent) {
@@ -225,6 +225,8 @@ func startBroker(t *testing.T) *broker {
 			"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
 			"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "1",
 			"KAFKA_HEAP_OPTS":                                "-Xms384m -Xmx384m",
+			"KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS":          "2000",
+			"KAFKA_LOG_INITIAL_TASK_DELAY_MS":                "1000",
 		}),
 		testcontainers.WithExposedPorts("9092/tcp"),
 		testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
@@ -331,7 +333,7 @@ func (b *broker) expectTopic(t *testing.T) {
 		}
 	}
 
-	want := map[string]string{"cleanup.policy": "delete", "retention.ms": "86400000", "min.insync.replicas": "1"}
+	want := map[string]string{"cleanup.policy": "delete", "retention.ms": "86400000", "segment.ms": "3600000", "min.insync.replicas": "1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("configs of the topic = %v, want %v", got, want)
 	}

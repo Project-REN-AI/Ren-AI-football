@@ -76,14 +76,17 @@ var access = app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"exa
 
 func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
+	publisher := testsupport.NewFakeMatchEventPublisher(clock)
 
 	return app.Ports{
-		Readiness: readiness,
-		Matches:   testsupport.NewFakeMatchSource(),
-		Replays:   testsupport.NewFakeReplayStore(clock),
-		Publisher: testsupport.NewFakeMatchEventPublisher(clock),
-		Clock:     clock,
-		IDs:       &testsupport.FakeReplayIDGenerator{},
+		Readiness:    readiness,
+		Matches:      testsupport.NewFakeMatchSource(),
+		Replays:      testsupport.NewFakeReplayStore(clock),
+		Events:       testsupport.NewFakeMatchEventStore(clock),
+		Publisher:    publisher,
+		Subscription: testsupport.NewFakeMatchEventSubscription(publisher),
+		Clock:        clock,
+		IDs:          &testsupport.FakeReplayIDGenerator{},
 	}
 }
 

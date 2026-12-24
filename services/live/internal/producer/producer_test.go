@@ -458,7 +458,7 @@ func (w *world) create(t *testing.T, speed domain.Speed) domain.ReplayID {
 }
 
 func (w *world) replays() *domain.Replays {
-	return domain.NewReplays(w.matches, w.store, w.clock, w.ids,
+	return domain.NewReplays(w.matches, w.store, testsupport.NewFakeMatchEventStore(w.clock), w.clock, w.ids,
 		domain.ReplayPlayer{Start: w.producer.Start, Discard: w.producer.Discard})
 }
 

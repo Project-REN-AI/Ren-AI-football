@@ -8,10 +8,11 @@ import (
 )
 
 // Replays creates and reads the Replays of the Matches of a MatchSource, kept
-// in a ReplayStore.
+// in a ReplayStore, and reads their events from a MatchEventStore.
 type Replays struct {
 	source MatchSource
 	store  ReplayStore
+	events MatchEventStore
 	clock  Clock
 	ids    ReplayIDGenerator
 	player ReplayPlayer
@@ -26,9 +27,9 @@ type ReplayPlayer struct {
 }
 
 // NewReplays returns the Replays of the Matches of source, kept in store and
-// played by player.
-func NewReplays(source MatchSource, store ReplayStore, clock Clock, ids ReplayIDGenerator, player ReplayPlayer) *Replays {
-	return &Replays{source: source, store: store, clock: clock, ids: ids, player: player}
+// played by player, whose events shown so far are in events.
+func NewReplays(source MatchSource, store ReplayStore, events MatchEventStore, clock Clock, ids ReplayIDGenerator, player ReplayPlayer) *Replays {
+	return &Replays{source: source, store: store, events: events, clock: clock, ids: ids, player: player}
 }
 
 // Create keeps, starts and returns a new Replay of match at speed, from the latest
@@ -62,6 +63,32 @@ func (r *Replays) Create(ctx context.Context, match MatchID, speed Speed) (Repla
 // Get returns the Replay with id, or a DomainError of ReplayNotFoundCode.
 func (r *Replays) Get(ctx context.Context, id ReplayID) (Replay, error) {
 	return r.store.Get(ctx, id)
+}
+
+// Events returns, in the order of their index, the first limit events the Replay
+// with id has shown whose index is from first to last, both included, or a
+// DomainError of ReplayNotFoundCode.
+func (r *Replays) Events(ctx context.Context, id ReplayID, first, last, limit int) ([]MatchEvent, error) {
+	if _, err := r.store.Get(ctx, id); err != nil {
+		return nil, err
+	}
+
+	return r.events.Events(ctx, id, first, last, limit)
+}
+
+// ScoreboardAt returns the Scoreboard at the event of index of the Replay with id,
+// from the events it has shown, or a DomainError of ReplayNotFoundCode.
+func (r *Replays) ScoreboardAt(ctx context.Context, id ReplayID, index int) (Scoreboard, error) {
+	if _, err := r.store.Get(ctx, id); err != nil {
+		return Scoreboard{}, err
+	}
+
+	events, err := r.events.ScoreboardEvents(ctx, id, index)
+	if err != nil {
+		return Scoreboard{}, err
+	}
+
+	return ScoreboardAt(index, events), nil
 }
 
 // Replayable tells whether match has what a Replay reads, without reading its

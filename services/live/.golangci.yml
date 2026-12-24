@@ -5,6 +5,7 @@ run:
   build-tags:
     - integration
     - architecture
+    - smoke
 
 linters:
   default: standard

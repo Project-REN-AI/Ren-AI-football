@@ -66,6 +66,13 @@ Cada tópico (`0` é o principal; `1`, `2` e `3` são os de retry) tem o própri
 | `failed` | `SendToDeadLetters`: esgotou o último retry e o Kafka aceitou | `settled` |
 | `settled` | `CommitOffset` | próxima mensagem |
 
+Até o #357, que cria os tópicos de retry e a DLQ, o consumidor (`internal/consumer` e `internal/adapter/kafka`) tem só o laço do tópico principal e se afasta da tabela em dois passos. Nenhum deles confirma o offset:
+
+- **Falha da Cassandra:** em vez de `SendToNextRetry`, ele refaz no lugar até ela responder, com espera de 1 s a 30 s. É a variante `RetryInPlace`, cujo progresso depende de a Cassandra voltar.
+- **Fora do schema:** em vez de `SendToDeadLetters`, ele segura só a partição da mensagem e a relê a cada 15 s, até a mensagem sair do tópico, em cerca de 25 h: a retenção é de 24 h e só apaga segmentos inteiros, que fecham a cada 1 h.
+
+`NotifyWebSocket` entra com o #356; até lá, o evento gravado vai direto a `settled`.
+
 `Crash` devolve todos os laços a `received` na primeira mensagem não confirmada e interrompe o reprocessamento.
 
 ## O que fica fora do modelo

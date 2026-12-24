@@ -69,6 +69,29 @@ func TestPublishesInTheOrderOfTheIndexAtTheRhythmOfTheMatch(t *testing.T) {
 	}
 }
 
+func TestEachPublicationIsToldEvenIfItsPositionIsNotKept(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		world := newWorld(t, everySecond(3)...)
+		id := world.create(t, domain.RealTime)
+		world.let(tick)
+
+		world.publisher.Stop()
+		world.let(time.Second)
+		world.assertToldPublished(t, id, 1)
+
+		world.store.Stop()
+		world.publisher.Start()
+		world.let(5 * time.Second)
+		world.assertToldPublished(t, id, 1, 2)
+
+		world.store.Start()
+		world.let(time.Minute)
+		world.assertToldPublished(t, id, 1, 2, 3)
+	})
+}
+
 func TestAReplayPlaysUntilItsLastEvent(t *testing.T) {
 	t.Parallel()
 
@@ -447,8 +470,9 @@ type world struct {
 	roster    *domain.Roster
 	leave     map[domain.ReplayID]func()
 
-	mu   sync.Mutex
-	told map[domain.ReplayID][]domain.ReplayState
+	mu        sync.Mutex
+	told      map[domain.ReplayID][]domain.ReplayState
+	published map[domain.ReplayID][]int
 }
 
 func newWorld(t *testing.T, times ...testsupport.EventTime) *world {
@@ -464,6 +488,7 @@ func newWorld(t *testing.T, times ...testsupport.EventTime) *world {
 		log:       &bytes.Buffer{},
 		leave:     map[domain.ReplayID]func(){},
 		told:      map[domain.ReplayID][]domain.ReplayState{},
+		published: map[domain.ReplayID][]int{},
 	}
 	world.matches.Link(t, match, player)
 	world.matches.IngestEventsAt(t, match, times...)
@@ -493,6 +518,12 @@ func (w *world) keepIn(store domain.ReplayStore) { w.produce(w.publisher, store)
 func (w *world) produce(publisher domain.MatchEventPublisher, store domain.ReplayStore) {
 	w.roster = domain.NewRoster(store, w.clock, maxActive)
 	w.producer = producer.New(w.matches, store, publisher, w.audience, w.roster, w.clock, slog.New(slog.NewTextHandler(w.log, nil)), patience,
+		func(id domain.ReplayID, index int) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+
+			w.published[id] = append(w.published[id], index)
+		},
 		func(id domain.ReplayID, state domain.ReplayState) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -517,6 +548,17 @@ func (w *world) assertTold(t *testing.T, id domain.ReplayID, want ...domain.Repl
 
 	if !slices.Equal(w.told[id], want) {
 		t.Errorf("told the states %v, want %v", w.told[id], want)
+	}
+}
+
+func (w *world) assertToldPublished(t *testing.T, id domain.ReplayID, want ...int) {
+	t.Helper()
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if !slices.Equal(w.published[id], want) {
+		t.Errorf("told the publications %v, want %v", w.published[id], want)
 	}
 }
 

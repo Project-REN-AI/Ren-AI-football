@@ -17,8 +17,9 @@ let played = 0;
 
 function greet(stream: LiveStream): void {
   const scoreboard = SYNTHETIC_MATCH[played - 1]?.scoreboard ?? { home: 0, away: 0 };
-  stream.send({ type: "SNAPSHOT", state: server.hosted(REPLAY_ID).state, scoreboard });
+  stream.send({ type: "SNAPSHOT", state: server.hosted(REPLAY_ID).state, scoreboard, missingEvents: 0 });
   for (const event of SYNTHETIC_MATCH.slice(stream.after, played)) stream.send({ type: "EVENT", ...event });
+  stream.send({ type: "GAP", missingEvents: 0 });
   console.log(`watched after ${stream.after}`);
 }
 

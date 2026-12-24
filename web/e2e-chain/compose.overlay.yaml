@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+x-without-telemetry: &without-telemetry
+  otel-lgtm:
+    condition: service_started
+    required: false
+
+x-slow-start: &slow-start
+  interval: 5s
+  retries: 36
+
+services:
+  otel-lgtm:
+    profiles: [telemetry]
+
+  wiremock:
+    profiles: [live]
+    volumes:
+      - ./web/e2e-chain/wiremock/mappings:/home/wiremock/mappings:ro
+      - ./web/e2e-chain/wiremock/__files:/home/wiremock/__files:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/__admin/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  catalog:
+    healthcheck: *slow-start
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
+      FOOTBALL_DATA_API_KEY: synthetic
+      SPRING_APPLICATION_JSON: >-
+        {
+          "football-data": { "base-url": "http://wiremock:8080/football-data" },
+          "catalog-sync": { "competitions": ["SYN"] },
+          "match-link": {
+            "editions": [
+              {
+                "statsbomb-competition": 910000100,
+                "statsbomb-season": 910000200,
+                "competition": "SYN",
+                "year": 2025
+              }
+            ]
+          }
+        }
+    depends_on:
+      <<: *without-telemetry
+      wiremock:
+        condition: service_healthy
+
+  ingestion:
+    healthcheck: *slow-start
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
+      OPEN_DATA_URL: http://wiremock:8080/open-data
+      INGESTION_CONFIG_FILE: /etc/ingestion/config.toml
+    volumes:
+      - ./web/e2e-chain/ingestion.toml:/etc/ingestion/config.toml:ro
+    depends_on: *without-telemetry
+
+  live:
+    healthcheck: *slow-start
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
+    depends_on: *without-telemetry
+
+  web:
+    healthcheck: *slow-start

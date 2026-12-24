@@ -153,8 +153,14 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
   - `live.match.events.consumed` conta os eventos por `outcome`: `stored`, `repeated` ou `expired`, este de Replay que já expirou. Um evento que a Cassandra gravou sem responder a tempo conta como `repeated` quando o retry o grava de novo.
   - `live.match.events.retried` conta os que falharam e foram a um retry, por `topic`, o nome do tópico de retry.
   - `live.match.events.dead.lettered` conta as mensagens que foram à DLQ, por `cause`.
-  - `live.match.events.delivery.duration` mede, em segundos, o atraso entre a primeira publicação e a entrega de cada evento ao vivo a cada conexão, com a espera dos retries incluída; o que o navegador recupera ao se conectar não entra. O trace da publicação segue nos headers até a gravação e a entrega.
+  - `live.match.events.delivery.duration` mede, em segundos, o atraso entre a primeira publicação e a entrega de cada evento ao vivo a cada conexão, com a espera dos retries incluída; o que o navegador recupera ao se conectar, e o que o `live` acha ao reler a Cassandra, não entram. O trace da publicação segue nos headers até a gravação e a entrega.
 - A métrica `live.replays.current.count` traz quantos Replays não expirados há em cada `state`, e só aparece depois que a Cassandra responde pela primeira vez.
+- Quem assiste é avisado quando faltam eventos: a fotografia inicial e cada mensagem `GAP` do WebSocket trazem quantos foram publicados há 5 s ou mais e ainda não estão gravados. A variável opcional `REPLAY_GAP_AFTER` muda esse prazo. Um evento publicado de novo mantém o instante da primeira publicação, mas um reinício do serviço recomeça a contagem. Enquanto falta algum, o `live` relê a Cassandra a cada 10 s e entrega o que ela gravou sem responder.
+- Quando o Replay chega a `COMPLETED` e tem todos os eventos gravados, o `live` compara o Placar com o Resultado, que lê na API pública do `catalog` (`CATALOG_API_BASE_URL`): tempo normal mais prorrogação, e a disputa à parte. Com eventos faltando, compara o que há 90 s depois do fim, prazo que a variável opcional `REPLAY_CHECK_AFTER` muda, e de novo a cada evento gravado depois. Se diverge, o log traz um aviso com o id da Partida, o Placar e o Resultado; se um evento atrasado o corrige, traz outra linha. Um Replay `ENDED` e uma Partida sem Resultado não são conferidos. Com o `catalog` fora, a conferência espera. Um reinício do serviço confere de novo os Replays `COMPLETED` que não expiraram.
+- `CATALOG_API_BASE_URL` é opcional: sem ela, o serviço sobe, avisa no log e não confere nenhum Placar. `REPLAY_GAP_AFTER` e `REPLAY_CHECK_AFTER` aceitam uma duração como `5s` ou `2m`. Um valor inválido em qualquer das três impede a subida.
+- Métricas da lacuna e da conferência:
+  - `live.match.events.missing` traz quantos eventos faltam agora, somados todos os Replays.
+  - `live.scoreboard.divergences.current` traz quantos Replays divergem do Resultado agora, por `match`, o id da Partida. A Partida em que nenhum diverge não aparece.
 - O `live` só atende os endereços de `LIVE_HOSTS` e, do navegador, só a origem de `WEB_ORIGIN`. Por isso, abra o `web` em `http://localhost:3000`, e não em `http://127.0.0.1:3000`.
 
 1. Suba o profile: `docker compose --profile live up -d --build --wait`. A Cassandra leva cerca de um minuto para ficar `healthy`.
@@ -168,3 +174,13 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
 ## Imagens dos testes de integração
 
 Os testes de integração leem a `image` de cada container do `compose.yaml`, sem imagem literal no código. O Postgres é o dos profiles `examples`, `catalog`, `ingestion` e `live`, e a Cassandra, a do `live`. A imagem que só um teste usa, como a base em que os testes do `go-example` e do `live` copiam o binário (`go-example-runtime`) e o WireMock que faz o papel do football-data.org nos testes do `catalog` e o da API do catálogo no E2E do `web` (`wiremock`), fica no profile `test-images`, que não se sobe.
+
+## E2E da cadeia
+
+`bun run --cwd web test:e2e:chain` sobe o profile `live` inteiro e, no navegador, assiste ao Replay de uma Partida sintética. Vê um gol mudar o Placar, volta a antes dele, retorna ao vivo e chega ao fim sem lacuna. Roda na suíte noturna (`nightly.yml`), não no PR, e leva cerca de 2 minutos com as imagens já construídas.
+
+- Precisa das portas `3000`, `8084` e `8085` livres e do Chromium do Playwright: `bun run --cwd web playwright install chromium`.
+- O [`compose.overlay.yaml`](../web/e2e-chain/compose.overlay.yaml) se soma ao `compose.yaml`. Ele sobe o `wiremock` no lugar do football-data.org e do Open Data, aponta o `catalog` e o `ingestion` para ele e deixa o `otel-lgtm` de fora.
+- As respostas do `wiremock` ficam em `web/e2e-chain/wiremock`, com nomes e ids inventados. Nenhum dado real entra ali.
+- O projeto do Compose é `ren-football-chain`, separado do ambiente local. O comando apaga o que sobrou de uma execução anterior e, no fim, os containers e os volumes desta, também quando falha ou é interrompido.
+- Se algo falha, ele sai com `1` depois de imprimir os logs e o estado de todos os containers. A falha vem no fim da saída.

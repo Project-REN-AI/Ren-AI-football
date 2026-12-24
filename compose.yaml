@@ -263,6 +263,7 @@ services:
       CASSANDRA_HOSTS: cassandra
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CATALOG_MANAGEMENT_BASE_URL: http://catalog:8081
+      CATALOG_API_BASE_URL: http://catalog:8080
       INGESTION_API_BASE_URL: http://ingestion:8000
       WEB_ORIGIN: http://localhost:3000
       LIVE_HOSTS: localhost:8085,127.0.0.1:8085

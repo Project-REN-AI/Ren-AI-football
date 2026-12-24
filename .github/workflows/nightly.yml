@@ -323,6 +323,14 @@ jobs:
         env:
           LANGUAGE: ${{ matrix.target.language }}
 
+      - if: ${{ matrix.target.name == 'web' }}
+        name: chain e2e (Compose profile live, data providers stubbed by WireMock)
+        timeout-minutes: 20
+        run: |
+          bun run --cwd "$TARGET_PATH" playwright install --with-deps chromium
+          c4 --check e2e-chain --kind test -- \
+            "bun scripts/rate-limit-retry/main.ts --attempts 2 --delay 30 -- bun run --cwd $TARGET_PATH test:e2e:chain"
+
       - if: ${{ matrix.target.language == 'repository' }}
         name: Install gitleaks, lychee and osv-scanner
         env:
@@ -421,7 +429,7 @@ jobs:
       - if: ${{ always() && github.event_name != 'pull_request' && steps.findings.outputs.count != '0' }}
         id: report
         name: Report findings as issues
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: bun scripts/failure-reporter/main.ts "$RESULT" --new-confirmed "$RUNNER_TEMP/new-confirmed.json"
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

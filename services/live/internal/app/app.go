@@ -18,6 +18,7 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/consumer"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/producer"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/reconciler"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/websocket"
 )
 
@@ -26,6 +27,10 @@ const DefaultAbandonedAfter = domain.AbandonedAfter
 
 // DefaultMaxActiveReplays is the MaxActiveReplays of who does not choose one.
 const DefaultMaxActiveReplays = domain.MaxActiveReplays
+
+const DefaultGapAfter = domain.GapAfter
+
+const DefaultCheckAfter = domain.CheckAfter
 
 // ServiceName names the service in its log lines and telemetry.
 const ServiceName = "live"
@@ -40,14 +45,16 @@ type Service struct {
 	Management http.Handler
 	// Logger writes the service's JSON log lines.
 	Logger *slog.Logger
-	// Shutdown ends the streams and stops the Replays and the storing of their events where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
+	// Shutdown ends the streams and stops the Replays, the storing of their events and their check where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
 	Shutdown func(context.Context) error
 }
 
 // Ports are the adapters the service runs on.
 type Ports struct {
-	Readiness    domain.ReadinessCheck
-	Matches      domain.MatchSource
+	Readiness domain.ReadinessCheck
+	Matches   domain.MatchSource
+	// Results is nil when no Scoreboard is to be checked against the result.
+	Results      domain.MatchResultSource
 	Replays      domain.ReplayStore
 	Events       domain.MatchEventStore
 	Publisher    domain.MatchEventRepublisher
@@ -69,6 +76,12 @@ type Settings struct {
 	// MaxActiveReplays is how many Replays may be active before the service refuses
 	// to create another.
 	MaxActiveReplays int
+	// GapAfter is how long after its publication an event that is not stored counts
+	// as missing.
+	GapAfter time.Duration
+	// CheckAfter is how long after a Replay completed its Scoreboard is checked even
+	// if events are still missing.
+	CheckAfter time.Duration
 }
 
 // New builds the service on ports with settings, starts to store the events
@@ -95,8 +108,22 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		return nil, errors.Join(err, signals.Shutdown(ctx))
 	}
 
+	reconciling := reconciler.New(
+		reconciler.Ports{Replays: ports.Replays, Events: ports.Events, Results: ports.Results, Clock: ports.Clock},
+		reconciler.Settings{GapAfter: settings.GapAfter, CheckAfter: settings.CheckAfter}, signals.Logger())
+	if err := signals.ObserveReconciliation(reconciling.MissingEvents, reconciling.Diverging); err != nil {
+		return nil, errors.Join(err, signals.Shutdown(ctx))
+	}
+
 	audience := domain.NewAudience(ports.Clock)
-	streams := websocket.New(audience, ports.Replays, ports.Events, ports.Clock, signals.Logger(), delivered)
+	streams := websocket.New(audience, ports.Replays, ports.Events, ports.Clock, signals.Logger(), reconciling.Missing, delivered)
+
+	reconciling.Start(reconciler.Observer{
+		GapChanged: streams.GapChanged,
+		Found: func(ctx context.Context, event domain.MatchEvent) {
+			streams.Notify(ctx, domain.Publication{Event: event})
+		},
+	})
 
 	storing := consumer.Start(consumer.Ports{
 		Subscription: ports.Subscription,
@@ -106,8 +133,11 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		DeadLetters:  ports.DeadLetters,
 		Clock:        ports.Clock,
 	}, signals.Logger(), consumer.Observer{
-		Notified: streams.Notify,
-		Settled:  func(ctx context.Context, outcome consumer.Outcome) { counters.Consumed(ctx, string(outcome)) },
+		Notified: func(ctx context.Context, published domain.Publication) {
+			streams.Notify(ctx, published)
+			reconciling.Stored(published.Event.Replay, published.Event.Index)
+		},
+		Settled: func(ctx context.Context, outcome consumer.Outcome) { counters.Consumed(ctx, string(outcome)) },
 		Retried: func(ctx context.Context, stage domain.DeliveryStage) {
 			counters.Retried(ctx, retryTopicPrefix+stage.String())
 		},
@@ -115,7 +145,10 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 	})
 
 	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, audience, roster, ports.Clock, signals.Logger(),
-		settings.AbandonedAfter, streams.StateChanged)
+		settings.AbandonedAfter, reconciling.Published, func(id domain.ReplayID, state domain.ReplayState) {
+			streams.StateChanged(id, state)
+			reconciling.StateChanged(id, state)
+		})
 	publishing.Resume()
 
 	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Events, ports.Clock, ports.IDs, roster,
@@ -129,7 +162,7 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		Management: signals.Instrument(httpapi.NewManagementHandler(deadLetters, signals.Logger())),
 		Logger:     signals.Logger(),
 		Shutdown: func(ctx context.Context) error {
-			return errors.Join(together(ctx, streams.Shutdown, publishing.Shutdown, storing.Shutdown), signals.Shutdown(ctx))
+			return errors.Join(together(ctx, streams.Shutdown, publishing.Shutdown, storing.Shutdown, reconciling.Shutdown), signals.Shutdown(ctx))
 		},
 	}, nil
 }

@@ -1,0 +1,82 @@
+{
+  "mappings": [
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/football-data/competitions/SYN"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "football-data-competition.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/football-data/competitions/SYN/matches"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "football-data-matches.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/open-data/0000000000000000000000000000000000000001/data/competitions.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "open-data-competitions.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/open-data/0000000000000000000000000000000000000001/data/matches/910000100/910000200.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "open-data-matches.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/open-data/0000000000000000000000000000000000000001/data/events/910000300.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "open-data-events.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/open-data/0000000000000000000000000000000000000001/data/lineups/910000300.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "open-data-lineups.json"
+      }
+    }
+  ]
+}

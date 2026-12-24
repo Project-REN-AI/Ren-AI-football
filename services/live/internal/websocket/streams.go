@@ -25,7 +25,7 @@ const (
 
 // Streams sends to each viewer of a Replay the messages ReplayMessage of
 // contracts/live/openapi.yaml describes: what the stores already have, and then
-// what Notify and StateChanged tell. Every open stream is a viewer in the Audience.
+// what Notify, StateChanged and GapChanged tell. Every open stream is a viewer in the Audience.
 // Shutdown ends them all.
 type Streams struct {
 	audience  *domain.Audience
@@ -33,6 +33,7 @@ type Streams struct {
 	events    domain.MatchEventStore
 	clock     domain.Clock
 	logger    *slog.Logger
+	missing   func(id domain.ReplayID) int
 	delivered func(ctx context.Context, publishedAt, deliveredAt time.Time)
 
 	mu       sync.Mutex
@@ -41,13 +42,14 @@ type Streams struct {
 	serving  sync.WaitGroup
 }
 
-// New returns Streams without viewers. They tell delivered when each event that
-// Notify told was published and when a viewer got it.
+// New returns Streams without viewers. They ask missing for the last number of missing
+// events GapChanged was told of a Replay, and tell delivered when each event that
+// Notify told was published and when a viewer got it, if Notify knew the first.
 func New(audience *domain.Audience, replays domain.ReplayStore, events domain.MatchEventStore, clock domain.Clock, logger *slog.Logger,
-	delivered func(ctx context.Context, publishedAt, deliveredAt time.Time),
+	missing func(id domain.ReplayID) int, delivered func(ctx context.Context, publishedAt, deliveredAt time.Time),
 ) *Streams {
 	return &Streams{
-		audience: audience, replays: replays, events: events, clock: clock, logger: logger, delivered: delivered,
+		audience: audience, replays: replays, events: events, clock: clock, logger: logger, missing: missing, delivered: delivered,
 		viewers: map[domain.ReplayID]map[*viewer]struct{}{},
 	}
 }
@@ -62,6 +64,12 @@ func (s *Streams) Notify(ctx context.Context, published domain.Publication) {
 // StateChanged tells the viewers of the Replay with id its new state, as Notify does.
 func (s *Streams) StateChanged(id domain.ReplayID, state domain.ReplayState) {
 	s.tell(id, notice{state: state})
+}
+
+// GapChanged tells the viewers of the Replay with id how many of its events are
+// missing, as Notify does.
+func (s *Streams) GapChanged(id domain.ReplayID, missing int) {
+	s.tell(id, notice{missing: &missing})
 }
 
 func (s *Streams) tell(id domain.ReplayID, told notice) {
@@ -142,15 +150,21 @@ func (s *Streams) stream(v *viewer, id domain.ReplayID, after int) error {
 		}
 	})
 
+	v.missing = s.missing(id)
+
 	if v.tally, err = s.events.ScoreboardEvents(v.ctx, id, domain.MaxIndex); err != nil {
 		return v.whyEnded(err)
 	}
 
-	if err := v.send(snapshotOf(replay.State, domain.ScoreboardAt(domain.MaxIndex, v.tally))); err != nil {
+	if err := v.send(snapshotOf(replay.State, domain.ScoreboardAt(domain.MaxIndex, v.tally), v.missing)); err != nil {
 		return err
 	}
 
 	if err := s.catchUp(v, id, after); err != nil {
+		return err
+	}
+
+	if err := v.send(gapOf(v.missing)); err != nil {
 		return err
 	}
 
@@ -159,7 +173,7 @@ func (s *Streams) stream(v *viewer, id domain.ReplayID, after int) error {
 		case <-v.ctx.Done():
 			return context.Cause(v.ctx)
 		case told := <-v.told:
-			if err := s.pass(v, told); err != nil {
+			if err := s.pass(v, id, told); err != nil {
 				return err
 			}
 		}
@@ -189,18 +203,33 @@ func (s *Streams) catchUp(v *viewer, id domain.ReplayID, after int) error {
 	return nil
 }
 
-func (s *Streams) pass(v *viewer, told notice) error {
-	if told.state != "" {
+func (s *Streams) pass(v *viewer, id domain.ReplayID, told notice) error {
+	switch {
+	case told.state != "":
 		return v.send(stateOf(told.state))
+	case told.missing != nil:
+		return s.passGap(v, id, *told.missing)
 	}
 
 	if err := v.sendEvent(told.published.Event); err != nil {
 		return err
 	}
 
-	s.delivered(told.ctx, told.published.At, s.clock.Now())
+	if !told.published.At.IsZero() {
+		s.delivered(told.ctx, told.published.At, s.clock.Now())
+	}
 
 	return nil
+}
+
+func (s *Streams) passGap(v *viewer, id domain.ReplayID, missing int) error {
+	if missing == v.missing || missing != s.missing(id) {
+		return nil
+	}
+
+	v.missing = missing
+
+	return v.send(gapOf(missing))
 }
 
 func (s *Streams) logEnd(ctx context.Context, err error) {

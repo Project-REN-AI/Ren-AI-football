@@ -15,8 +15,12 @@ export function scoreboardAt(index: number): string {
   return `GET /replays/${REPLAY_ID}/scoreboard?index=${index}`;
 }
 
-export function snapshot(home = 0, away = 0, state = "PLAYING"): unknown {
-  return { type: "SNAPSHOT", state, scoreboard: { home, away } };
+export function snapshot(home = 0, away = 0, state = "PLAYING", missingEvents = 0): unknown {
+  return { type: "SNAPSHOT", state, scoreboard: { home, away }, missingEvents };
+}
+
+export function gapMessage(missingEvents: number): unknown {
+  return { type: "GAP", missingEvents };
 }
 
 export function eventMessage(event: unknown, home = 0, away = 0, penaltyShootout?: unknown): unknown {

@@ -5,6 +5,7 @@ import { formatMatchTime, PERIOD_LABEL, type TeamNamesBySide } from "../../domai
 import type { MatchTime } from "../../domain/replay";
 import { formatScoreboard } from "../../domain/scoreboard";
 import type { ReplayControls, ReplayView } from "../../live/replay-session";
+import { StatusBadge } from "../ui/badge";
 import { EmptyState } from "../ui/empty-state";
 import { FailureAlert } from "../ui/failure-alert";
 import { Timeline } from "../ui/timeline";
@@ -32,15 +33,32 @@ function MatchClock({ clock }: { readonly clock: MatchTime | null }) {
   );
 }
 
+function gapPhrase(missingEvents: number): string {
+  const missing = missingEvents === 1 ? "Falta 1 evento" : `Faltam ${missingEvents} eventos`;
+  return `${missing}. O Placar e a linha do tempo podem estar incompletos.`;
+}
+
+function GapNotice({ missingEvents }: { readonly missingEvents: number }) {
+  return (
+    <output aria-label="Aviso de lacuna">
+      {missingEvents === 0 ? null : (
+        <StatusBadge status="warning" className="text-sm">
+          {gapPhrase(missingEvents)}
+        </StatusBadge>
+      )}
+    </output>
+  );
+}
+
 interface ReplayPanelProps {
   readonly view: ReplayView;
   readonly controls: ReplayControls;
   readonly teams: TeamNamesBySide;
 }
 
-/** What is known of a Replay and its controls, with the live region that announces its key moments. */
+/** What is known of a Replay and its controls, with the live regions that announce its key moments and its gap. */
 export function ReplayPanel({ view, controls, teams }: ReplayPanelProps) {
-  const { announcements, clock, connection, failure, latestEvents, moments, scoreboard, state } = view;
+  const { announcements, clock, connection, failure, latestEvents, missingEvents, moments, scoreboard, state } = view;
   return (
     <div className="grid gap-6">
       {failure === null ? null : <FailureAlert failure={failure} />}
@@ -62,6 +80,7 @@ export function ReplayPanel({ view, controls, teams }: ReplayPanelProps) {
           <output aria-label="Conexão" className="text-sm text-muted-foreground">
             {CONNECTION_NOTICE[connection]}
           </output>
+          <GapNotice missingEvents={missingEvents} />
         </div>
       </div>
       <div className="grid gap-4">

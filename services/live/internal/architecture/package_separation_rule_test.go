@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-var separatedPackages = []string{"producer", "consumer", "websocket"}
+var separatedPackages = []string{"producer", "consumer", "websocket", "reconciler"}
 
-func TestDependencyRuleKeepsTheProducerTheConsumerAndTheWebSocketApart(t *testing.T) {
+func TestDependencyRuleKeepsTheProducerTheConsumerTheWebSocketAndTheReconcilerApart(t *testing.T) {
 	t.Parallel()
 
 	for _, importer := range separatedPackages {

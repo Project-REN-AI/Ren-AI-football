@@ -20,13 +20,13 @@ type answer struct {
 	body   []byte
 }
 
-func (s *Source) get(ctx context.Context, target *url.URL) (answer, error) {
+func get(ctx context.Context, client *http.Client, target *url.URL) (answer, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return answer{}, err
 	}
 
-	response, err := s.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return answer{}, err
 	}
@@ -43,6 +43,17 @@ func (s *Source) get(ctx context.Context, target *url.URL) (answer, error) {
 	}
 
 	return answer{url: target, status: response.StatusCode, body: body}, nil
+}
+
+func (a answer) problemCode(schema *contract.Schema) (string, error) {
+	var problem struct {
+		Code string `json:"code"`
+	}
+	if err := schema.Decode(a.body, &problem); err != nil {
+		return "", fmt.Errorf("%s answered %d without a Problem: %w", a.url, a.status, err)
+	}
+
+	return problem.Code, nil
 }
 
 func (a answer) requireOK() error {

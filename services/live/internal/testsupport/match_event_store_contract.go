@@ -96,6 +96,17 @@ func MatchEventStoreContract(t *testing.T, ids domain.ReplayIDGenerator, on Matc
 		}
 	})
 
+	t.Run("gives the index of each event it has, once and in order", func(t *testing.T) {
+		replay, other := ids.NewReplayID(), ids.NewReplayID()
+		store(t, time.Hour, passEvent(replay, 7), goalEvent(replay, 2, 1, domain.SideHome), passEvent(replay, 7), passEvent(replay, math.MaxInt32), passEvent(other, 4))
+
+		for of, want := range map[domain.ReplayID][]int{replay: {2, 7, math.MaxInt32}, other: {4}, ids.NewReplayID(): nil} {
+			if got, err := on.Store.StoredIndexes(t.Context(), of); err != nil || !slices.Equal(got, want) {
+				t.Errorf("StoredIndexes() = %v, %v, want %v", got, WithCause(err), want)
+			}
+		}
+	})
+
 	t.Run("gives the events up to an index that change the Scoreboard", func(t *testing.T) {
 		replay := ids.NewReplayID()
 		ownGoal := domain.MatchEvent{Replay: replay, Index: 4, TotalEvents: 9, Period: 1, Type: domain.EventOwnGoalFor, Team: domain.SideAway}
@@ -151,6 +162,9 @@ func MatchEventStoreContract(t *testing.T, ids domain.ReplayIDGenerator, on Matc
 		expectCode(t, err, domain.DependencyUnavailableCode)
 
 		_, err = on.Store.Contains(t.Context(), replay, 1)
+		expectCode(t, err, domain.DependencyUnavailableCode)
+
+		_, err = on.Store.StoredIndexes(t.Context(), replay)
 		expectCode(t, err, domain.DependencyUnavailableCode)
 
 		_, err = on.Store.Events(t.Context(), replay, 1, 1, 1)

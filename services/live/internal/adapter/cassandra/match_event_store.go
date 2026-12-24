@@ -14,6 +14,7 @@ import (
 const (
 	upsertEvent = `INSERT INTO live.match_events (replay, event_index, changes_scoreboard, event) VALUES (?, ?, ?, ?) USING TTL ?`
 	countEvent  = `SELECT COUNT(*) FROM live.match_events WHERE replay = ? AND event_index = ?`
+	selectIndex = `SELECT event_index FROM live.match_events WHERE replay = ?`
 	selectRange = `SELECT event FROM live.match_events WHERE replay = ? AND event_index >= ? AND event_index <= ? LIMIT ?`
 
 	// Filtering reads one partition only, so it needs no index:
@@ -76,6 +77,10 @@ func (s *MatchEventStore) Contains(ctx context.Context, replay domain.ReplayID, 
 	return rows > 0, nil
 }
 
+func (s *MatchEventStore) StoredIndexes(ctx context.Context, replay domain.ReplayID) ([]int, error) {
+	return readColumn[int](ctx, s.session, selectIndex, string(replay))
+}
+
 func (s *MatchEventStore) Events(ctx context.Context, replay domain.ReplayID, first, last, limit int) ([]domain.MatchEvent, error) {
 	return s.read(ctx, selectRange, string(replay), first, last, limit)
 }
@@ -85,23 +90,9 @@ func (s *MatchEventStore) ScoreboardEvents(ctx context.Context, replay domain.Re
 }
 
 func (s *MatchEventStore) read(ctx context.Context, query string, values ...any) ([]domain.MatchEvent, error) {
-	session, err := s.session.open(ctx)
+	contents, err := readColumn[string](ctx, s.session, query, values...)
 	if err != nil {
-		return nil, domain.DependencyUnavailable(err)
-	}
-
-	var (
-		contents []string
-		content  string
-		rows     = session.Query(query, values...).IterContext(ctx)
-	)
-
-	for rows.Scan(&content) {
-		contents = append(contents, content)
-	}
-
-	if err := rows.Close(); err != nil {
-		return nil, domain.DependencyUnavailable(err)
+		return nil, err
 	}
 
 	events := make([]domain.MatchEvent, len(contents))
@@ -112,4 +103,27 @@ func (s *MatchEventStore) read(ctx context.Context, query string, values ...any)
 	}
 
 	return events, nil
+}
+
+func readColumn[T any](ctx context.Context, on *Session, query string, values ...any) ([]T, error) {
+	session, err := on.open(ctx)
+	if err != nil {
+		return nil, domain.DependencyUnavailable(err)
+	}
+
+	var (
+		column []T
+		value  T
+		rows   = session.Query(query, values...).IterContext(ctx)
+	)
+
+	for rows.Scan(&value) {
+		column = append(column, value)
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, domain.DependencyUnavailable(err)
+	}
+
+	return column, nil
 }

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,8 @@ const (
 	statusDeadline = 30 * time.Second
 )
 
+var hostContractsDir = filepath.Join("..", "..", "..", "..", "contracts")
+
 var settings = map[string]string{
 	"CASSANDRA_HOSTS":             cassandraAlias,
 	"KAFKA_BOOTSTRAP_SERVERS":     kafkaAlias + ":9092",
@@ -59,7 +62,8 @@ func TestServiceIsReadyOnlyWhileCassandraAnswers(t *testing.T) {
 		t.Fatalf("create network: %v", err)
 	}
 
-	baseURL := startService(t, cassandraNetwork.Name)
+	service, baseURL := startService(t, cassandraNetwork.Name)
+	expectLogged(t, service, "scoreboards not checked against the results", "CATALOG_API_BASE_URL")
 
 	expect(t, baseURL+"/livez", http.StatusOK, "")
 	expect(t, baseURL+"/readyz", http.StatusServiceUnavailable, `"code":"common.dependency-unavailable"`)
@@ -111,7 +115,7 @@ func TestServiceRefusesToStartWithoutItsSettings(t *testing.T) {
 	}
 }
 
-func TestServiceRefusesToStartWithAnInvalidLimitOfTheReplays(t *testing.T) {
+func TestServiceRefusesToStartWithAnInvalidOptionalSetting(t *testing.T) {
 	t.Parallel()
 
 	binary := buildLinuxBinary(t, false)
@@ -121,6 +125,9 @@ func TestServiceRefusesToStartWithAnInvalidLimitOfTheReplays(t *testing.T) {
 		values         []string
 	}{
 		"an abandonment that is no time": {"REPLAY_ABANDONED_AFTER", "must be a duration", []string{"10", "0s", "-1m", "soon"}},
+		"a gap that is no time":          {"REPLAY_GAP_AFTER", "must be a duration", []string{"5", "0s", "-1s"}},
+		"a check that is no time":        {"REPLAY_CHECK_AFTER", "must be a duration", []string{"90", "0s", "-1s"}},
+		"a catalog that is no address":   {"CATALOG_API_BASE_URL", "is refused", []string{"catalog:8080", "ftp://catalog"}},
 		"a limit that is no count":       {"REPLAY_MAX_ACTIVE", "must be a whole number from 1 up", []string{"0", "-1", "2.5", "many", "99999999999999999999"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -133,6 +140,8 @@ func TestServiceRefusesToStartWithAnInvalidLimitOfTheReplays(t *testing.T) {
 				for variable, setting := range settings {
 					command.Env = append(command.Env, variable+"="+setting)
 				}
+
+				command.Env = append(command.Env, "CONTRACTS_DIR="+hostContractsDir)
 
 				output, err := command.CombinedOutput()
 
@@ -162,7 +171,7 @@ func expect(t *testing.T, url string, wantStatus int, wantBody string) {
 	})
 }
 
-func startService(t *testing.T, networkName string) string {
+func startService(t *testing.T, networkName string) (*testcontainers.DockerContainer, string) {
 	t.Helper()
 
 	diffCoverageDir := os.Getenv(diffCoverageDirVariable)
@@ -184,7 +193,33 @@ func startService(t *testing.T, networkName string) string {
 		t.Fatalf("resolve endpoint: %v", err)
 	}
 
-	return endpoint
+	return container, endpoint
+}
+
+func expectLogged(t *testing.T, service *testcontainers.DockerContainer, fragments ...string) {
+	t.Helper()
+
+	testsupport.Eventually(t, statusDeadline, func(ctx context.Context) error {
+		logs, err := service.Logs(ctx)
+		if err != nil {
+			return err
+		}
+
+		defer func() { _ = logs.Close() }()
+
+		content, err := io.ReadAll(logs)
+		if err != nil {
+			return err
+		}
+
+		for line := range strings.Lines(string(content)) {
+			if !slices.ContainsFunc(fragments, func(fragment string) bool { return !strings.Contains(line, fragment) }) {
+				return nil
+			}
+		}
+
+		return fmt.Errorf("no log line has %q:\n%s", fragments, content)
+	})
 }
 
 func runService(t *testing.T, networkName, binary string, environment map[string]string) *testcontainers.DockerContainer {
@@ -193,7 +228,7 @@ func runService(t *testing.T, networkName, binary string, environment map[string
 	container, err := testcontainers.Run(t.Context(), testsupport.ComposeImage(t, "go-example-runtime"),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: binary, ContainerFilePath: binaryPath, FileMode: 0o755},
-			testcontainers.ContainerFile{HostFilePath: filepath.Join("..", "..", "..", "..", "contracts"), ContainerFilePath: contractsDir, FileMode: 0o755}),
+			testcontainers.ContainerFile{HostFilePath: hostContractsDir, ContainerFilePath: contractsDir, FileMode: 0o755}),
 		testcontainers.WithEntrypoint(binaryPath),
 		testcontainers.WithEnv(environment),
 		network.WithNetworkName(nil, networkName),

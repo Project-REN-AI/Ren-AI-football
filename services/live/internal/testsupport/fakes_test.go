@@ -69,6 +69,14 @@ func TestFakeMatchSource(t *testing.T) {
 	testsupport.MatchSourceContract(t, source, source)
 }
 
+func TestFakeMatchResultSource(t *testing.T) {
+	t.Parallel()
+
+	source := testsupport.NewFakeMatchResultSource()
+
+	testsupport.MatchResultSourceContract(t, source, source)
+}
+
 func TestFakeMatchEventPublisher(t *testing.T) {
 	t.Parallel()
 

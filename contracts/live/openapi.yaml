@@ -216,14 +216,15 @@ paths:
         time, the Replay is ENDED, whatever paused it. A restart of the service starts that count again. It is also
         ENDED, even with a connection open, by endReplay, or when it reads its events again, as after a restart of the
         service, and cannot go on with them. The service sends JSON text messages, each one a ReplayMessage: first a
-        SNAPSHOT, then an EVENT for each stored event whose index is larger than after, and then an EVENT for each
-        event as it is stored and a STATE for each change of state. An event may come more than once, and after one of
-        a larger index, whose Scoreboard then no longer counts it: keep the events by their index, and read
-        getReplayScoreboard again. To connect again without losing any, send as after the largest index that has no
-        gap before it. The browser sends nothing: a message from it closes the connection. The service closes it with
-        1000 when the Replay expires, 1001 when the service stops, 1008 when the browser sent a message, 1011 when the
-        service failed, and 1013 when the browser was too slow or the store did not answer. A browser that stops
-        reading loses the connection without any of them. Unless the code is 1000 or 1008, connect again.
+        SNAPSHOT, then an EVENT for each stored event whose index is larger than after and a GAP that tells the end of
+        them, and then an EVENT for each event as it is stored, a STATE for each change of state and a GAP for each
+        change of the number of missing events. An event may come more than once, and after one of a larger index, whose Scoreboard then no longer
+        counts it: keep the events by their index, and read getReplayScoreboard again. To connect again without losing
+        any, send as after the largest index that has no gap before it. The browser sends nothing: a message from it
+        closes the connection. The service closes it with 1000 when the Replay expires, 1001 when the service stops,
+        1008 when the browser sent a message, 1011 when the service failed, and 1013 when the browser was too slow or
+        the store did not answer. A browser that stops reading loses the connection without any of them. Unless the
+        code is 1000 or 1008, connect again.
       parameters:
         - $ref: "#/components/parameters/id"
         - name: after
@@ -717,10 +718,11 @@ components:
         - $ref: "#/components/schemas/ReplaySnapshot"
         - $ref: "#/components/schemas/ReplayEvent"
         - $ref: "#/components/schemas/ReplayStateChange"
+        - $ref: "#/components/schemas/ReplayGapChange"
     ReplaySnapshot:
       type: object
       description: The first message of each connection, with the Scoreboard of every event stored so far.
-      required: [type, state, scoreboard]
+      required: [type, state, scoreboard, missingEvents]
       additionalProperties: false
       properties:
         type:
@@ -729,6 +731,8 @@ components:
           $ref: "#/components/schemas/ReplayState"
         scoreboard:
           $ref: "#/components/schemas/RunningScore"
+        missingEvents:
+          $ref: "#/components/schemas/MissingEvents"
     ReplayEvent:
       type: object
       description: A stored event, with the Scoreboard up to it.
@@ -753,6 +757,27 @@ components:
           const: STATE
         state:
           $ref: "#/components/schemas/ReplayState"
+    ReplayGapChange:
+      type: object
+      description: >-
+        The number of missing events of the Replay, when it changes and, with that of the SNAPSHOT, once per connection
+        after the stored events. The event that fills a gap comes before the GAP that no longer counts it, but after a
+        SNAPSHOT that does not: a number smaller than the last one known holds only from a GAP on.
+      required: [type, missingEvents]
+      additionalProperties: false
+      properties:
+        type:
+          const: GAP
+        missingEvents:
+          $ref: "#/components/schemas/MissingEvents"
+    MissingEvents:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
+      description: >-
+        How many events the Replay published 5 seconds ago or more, unless the service was set up with another time,
+        that are not stored yet. While it is not 0, a Scoreboard may lack goals. An event published again keeps the
+        time of its first publication, except that a restart of the service starts the count again.
     Replayability:
       type: object
       required: [replayable]

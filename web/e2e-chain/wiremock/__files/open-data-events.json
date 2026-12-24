@@ -1,0 +1,1537 @@
+[
+  {
+    "id": "5b7c0d3e-0001-4a1b-8c2d-000000000001",
+    "index": 1,
+    "period": 1,
+    "timestamp": "00:00:00.000",
+    "minute": 0,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0002-4a1b-8c2d-000000000002",
+    "index": 2,
+    "period": 1,
+    "timestamp": "00:00:00.000",
+    "minute": 0,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0003-4a1b-8c2d-000000000003",
+    "index": 3,
+    "period": 1,
+    "timestamp": "00:00:01.000",
+    "minute": 0,
+    "second": 1,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0004-4a1b-8c2d-000000000004",
+    "index": 4,
+    "period": 1,
+    "timestamp": "00:00:30.000",
+    "minute": 0,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0005-4a1b-8c2d-000000000005",
+    "index": 5,
+    "period": 1,
+    "timestamp": "00:01:00.000",
+    "minute": 1,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0006-4a1b-8c2d-000000000006",
+    "index": 6,
+    "period": 1,
+    "timestamp": "00:01:30.000",
+    "minute": 1,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0007-4a1b-8c2d-000000000007",
+    "index": 7,
+    "period": 1,
+    "timestamp": "00:02:00.000",
+    "minute": 2,
+    "second": 0,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [108.0, 40.0],
+    "shot": {
+      "statsbomb_xg": 0.3,
+      "end_location": [120.0, 40.0, 1.0],
+      "type": {
+        "id": 87,
+        "name": "Open Play"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      },
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0008-4a1b-8c2d-000000000008",
+    "index": 8,
+    "period": 1,
+    "timestamp": "00:02:30.000",
+    "minute": 2,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [70.0, 35.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0009-4a1b-8c2d-000000000009",
+    "index": 9,
+    "period": 1,
+    "timestamp": "00:03:00.000",
+    "minute": 3,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [70.0, 35.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000a-4a1b-8c2d-00000000000a",
+    "index": 10,
+    "period": 1,
+    "timestamp": "00:03:30.000",
+    "minute": 3,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [70.0, 35.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000b-4a1b-8c2d-00000000000b",
+    "index": 11,
+    "period": 1,
+    "timestamp": "00:04:00.000",
+    "minute": 4,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [70.0, 35.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000c-4a1b-8c2d-00000000000c",
+    "index": 12,
+    "period": 1,
+    "timestamp": "00:04:30.000",
+    "minute": 4,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [70.0, 35.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000d-4a1b-8c2d-00000000000d",
+    "index": 13,
+    "period": 1,
+    "timestamp": "00:05:00.000",
+    "minute": 5,
+    "second": 0,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [108.0, 40.0],
+    "shot": {
+      "statsbomb_xg": 0.3,
+      "end_location": [120.0, 42.0, 0.5],
+      "type": {
+        "id": 87,
+        "name": "Open Play"
+      },
+      "outcome": {
+        "id": 97,
+        "name": "Goal"
+      },
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000e-4a1b-8c2d-00000000000e",
+    "index": 14,
+    "period": 1,
+    "timestamp": "00:05:30.000",
+    "minute": 5,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000007,
+      "name": "Gabi Gomes"
+    },
+    "position": {
+      "id": 13,
+      "name": "Right Center Midfield"
+    },
+    "location": [55.0, 30.0],
+    "pass": {
+      "recipient": {
+        "id": 920000010,
+        "name": "Jana Jardim"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [75.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-000f-4a1b-8c2d-00000000000f",
+    "index": 15,
+    "period": 1,
+    "timestamp": "00:06:00.000",
+    "minute": 6,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000007,
+      "name": "Gabi Gomes"
+    },
+    "position": {
+      "id": 13,
+      "name": "Right Center Midfield"
+    },
+    "location": [55.0, 30.0],
+    "pass": {
+      "recipient": {
+        "id": 920000010,
+        "name": "Jana Jardim"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [75.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0010-4a1b-8c2d-000000000010",
+    "index": 16,
+    "period": 1,
+    "timestamp": "00:06:30.000",
+    "minute": 6,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000007,
+      "name": "Gabi Gomes"
+    },
+    "position": {
+      "id": 13,
+      "name": "Right Center Midfield"
+    },
+    "location": [55.0, 30.0],
+    "pass": {
+      "recipient": {
+        "id": 920000010,
+        "name": "Jana Jardim"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [75.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0011-4a1b-8c2d-000000000011",
+    "index": 17,
+    "period": 1,
+    "timestamp": "00:07:00.000",
+    "minute": 7,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000007,
+      "name": "Gabi Gomes"
+    },
+    "position": {
+      "id": 13,
+      "name": "Right Center Midfield"
+    },
+    "location": [55.0, 30.0],
+    "pass": {
+      "recipient": {
+        "id": 920000010,
+        "name": "Jana Jardim"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [75.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0012-4a1b-8c2d-000000000012",
+    "index": 18,
+    "period": 1,
+    "timestamp": "00:07:30.000",
+    "minute": 7,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000007,
+      "name": "Gabi Gomes"
+    },
+    "position": {
+      "id": 13,
+      "name": "Right Center Midfield"
+    },
+    "location": [55.0, 30.0],
+    "pass": {
+      "recipient": {
+        "id": 920000010,
+        "name": "Jana Jardim"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [75.0, 40.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0013-4a1b-8c2d-000000000013",
+    "index": 19,
+    "period": 1,
+    "timestamp": "00:08:00.000",
+    "minute": 8,
+    "second": 0,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0014-4a1b-8c2d-000000000014",
+    "index": 20,
+    "period": 1,
+    "timestamp": "00:08:00.000",
+    "minute": 8,
+    "second": 0,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0015-4a1b-8c2d-000000000015",
+    "index": 21,
+    "period": 2,
+    "timestamp": "00:00:00.000",
+    "minute": 45,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0016-4a1b-8c2d-000000000016",
+    "index": 22,
+    "period": 2,
+    "timestamp": "00:00:00.000",
+    "minute": 45,
+    "second": 0,
+    "type": {
+      "id": 18,
+      "name": "Half Start"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0017-4a1b-8c2d-000000000017",
+    "index": 23,
+    "period": 2,
+    "timestamp": "00:00:30.000",
+    "minute": 45,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0018-4a1b-8c2d-000000000018",
+    "index": 24,
+    "period": 2,
+    "timestamp": "00:01:00.000",
+    "minute": 46,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0019-4a1b-8c2d-000000000019",
+    "index": 25,
+    "period": 2,
+    "timestamp": "00:01:30.000",
+    "minute": 46,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001a-4a1b-8c2d-00000000001a",
+    "index": 26,
+    "period": 2,
+    "timestamp": "00:02:00.000",
+    "minute": 47,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001b-4a1b-8c2d-00000000001b",
+    "index": 27,
+    "period": 2,
+    "timestamp": "00:02:30.000",
+    "minute": 47,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001c-4a1b-8c2d-00000000001c",
+    "index": 28,
+    "period": 2,
+    "timestamp": "00:03:00.000",
+    "minute": 48,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001d-4a1b-8c2d-00000000001d",
+    "index": 29,
+    "period": 2,
+    "timestamp": "00:03:30.000",
+    "minute": 48,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001e-4a1b-8c2d-00000000001e",
+    "index": 30,
+    "period": 2,
+    "timestamp": "00:04:00.000",
+    "minute": 49,
+    "second": 0,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000007,
+        "name": "Gabi Gomes"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-001f-4a1b-8c2d-00000000001f",
+    "index": 31,
+    "period": 2,
+    "timestamp": "00:04:30.000",
+    "minute": 49,
+    "second": 30,
+    "type": {
+      "id": 30,
+      "name": "Pass"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "player": {
+      "id": 920000110,
+      "name": "Vera Vidal"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [60.0, 40.0],
+    "pass": {
+      "recipient": {
+        "id": 920000107,
+        "name": "Sara Souza"
+      },
+      "length": 12.5,
+      "angle": 0.25,
+      "height": {
+        "id": 1,
+        "name": "Ground Pass"
+      },
+      "end_location": [50.0, 45.0],
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0020-4a1b-8c2d-000000000020",
+    "index": 32,
+    "period": 2,
+    "timestamp": "00:05:00.000",
+    "minute": 50,
+    "second": 0,
+    "type": {
+      "id": 16,
+      "name": "Shot"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "player": {
+      "id": 920000010,
+      "name": "Jana Jardim"
+    },
+    "position": {
+      "id": 22,
+      "name": "Right Center Forward"
+    },
+    "location": [108.0, 40.0],
+    "shot": {
+      "statsbomb_xg": 0.3,
+      "end_location": [120.0, 50.0],
+      "type": {
+        "id": 87,
+        "name": "Open Play"
+      },
+      "outcome": {
+        "id": 98,
+        "name": "Off T"
+      },
+      "technique": {
+        "id": 93,
+        "name": "Normal"
+      },
+      "body_part": {
+        "id": 40,
+        "name": "Right Foot"
+      }
+    }
+  },
+  {
+    "id": "5b7c0d3e-0021-4a1b-8c2d-000000000021",
+    "index": 33,
+    "period": 2,
+    "timestamp": "00:05:30.000",
+    "minute": 50,
+    "second": 30,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000001,
+      "name": "Aurora FC"
+    }
+  },
+  {
+    "id": "5b7c0d3e-0022-4a1b-8c2d-000000000022",
+    "index": 34,
+    "period": 2,
+    "timestamp": "00:05:30.000",
+    "minute": 50,
+    "second": 30,
+    "type": {
+      "id": 34,
+      "name": "Half End"
+    },
+    "possession": 1,
+    "possession_team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    },
+    "play_pattern": {
+      "id": 1,
+      "name": "Regular Play"
+    },
+    "team": {
+      "id": 910000002,
+      "name": "Boreal United"
+    }
+  }
+]

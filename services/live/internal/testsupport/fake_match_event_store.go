@@ -98,6 +98,12 @@ func (s *FakeMatchEventStore) Contains(ctx context.Context, replay domain.Replay
 	return len(events) > 0, err
 }
 
+func (s *FakeMatchEventStore) StoredIndexes(ctx context.Context, replay domain.ReplayID) ([]int, error) {
+	events, err := s.read(ctx, replay, func(domain.MatchEvent) bool { return true })
+
+	return indexesOf(events), err
+}
+
 func (s *FakeMatchEventStore) Events(ctx context.Context, replay domain.ReplayID, first, last, limit int) ([]domain.MatchEvent, error) {
 	events, err := s.read(ctx, replay, func(event domain.MatchEvent) bool { return event.Index >= first && event.Index <= last })
 

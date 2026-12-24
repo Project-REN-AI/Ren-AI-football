@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureConsoleErrors } from "../../testing/capture-console-errors";
 import { FakeTimer } from "../../testing/fake-timer";
@@ -10,6 +10,7 @@ import type { LiveStream } from "../../testing/live-server";
 import {
   announced,
   eventMessage,
+  gapMessage,
   historyFrom,
   MATCH,
   NOT_FOUND,
@@ -23,6 +24,10 @@ import { ReplayScreen } from "./replay-screen";
 
 const OTHER_MATCH = "0a1b2c3d-4e5f-4061-8273-94a5b6c7d8e9";
 const OTHER_REPLAY = "1f2e3d4c-5b6a-4798-8897-a6b5c4d3e2f1";
+
+const GAP = "Aviso de lacuna";
+const ONE_MISSING = "Falta 1 evento. O Placar e a linha do tempo podem estar incompletos.";
+const TWO_MISSING = "Faltam 2 eventos. O Placar e a linha do tempo podem estar incompletos.";
 
 const live = useLiveServer();
 let timer: FakeTimer;
@@ -297,6 +302,209 @@ describe("ReplayScreen, on a late event", () => {
   });
 });
 
+describe("ReplayScreen, when events are missing", () => {
+  it("warns how many, follows the number, and stops once none is", async () => {
+    const opened = await openedStream();
+    const region = screen.getByRole("status", { name: GAP });
+    const before = region.textContent;
+
+    opened.send(gapMessage(2));
+    await waitFor(() => expect(region.textContent).toBe(TWO_MISSING));
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(region.textContent).toBe(ONE_MISSING));
+    opened.send(gapMessage(0));
+
+    await waitFor(() => expect(region.textContent).toBe(""));
+    expect(before).toBe("");
+    expect(silenced(region)).toBe(false);
+    expect(screen.getByRole("status", { name: GAP })).toBe(region);
+  });
+
+  it("has the empty live region before anything is known, and warns from the snapshot on", async () => {
+    answerReplay();
+    openReplay();
+    const opened = await stream();
+    const region = screen.getByRole("status", { name: GAP });
+    const before = region.textContent;
+
+    opened.send(snapshot(1, 0, "PAUSED", 2));
+
+    await waitFor(() => expect(region.textContent).toBe(TWO_MISSING));
+    expect(before).toBe("");
+    expect(screen.getByRole("status", { name: GAP })).toBe(region);
+  });
+
+  it("does not touch the warning, so as not to announce it again, while the number is the same", async () => {
+    const opened = await openedStream();
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+    const region = screen.getByRole("status", { name: GAP });
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(region, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+
+    opened.send(eventMessage(goal(1), 1));
+    opened.send(gapMessage(1));
+    opened.send({ type: "STATE", state: "PAUSED" });
+
+    expect(await screen.findByText("Pausado")).toBeDefined();
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(changes).toHaveLength(0);
+    expect(screen.getByRole("status", { name: GAP })).toBe(region);
+    expect(status(GAP)).toBe(ONE_MISSING);
+  });
+
+  it("corrects the Scoreboard and the timeline with the late goal, and removes the warning", async () => {
+    const opened = await openedStream();
+    live().answer(scoreboardAt(3), { index: 3, home: 2, away: 0 });
+    opened.send(eventMessage(pass(1)));
+    opened.send(eventMessage(goal(3), 1));
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+    const shown = [status("Placar"), timeline().length];
+
+    opened.send(eventMessage(goal(2), 1));
+    opened.send(gapMessage(0));
+
+    await waitFor(() => expect(status(GAP)).toBe(""));
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 2 x 0 Boreal"));
+    expect(shown).toEqual(["Aurora 1 x 0 Boreal", 1]);
+    expect(timeline()).toEqual([
+      "Gol de Lia Duarte (Aurora)1º tempo, 00:03",
+      "Gol de Lia Duarte (Aurora)1º tempo, 00:02",
+    ]);
+  });
+
+  it.each([
+    ["live", "Ao vivo", 4],
+    ["past", "No passado", 3],
+  ])("keeps the warning at the %s point until the Scoreboard counts the late goal", async (_point, shown, index) => {
+    const opened = await openedStream();
+    for (const published of [1, 3, 4]) opened.send(eventMessage(pass(published)));
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+    live().answer(scoreboardAt(3), { index: 3, home: 0, away: 0 });
+    live().answer(scoreboardAt(4), { index: 4, home: 1, away: 0 });
+    if (index === 3) fireEvent.click(screen.getByRole("button", { name: "Evento anterior" }));
+    await waitFor(() => expect(status("Ponto exibido")).toBe(shown));
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 0 x 0 Boreal"));
+
+    live().fail(scoreboardAt(index), 503, "common.dependency-unavailable");
+    opened.send(eventMessage(goal(2), index === 3 ? 1 : 0));
+    opened.send(gapMessage(0));
+    opened.send({ type: "STATE", state: "PAUSED" });
+    expect(await screen.findByText("Pausado")).toBeDefined();
+    await waitFor(() => expect(timer.pending).toBe(1));
+    const meanwhile = [status("Placar"), status(GAP), status("Ponto exibido")];
+    live().answer(scoreboardAt(index), { index, home: 1, away: 0 });
+    act(() => timer.advance(1000));
+
+    await waitFor(() => expect(status(GAP)).toBe(""));
+    expect(meanwhile).toEqual(["Aurora 0 x 0 Boreal", ONE_MISSING, shown]);
+    expect(status("Placar")).toBe("Aurora 1 x 0 Boreal");
+  });
+
+  it("warns at a past point too, until the late event corrects it", async () => {
+    const opened = await openedStream();
+    for (const index of [1, 3, 4]) opened.send(eventMessage(pass(index)));
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+    live().answer(scoreboardAt(3), { index: 3, home: 0, away: 0 });
+    live().answer(scoreboardAt(4), { index: 4, home: 1, away: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Evento anterior" }));
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 0 x 0 Boreal"));
+    const past = [status("Ponto exibido"), status(GAP)];
+
+    live().answer(scoreboardAt(3), { index: 3, home: 1, away: 0 });
+    opened.send(eventMessage(goal(2), 1));
+    opened.send(gapMessage(0));
+
+    await waitFor(() => expect(status(GAP)).toBe(""));
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 1 x 0 Boreal"));
+    expect(past).toEqual(["No passado", ONE_MISSING]);
+    expect(status("Ponto exibido")).toBe("No passado");
+    expect(timeline()).toEqual(["Gol de Lia Duarte (Aurora)1º tempo, 00:02"]);
+  });
+
+  it("takes a larger number from the snapshot of a reconnection at once, and a smaller one only from the gap after it", async () => {
+    const opened = await openedStream();
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+    opened.drop();
+    await waitFor(() => expect(status("Conexão")).toBe("Reconectando…"));
+    const disconnected = status(GAP);
+
+    const again = await waitBeforeReconnecting(1000, 2);
+    again.send(snapshot(0, 0, "PLAYING", 2));
+    await waitFor(() => expect(status(GAP)).toBe(TWO_MISSING));
+    again.drop();
+    const last = await waitBeforeReconnecting(1000, 3);
+    last.send(snapshot());
+    await waitFor(() => expect(status("Conexão")).toBe(""));
+    const beforeTheGap = status(GAP);
+    last.send(gapMessage(0));
+
+    await waitFor(() => expect(status(GAP)).toBe(""));
+    expect([disconnected, beforeTheGap]).toEqual([ONE_MISSING, TWO_MISSING]);
+  });
+
+  describe.each([
+    { point: "live", rewinds: 0, index: 4 },
+    { point: "past", rewinds: 1, index: 3 },
+  ])("at the $point point, when the late goal was stored while it reconnected", ({ rewinds, index }) => {
+    const resumption = [snapshot(1), eventMessage(goal(2), 1), eventMessage(pass(3), 1), eventMessage(pass(4), 1)];
+
+    it.each([1, 2, 3, 4])("keeps the warning if the connection drops again after %i messages", async (received) => {
+      const opened = await openedStream();
+      for (const published of [1, 3, 4]) opened.send(eventMessage(pass(published)));
+      opened.send(gapMessage(1));
+      await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+      live().answer(scoreboardAt(3), { index: 3, home: 0, away: 0 });
+      for (let step = 0; step < rewinds; step += 1) {
+        fireEvent.click(screen.getByRole("button", { name: "Evento anterior" }));
+      }
+      await waitFor(() => expect(status("Placar")).toBe("Aurora 0 x 0 Boreal"));
+      for (const read of [3, 4]) live().fail(scoreboardAt(read), 503, "common.dependency-unavailable");
+      opened.drop();
+
+      const again = await waitBeforeReconnecting(1000, 2);
+      for (const message of resumption.slice(0, received)) again.send(message);
+      again.close(1013);
+      await waitFor(() => expect(status("Conexão")).toBe("Reconectando…"));
+      const rereads = received === 1 ? 0 : 1 + rewinds;
+      await waitFor(() => expect(timer.pending).toBe(1 + rereads));
+      const cut = status(GAP);
+      for (const read of [3, 4]) live().answer(scoreboardAt(read), { index: read, home: 1, away: 0 });
+      act(() => timer.advance(10_000));
+      const last = await stream(3);
+      for (const message of [...resumption, gapMessage(0)]) last.send(message);
+
+      await waitFor(() => expect(status(GAP)).toBe(""));
+      expect(cut).toBe(ONE_MISSING);
+      expect(status("Placar")).toBe("Aurora 1 x 0 Boreal");
+      expect(timeline()).toEqual(["Gol de Lia Duarte (Aurora)1º tempo, 00:02"]);
+      expect(screen.getByRole<HTMLInputElement>("slider").value).toBe(String(index));
+    });
+  });
+
+  it("keeps the warning when the Replay expires, since nothing will correct what it shows", async () => {
+    const opened = await openedStream();
+    opened.send(gapMessage(1));
+    await waitFor(() => expect(status(GAP)).toBe(ONE_MISSING));
+
+    opened.close(1000);
+
+    expect((await screen.findByRole("alert")).textContent).toContain(NOT_FOUND);
+    expect(status(GAP)).toBe(ONE_MISSING);
+  });
+});
+
 describe("ReplayScreen, when the connection drops", () => {
   it("connects again after the largest index without a gap, and announces what it missed and nothing twice", async () => {
     const opened = await openedStream();
@@ -498,6 +706,8 @@ describe("ReplayScreen, on a message that breaks the contract", () => {
     ["that is not JSON", "{"],
     ["that is binary", new TextEncoder().encode(JSON.stringify(eventMessage(goal(1), 1)))],
     ["of an unknown type", JSON.stringify({ type: "REWIND" })],
+    ["with a gap below zero", JSON.stringify(gapMessage(-1))],
+    ["with a gap of no number", JSON.stringify({ type: "GAP" })],
     ["with an event that breaks it", JSON.stringify(eventMessage({ ...goal(1), xg: 0.4 }, 1))],
   ])("skips one %s and goes on", async (_which, data) => {
     const errors = captureConsoleErrors();
@@ -508,7 +718,23 @@ describe("ReplayScreen, on a message that breaks the contract", () => {
 
     await waitFor(() => expect(timeline()).toEqual(["Chute de Lia Duarte (Aurora), defendido1º tempo, 00:02"]));
     expect(status("Placar")).toBe("Aurora 0 x 0 Boreal");
+    expect(status(GAP)).toBe("");
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(errors()).toEqual(["an answer of live breaks the contract"]);
+  });
+
+  it("does not take a snapshot that does not tell how many events are missing", async () => {
+    const errors = captureConsoleErrors();
+    answerReplay();
+    openReplay();
+    const opened = await stream();
+
+    opened.sendRaw(JSON.stringify({ type: "SNAPSHOT", state: "PAUSED", scoreboard: { home: 2, away: 0 } }));
+    opened.send(eventMessage(shot(1)));
+
+    await waitFor(() => expect(timeline()).toHaveLength(1));
+    expect(status("Placar")).toBe("Aurora 0 x 0 Boreal");
+    expect(status("Conexão")).toBe("Conectando…");
     expect(errors()).toEqual(["an answer of live breaks the contract"]);
   });
 

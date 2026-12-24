@@ -10,6 +10,7 @@ const (
 	snapshotMessage messageType = "SNAPSHOT"
 	eventMessage    messageType = "EVENT"
 	stateMessage    messageType = "STATE"
+	gapMessage      messageType = "GAP"
 )
 
 type goalsBody struct {
@@ -24,9 +25,10 @@ type scoreboardBody struct {
 }
 
 type snapshotBody struct {
-	Type       messageType        `json:"type"`
-	State      domain.ReplayState `json:"state"`
-	Scoreboard scoreboardBody     `json:"scoreboard"`
+	Type          messageType        `json:"type"`
+	State         domain.ReplayState `json:"state"`
+	Scoreboard    scoreboardBody     `json:"scoreboard"`
+	MissingEvents int                `json:"missingEvents"`
 }
 
 type eventBody struct {
@@ -40,8 +42,13 @@ type stateBody struct {
 	State domain.ReplayState `json:"state"`
 }
 
-func snapshotOf(state domain.ReplayState, scoreboard domain.Scoreboard) snapshotBody {
-	return snapshotBody{Type: snapshotMessage, State: state, Scoreboard: scoreboardOf(scoreboard)}
+type gapBody struct {
+	Type          messageType `json:"type"`
+	MissingEvents int         `json:"missingEvents"`
+}
+
+func snapshotOf(state domain.ReplayState, scoreboard domain.Scoreboard, missing int) snapshotBody {
+	return snapshotBody{Type: snapshotMessage, State: state, Scoreboard: scoreboardOf(scoreboard), MissingEvents: missing}
 }
 
 func eventOf(event domain.MatchEvent, scoreboard domain.Scoreboard) eventBody {
@@ -50,6 +57,10 @@ func eventOf(event domain.MatchEvent, scoreboard domain.Scoreboard) eventBody {
 
 func stateOf(state domain.ReplayState) stateBody {
 	return stateBody{Type: stateMessage, State: state}
+}
+
+func gapOf(missing int) gapBody {
+	return gapBody{Type: gapMessage, MissingEvents: missing}
 }
 
 func scoreboardOf(scoreboard domain.Scoreboard) scoreboardBody {

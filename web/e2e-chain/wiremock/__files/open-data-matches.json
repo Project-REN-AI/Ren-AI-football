@@ -1,0 +1,50 @@
+[
+  {
+    "match_id": 910000300,
+    "match_date": "2025-05-10",
+    "kick_off": "18:00:00.000",
+    "competition": {
+      "competition_id": 910000100,
+      "competition_name": "Synthetic League",
+      "country_name": "Aurelia"
+    },
+    "season": {
+      "season_id": 910000200,
+      "season_name": "2025"
+    },
+    "home_team": {
+      "home_team_id": 910000001,
+      "home_team_name": "Aurora FC",
+      "home_team_gender": "female",
+      "home_team_group": null,
+      "country": {
+        "id": 910000900,
+        "name": "Aurelia"
+      }
+    },
+    "away_team": {
+      "away_team_id": 910000002,
+      "away_team_name": "Boreal United",
+      "away_team_gender": "female",
+      "away_team_group": null,
+      "country": {
+        "id": 910000900,
+        "name": "Aurelia"
+      }
+    },
+    "home_score": 1,
+    "away_score": 1,
+    "match_status": "available",
+    "match_status_360": "unscheduled",
+    "last_updated": "2025-05-11T00:00:00",
+    "last_updated_360": null,
+    "metadata": {
+      "data_version": "1.1.0"
+    },
+    "match_week": 1,
+    "competition_stage": {
+      "id": 1,
+      "name": "Regular Season"
+    }
+  }
+]

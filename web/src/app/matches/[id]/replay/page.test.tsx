@@ -37,7 +37,7 @@ describe("ReplayPage", () => {
 
     await show();
     await waitFor(() => expect(live().streams).toHaveLength(1));
-    live().streams[0]?.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 1, away: 0 } });
+    live().streams[0]?.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 1, away: 0 }, missingEvents: 0 });
 
     const main = within(screen.getByRole("main"));
     await waitFor(() =>

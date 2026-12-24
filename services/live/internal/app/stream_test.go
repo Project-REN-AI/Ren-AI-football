@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -138,7 +139,7 @@ func TestAViewerThatComesBackReceivesEverythingItMissed(t *testing.T) {
 				stage.publish(t, quiet(1000))
 				viewer.expect(t, "EVENT 1000 0-0")
 
-				if got, want := viewer.received()[1:], append(want, "EVENT 1000 0-0"); !slices.Equal(got, want) {
+				if got, want := viewer.received()[1:], append(want, "GAP 0", "EVENT 1000 0-0"); !slices.Equal(got, want) {
 					t.Errorf("received %q, want %q", got, want)
 				}
 			})
@@ -404,10 +405,12 @@ func TestShutdownIsQuickWithABrowserThatDoesNotAnswer(t *testing.T) {
 type stage struct {
 	clock        *testsupport.FakeClock
 	matches      *testsupport.FakeMatchSource
+	results      *testsupport.FakeMatchResultSource
 	replays      *hangingReplays
 	events       *watchedStore
 	publisher    *testsupport.FakeMatchEventPublisher
 	subscription *watchedSubscription
+	retries      *testsupport.FakeRetryQueue
 	deadLetters  *testsupport.FakeDeadLetterQueue
 	service      *app.Service
 	server       *pipeServer
@@ -425,17 +428,25 @@ func newStageWith(t *testing.T, settings app.Settings) *stage {
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
 	s := &stage{
-		clock: clock, matches: testsupport.NewFakeMatchSource(), replays: &hangingReplays{FakeReplayStore: testsupport.NewFakeReplayStore(clock)},
+		clock: clock, matches: testsupport.NewFakeMatchSource(), results: testsupport.NewFakeMatchResultSource(),
+		replays:   &hangingReplays{FakeReplayStore: testsupport.NewFakeReplayStore(clock)},
 		events:    &watchedStore{FakeMatchEventStore: testsupport.NewFakeMatchEventStore(clock)},
-		publisher: testsupport.NewFakeMatchEventPublisher(clock), deadLetters: testsupport.NewFakeDeadLetterQueue(), log: &lockedLog{},
+		publisher: testsupport.NewFakeMatchEventPublisher(clock), deadLetters: testsupport.NewFakeDeadLetterQueue(),
+		retries: testsupport.NewFakeRetryQueue(), log: &lockedLog{},
 	}
+	s.subscription = &watchedSubscription{MatchEventSubscription: testsupport.NewFakeMatchEventSubscription(s.publisher, s.retries)}
+	s.start(t, settings)
 
-	retries := testsupport.NewFakeRetryQueue()
-	s.subscription = &watchedSubscription{MatchEventSubscription: testsupport.NewFakeMatchEventSubscription(s.publisher, retries)}
+	return s
+}
+
+func (s *stage) start(t *testing.T, settings app.Settings) {
+	t.Helper()
 
 	svc, err := app.New(t.Context(), s.log, app.Ports{
-		Readiness: testsupport.NewFakeReadinessCheck(), Matches: s.matches, Replays: s.replays, Events: s.events, Publisher: s.publisher,
-		Subscription: s.subscription, Retries: retries, DeadLetters: s.deadLetters, Clock: clock, IDs: &testsupport.FakeReplayIDGenerator{},
+		Readiness: testsupport.NewFakeReadinessCheck(), Matches: s.matches, Results: s.results, Replays: s.replays, Events: s.events,
+		Publisher: s.publisher, Subscription: s.subscription, Retries: s.retries, DeadLetters: s.deadLetters, Clock: s.clock,
+		IDs: &testsupport.FakeReplayIDGenerator{},
 	}, settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
@@ -444,8 +455,17 @@ func newStageWith(t *testing.T, settings app.Settings) *stage {
 	t.Cleanup(func() { _ = svc.Shutdown(context.WithoutCancel(t.Context())) })
 
 	s.service, s.server = svc, serveOnPipe(t, svc)
+}
 
-	return s
+func (s *stage) restart(t *testing.T) {
+	t.Helper()
+
+	if err := s.service.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	s.start(t, settings)
+	synctest.Wait()
 }
 
 func (s *stage) create(t *testing.T, times ...testsupport.EventTime) domain.ReplayID {
@@ -553,6 +573,8 @@ type watchedStore struct {
 	mu     sync.Mutex
 	moment string
 	hook   func()
+
+	hidesIndexes atomic.Bool
 }
 
 func (s *watchedStore) during(moment string, hook func()) {
@@ -583,6 +605,24 @@ func (s *watchedStore) Store(ctx context.Context, event domain.MatchEvent, expir
 	s.run("storing")
 
 	return s.FakeMatchEventStore.Store(ctx, event, expiresAt)
+}
+
+func (s *watchedStore) StoredIndexes(ctx context.Context, replay domain.ReplayID) ([]int, error) {
+	if s.hidesIndexes.Load() {
+		return nil, domain.DependencyUnavailable(errNotAsked)
+	}
+
+	return s.FakeMatchEventStore.StoredIndexes(ctx, replay)
+}
+
+func (s *watchedStore) ScoreboardEvents(ctx context.Context, replay domain.ReplayID, last int) ([]domain.MatchEvent, error) {
+	s.run("before the scoreboard")
+
+	events, err := s.FakeMatchEventStore.ScoreboardEvents(ctx, replay, last)
+
+	s.run("after the scoreboard")
+
+	return events, err
 }
 
 func (s *watchedStore) Events(ctx context.Context, replay domain.ReplayID, first, last, limit int) ([]domain.MatchEvent, error) {
@@ -704,8 +744,9 @@ func openSilently(t *testing.T, server *pipeServer, id domain.ReplayID) net.Conn
 }
 
 type viewer struct {
-	conn *websocket.Conn
-	done chan struct{}
+	conn   *websocket.Conn
+	schema *contract.Schema
+	done   chan struct{}
 
 	mu       sync.Mutex
 	messages []replayMessage
@@ -720,6 +761,7 @@ type replayMessage struct {
 		Home, Away      int
 		PenaltyShootout *struct{ Home, Away int }
 	} `json:"scoreboard"`
+	MissingEvents int `json:"missingEvents"`
 }
 
 func (m replayMessage) String() string {
@@ -733,6 +775,8 @@ func (m replayMessage) String() string {
 		return fmt.Sprintf("EVENT %d %s", m.Event.Index, score)
 	case "STATE":
 		return "STATE " + string(m.State)
+	case "GAP":
+		return fmt.Sprintf("GAP %d", m.MissingEvents)
 	default:
 		return m.Type + " " + score
 	}
@@ -755,7 +799,12 @@ func dial(t *testing.T, server *pipeServer, id domain.ReplayID, query string) *v
 	conn.SetReadLimit(-1)
 	t.Cleanup(func() { _ = conn.CloseNow() })
 
-	return &viewer{conn: conn, done: make(chan struct{})}
+	schema, err := contract.LoadComponent(liveContract, "ReplayMessage")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &viewer{conn: conn, schema: schema, done: make(chan struct{})}
 }
 
 func watch(t *testing.T, server *pipeServer, id domain.ReplayID, query string) *viewer {
@@ -770,40 +819,41 @@ func watch(t *testing.T, server *pipeServer, id domain.ReplayID, query string) *
 func (v *viewer) read(t *testing.T) {
 	t.Helper()
 
-	schema, err := contract.LoadComponent(liveContract, "ReplayMessage")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	go func() {
 		defer close(v.done)
 
-		for {
-			_, content, err := v.conn.Read(context.Background())
-
-			var message replayMessage
-			if err == nil {
-				if refused := schema.Decode(content, &json.RawMessage{}); refused != nil {
-					t.Errorf("the message %s is outside the contract: %v", content, refused)
-				}
-
-				if refused := json.Unmarshal(content, &message); refused != nil {
-					t.Errorf("read %s: %v", content, refused)
-				}
-			}
-
-			v.mu.Lock()
-			if err == nil {
-				v.messages = append(v.messages, message)
-			}
-			v.err = err
-			v.mu.Unlock()
-
-			if err != nil {
-				return
-			}
+		for v.readOne(t) == nil {
+			continue
 		}
 	}()
+}
+
+func (v *viewer) readOne(t *testing.T) error {
+	t.Helper()
+
+	_, content, err := v.conn.Read(context.Background())
+
+	var message replayMessage
+	if err == nil {
+		if refused := v.schema.Decode(content, &json.RawMessage{}); refused != nil {
+			t.Errorf("the message %s is outside the contract: %v", content, refused)
+		}
+
+		if refused := json.Unmarshal(content, &message); refused != nil {
+			t.Errorf("read %s: %v", content, refused)
+		}
+	}
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if err == nil {
+		v.messages = append(v.messages, message)
+	}
+
+	v.err = err
+
+	return err
 }
 
 func (v *viewer) received() []string {

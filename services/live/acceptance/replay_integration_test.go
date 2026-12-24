@@ -55,7 +55,7 @@ var errNoResponse = errors.New("the service has not answered: no request was mad
 func TestReplay(t *testing.T) {
 	service := &runningService{t: t}
 
-	testsupport.RunScenarios(t, []string{"replay.feature", "scoreboard.feature"}, func(sc *godog.ScenarioContext) {
+	testsupport.RunScenarios(t, []string{"replay.feature", "scoreboard.feature", "watching.feature"}, func(sc *godog.ScenarioContext) {
 		scenario := &replayScenario{}
 
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
@@ -70,6 +70,7 @@ func TestReplay(t *testing.T) {
 		sc.Step(`^the Replay is created$`, scenario.expectCreated)
 		sc.Step(`^the viewer reads the state of the Replay by its id$`, scenario.expectReadableState)
 		scenario.registerScoreboardSteps(sc)
+		scenario.registerWatchingSteps(sc)
 		sc.Step(`^the service refuses with (\d+) and a Problem of code "([^"]*)"$`, scenario.expectProblem)
 	})
 }
@@ -94,6 +95,7 @@ type replayScenario struct {
 	match   string
 	answer  *answer
 	created replay
+	viewer  *viewer
 }
 
 func (s *replayScenario) askForReplay(ctx context.Context) error {
@@ -110,6 +112,14 @@ func (s *replayScenario) expectCreated() error {
 	}
 
 	return nil
+}
+
+func (s *replayScenario) readCreated() error {
+	if s.created.ID != "" {
+		return nil
+	}
+
+	return s.expectCreated()
 }
 
 func (s *replayScenario) expectReadableState(ctx context.Context) error {
@@ -288,6 +298,7 @@ func startService(t *testing.T) (endpoints, error) {
 			"CONTRACTS_DIR":               contractsDir,
 			"WEB_ORIGIN":                  webOrigin,
 			"LIVE_HOSTS":                  publicHost,
+			"REPLAY_ABANDONED_AFTER":      "5s",
 		}),
 		network.WithNetworkName(nil, private.Name),
 		testcontainers.WithExposedPorts(httpPort),

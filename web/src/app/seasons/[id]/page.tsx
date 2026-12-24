@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { catalogClient } from "../../../catalog/catalog";
-import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
+import { FailureAlert } from "../../../components/ui/failure-alert";
 import {
   CatalogPage,
   CatalogSection,
@@ -28,7 +28,7 @@ export default async function SeasonPage({
   if (!season.ok) {
     return (
       <CatalogPage title="Temporada" trail={[COMPETITIONS_CRUMB]}>
-        <CatalogFailureAlert failure={season.failure} />
+        <FailureAlert failure={season.failure} />
       </CatalogPage>
     );
   }
@@ -58,11 +58,11 @@ export default async function SeasonPage({
             {listingPager(page.number, matches.value.total, (target) => `/seasons/${id}?page=${target}`)}
           </>
         ) : (
-          <CatalogFailureAlert failure={matches.failure} />
+          <FailureAlert failure={matches.failure} />
         )}
       </CatalogSection>
       <CatalogSection title="Times">
-        {teams.ok ? <TeamList teams={teams.value} /> : <CatalogFailureAlert failure={teams.failure} />}
+        {teams.ok ? <TeamList teams={teams.value} /> : <FailureAlert failure={teams.failure} />}
       </CatalogSection>
     </CatalogPage>
   );

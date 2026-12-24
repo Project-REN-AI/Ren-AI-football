@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { CatalogFailure } from "../../catalog/catalog-client";
+import type { ApiFailure } from "../../http/api-request";
 import { problemMessage } from "../../domain/problem-message";
-import { Alert } from "../ui/alert";
-import { CopyButton } from "../ui/copy-button";
+import { Alert } from "./alert";
+import { CopyButton } from "./copy-button";
 
 /**
- * Why the catalog could not be read, in Portuguese by the ProblemCode alone; the trace id, when there is one, waits
+ * Why a call to a service failed, in Portuguese by the ProblemCode alone; the trace id, when there is one, waits
  * in the details for the support.
  */
-export function CatalogFailureAlert({ failure }: { readonly failure: CatalogFailure }) {
+export function FailureAlert({ failure }: { readonly failure: ApiFailure }) {
   return (
     <Alert status="error" title={problemMessage(failure)}>
       {failure.traceId === undefined ? null : (

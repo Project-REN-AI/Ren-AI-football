@@ -2,7 +2,7 @@
 
 import type { Metadata } from "next";
 import { catalogClient } from "../../catalog/catalog";
-import { CatalogFailureAlert } from "../../components/catalog/catalog-failure";
+import { FailureAlert } from "../../components/ui/failure-alert";
 import { CatalogPage, listingPager, requestedPage, type SearchParams } from "../../components/catalog/catalog-page";
 import { CompetitionList } from "../../components/catalog/competition-list";
 
@@ -19,7 +19,7 @@ export default async function CompetitionsPage({ searchParams }: { readonly sear
           {listingPager(page.number, competitions.value.total, (target) => `/competitions?page=${target}`)}
         </>
       ) : (
-        <CatalogFailureAlert failure={competitions.failure} />
+        <FailureAlert failure={competitions.failure} />
       )}
     </CatalogPage>
   );

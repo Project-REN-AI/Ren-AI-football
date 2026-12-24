@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { catalogClient } from "../../../catalog/catalog";
-import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
+import { FailureAlert } from "../../../components/ui/failure-alert";
 import {
   CatalogPage,
   CatalogSection,
@@ -24,7 +24,7 @@ async function Squads({ player, searchParams }: { readonly player: string; reado
           {listingPager(page.number, squads.value.total, (target) => `/players/${player}?page=${target}`)}
         </>
       ) : (
-        <CatalogFailureAlert failure={squads.failure} />
+        <FailureAlert failure={squads.failure} />
       )}
     </CatalogSection>
   );
@@ -42,7 +42,7 @@ export default async function PlayerPage({
   if (!player.ok) {
     return (
       <CatalogPage title="Jogador" trail={[COMPETITIONS_CRUMB]}>
-        <CatalogFailureAlert failure={player.failure} />
+        <FailureAlert failure={player.failure} />
       </CatalogPage>
     );
   }

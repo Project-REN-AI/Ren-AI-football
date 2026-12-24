@@ -18,7 +18,7 @@ Quando o catálogo falha ou o recurso não existe, a página mantém o shell e a
 
 Preconditions: modo A de pé.
 
-- **Id inexistente.** `journey.mjs` termina em `07-match-not-found`. Heading `Partida`, trilha `Competições › Partida`, `alert` com a mensagem de serviço fora do ar (o stub responde 404 em texto puro).
+- **Id inexistente.** `journey.mjs` termina em `match-not-found`. Heading `Partida`, trilha `Competições › Partida`, `alert` com a mensagem de serviço fora do ar (o stub responde 404 em texto puro).
 - **Catálogo fora.** Mate só o pid de `$RUN_DIR/stub.pid` e abra `/competitions`. Espere o `alert`. Suba de novo com `down` + `up`.
 - **API 404.** `curl -i http://127.0.0.1:3100/api/nope`. Status 404, `content-type: application/problem+json`, corpo com `"code":"common.not-found"`.
 

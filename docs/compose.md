@@ -112,6 +112,7 @@ O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live`
 Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
 
 - O `live` e o `web` só publicam em `127.0.0.1`, e do `live` só a porta da API: os termos do StatsBomb proíbem fornecer os dados a terceiros (ADR-0033). O `scripts/repo-invariants` lê o que o próprio Compose resolve e reprova outro endereço, outra porta do container, `network_mode`, rede que não seja a bridge do próprio Compose e serviço que divida a rede do `live`. O `ingestion` segue a mesma regra, sem poder publicar nenhuma porta.
+- O navegador fala direto com o `live`, no endereço que o `web` lê em `LIVE_API_URL` (no Compose e sem a variável, `http://localhost:8085`). A página da Partida só mostra "Assistir ao Replay" se o `live` responde nesse endereço que ela pode ser reproduzida; nos profiles sem o `live`, o botão não aparece.
 - O `/readyz` do `live` depende só da Cassandra (`CASSANDRA_HOSTS`, hosts separados por vírgula): com ela fora, responde `503` `common.dependency-unavailable`, e o `/livez` continua `200`. O serviço sobe sem ela e se conecta quando ela volta.
 - Na primeira conexão, o `live` cria o keyspace `live` e aplica as migrações de `services/live/internal/adapter/cassandra/migrations`. Cada Replay expira 24 h depois de criado.
 - Para criar um Replay, o `live` lê as referências da Partida na porta de gestão do `catalog` (`CATALOG_MANAGEMENT_BASE_URL`) e os eventos e o Quadro 360 no `ingestion` (`INGESTION_API_BASE_URL`). Com um deles fora, responde `503` e não cria o Replay.

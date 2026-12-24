@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { catalogClient } from "../../../catalog/catalog";
-import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
+import { FailureAlert } from "../../../components/ui/failure-alert";
 import {
   CatalogPage,
   COMPETITIONS_CRUMB,
@@ -27,7 +27,7 @@ export default async function CompetitionPage({
   if (!competition.ok) {
     return (
       <CatalogPage title="Competição" trail={[COMPETITIONS_CRUMB]}>
-        <CatalogFailureAlert failure={competition.failure} />
+        <FailureAlert failure={competition.failure} />
       </CatalogPage>
     );
   }
@@ -40,7 +40,7 @@ export default async function CompetitionPage({
           {listingPager(page.number, seasons.value.total, (target) => `/competitions/${id}?page=${target}`)}
         </>
       ) : (
-        <CatalogFailureAlert failure={seasons.failure} />
+        <FailureAlert failure={seasons.failure} />
       )}
     </CatalogPage>
   );

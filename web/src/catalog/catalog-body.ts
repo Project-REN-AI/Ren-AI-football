@@ -20,41 +20,21 @@ import {
   type TeamSeason,
   type TeamSummary,
 } from "../domain/catalog";
+import {
+  ContractViolation,
+  ID,
+  INSTANT,
+  integer,
+  list,
+  object,
+  optional,
+  orNull,
+  type Reader,
+  text,
+} from "../http/contract-reader";
 
-class ContractViolation extends Error {}
-
-type Reader<T> = (value: unknown) => T;
-type Fields = Record<string, unknown>;
-
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const SEASON_LABEL = /^\d{4}(\/\d{2})?$/;
-
-function object(value: unknown, members: readonly string[], required: readonly string[]): Fields {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContractViolation("not an object");
-  const fields = value as Fields;
-  if (Object.keys(fields).some((key) => !members.includes(key))) throw new ContractViolation("unexpected member");
-  if (required.some((key) => fields[key] === undefined)) throw new ContractViolation("missing member");
-  return fields;
-}
-
-function text(value: unknown, pattern?: RegExp): string {
-  if (typeof value !== "string" || value.length === 0) throw new ContractViolation("not a non-empty string");
-  if (pattern !== undefined && !pattern.test(value)) throw new ContractViolation("malformed string");
-  return value;
-}
-
-function integer(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < minimum || value > maximum) {
-    throw new ContractViolation("integer out of range");
-  }
-  return value;
-}
-
-function optional<Key extends string, T>(key: Key, value: unknown, read: Reader<T>): { readonly [K in Key]?: T } {
-  return value === undefined ? {} : ({ [key]: read(value) } as { readonly [K in Key]?: T });
-}
 
 function competition(value: unknown): Competition {
   const fields = object(value, ["id", "name", "area"], ["id", "name", "area"]);
@@ -143,11 +123,6 @@ function teamSeason(value: unknown): TeamSeason {
   };
 }
 
-function list<Item>(value: unknown, item: Reader<Item>): Item[] {
-  if (!Array.isArray(value)) throw new ContractViolation("not an array");
-  return value.map(item);
-}
-
 function team(value: unknown): Team {
   const members = ["id", "name", "formerNames", "seasons"];
   const fields = object(value, members, members);
@@ -203,17 +178,6 @@ function page<Item>(item: Reader<Item>): Reader<Page<Item>> {
       limit: integer(fields["limit"], 1, MAX_PAGE_LIMIT),
       total: integer(fields["total"], 0),
     };
-  };
-}
-
-function orNull<T>(read: Reader<T>): (body: unknown) => T | null {
-  return (body) => {
-    try {
-      return read(body);
-    } catch (error) {
-      if (error instanceof ContractViolation) return null;
-      throw error;
-    }
   };
 }
 

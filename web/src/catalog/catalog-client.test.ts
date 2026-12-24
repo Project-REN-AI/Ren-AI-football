@@ -6,7 +6,8 @@ import { type CatalogOperation, catalogExample, catalogExamples, catalogPath } f
 
 import { CatalogServer } from "../testing/catalog-server";
 import { problemBody } from "../testing/problem-contract";
-import { type CatalogClient, type CatalogResult, httpCatalogClient } from "./catalog-client";
+import type { ApiResult } from "../http/api-request";
+import { type CatalogClient, httpCatalogClient } from "./catalog-client";
 
 const ID = "5b0b2f1e-4c3a-4d8e-9f10-2a3b4c5d6e7f";
 const SEASON_ID = "7d4e5f60-7182-4a93-b4c5-d6e7f8091a2b";
@@ -27,7 +28,7 @@ afterEach(() => {
 
 afterAll(() => server.stop());
 
-const CALLS: Record<CatalogOperation, (catalog: CatalogClient) => Promise<CatalogResult<unknown>>> = {
+const CALLS: Record<CatalogOperation, (catalog: CatalogClient) => Promise<ApiResult<unknown>>> = {
   listCompetitions: (catalog) => catalog.listCompetitions({ offset: 0, limit: 50 }),
   getCompetition: (catalog) => catalog.getCompetition(ID),
   listCompetitionSeasons: (catalog) => catalog.listCompetitionSeasons(ID, { offset: 0, limit: 50 }),

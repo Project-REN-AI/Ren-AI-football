@@ -18,13 +18,14 @@ Mirrors CI's e2e job (`.github/workflows/ci.yml`, step "e2e (Playwright on the p
 ```sh
 S=.claude/skills/verify-ren-football/scripts
 export RUN_DIR=<scratch dir for pids/logs>   # default $TMPDIR/verify-ren-football
-$S/control.sh up        # stub on :8090, `next build` once if web/.next missing, `next start` on :3100
+$S/control.sh up        # catalog stub on :8090, live stub on :8095, `next build` once if web/.next missing, `next start` on :3100
 $S/control.sh doctor    # exit 0 = worth driving
 ```
 
-- Ready: `up` prints `ready: http://127.0.0.1:3100 ...` only after `/__admin/health` on the stub and `/competitions` on the web both answer.
+- Ready: `up` prints `ready: http://127.0.0.1:3100 ...` only after `/__admin/health` on the catalog stub, the replayability of the replayable Match on the live stub and `/competitions` on the web all answer.
 - `MODE=dev` uses `next dev` instead (slower first render; hot reload). Delete `web/.next` to force a fresh production build after code changes (`up` reuses an existing build).
-- Ports: `WEB_PORT` (3100), `STUB_PORT` (8090). Avoid 3000/8084, which the Compose stack uses. `up` refuses if a port is busy: do not drive an instance you did not start. Two runs side by side need distinct ports and `RUN_DIR`s.
+- The live stub (`web/e2e/live-stub/main.ts <port> <web origin>`) plays a synthetic Match by itself, one event per second while someone watches. The web gets its address in `LIVE_API_URL`. It answers only a browser at `$WEB_URL`, so open the web there and not at `localhost`.
+- Ports: `WEB_PORT` (3100), `STUB_PORT` (8090), `LIVE_PORT` (8095). Avoid 3000/8084/8085, which the Compose stack uses. `up` refuses if a port is busy: do not drive an instance you did not start. Two runs side by side need distinct ports and `RUN_DIR`s.
 - Requires `bun` and `node`; `web/node_modules` must exist (`bun install` at repo root).
 
 ### B. Full stack with Docker (documented, not proven here)
@@ -47,11 +48,11 @@ docker compose --profile catalog down
 
 ## Doctor
 
-`$S/control.sh doctor`: our pids alive, stub serves `Premier League`, web renders `/competitions` with `Premier League`, prints `.next/BUILD_ID`. If anything fails, `down` then `up`; read `$RUN_DIR/web.log`, `stub.log`, `build.log`.
+`$S/control.sh doctor`: our pids alive, stub serves `Premier League`, live stub says its Match can be replayed, web renders `/competitions` with `Premier League`, prints `.next/BUILD_ID`. If anything fails, `down` then `up`; read `$RUN_DIR/web.log`, `stub.log`, `live.log`, `build.log`.
 
 ## Drive
 
-- Repo e2e (the canonical journey): `$S/control.sh e2e` (sets `REN_FOOTBALL_WEB_URL`, runs `playwright test` in `web/`). Extra args pass through.
+- Repo e2e (the canonical journey): `$S/control.sh e2e` (sets `REN_FOOTBALL_WEB_URL`, runs `playwright test` in `web/`). Extra args pass through. The Replay test starts its own live server on `LIVE_PORT`, so the command stops the live stub and starts it again at the end.
 - Scripted journey with evidence: `node $S/journey.mjs http://127.0.0.1:3100 <evidence-dir>`. Resolves `playwright` from `$REPO/web/node_modules`. Writes `NN-<step>.aria.txt` (URL + ARIA snapshot) and `NN-<step>.png` per step.
 - Ad hoc: write a Playwright script the same way (`createRequire($REPO/web/package.json)` then `require("playwright")`). Use roles/names from `features/*.md`; the UI is Portuguese ("Competições", "Partidas", "Times", "Temporadas", nav "Principal", breadcrumb nav "Trilha").
 - HTTP edge: `curl -i http://127.0.0.1:3100/api/<anything>` returns `application/problem+json` 404 `common.not-found`.
@@ -61,7 +62,7 @@ docker compose --profile catalog down
 Put proofs in a dir outside both repos (e.g. the session scratchpad `verify-evidence/`). Standards:
 - Drive the real user path (nav links, table links), not direct URLs, except when the feature is a deep link.
 - Capture each action's resulting state (ARIA + screenshot), not just the final screen.
-- Side effects: the stub log (`$RUN_DIR/stub.log`) shows which catalog calls each page made; copy it into the evidence dir. The web is read-only today; no DB writes to check.
+- Side effects: the stub log (`$RUN_DIR/stub.log`) shows which catalog calls each page made; copy it into the evidence dir. The web writes nothing to the catalog; the only thing it creates is a Replay, in `live`.
 - The stub is a mock at the real HTTP boundary (same as CI); say so in reports. A claim about catalog behavior itself (sync, persistence, quotas) needs mode B.
 - Copy `$RUN_DIR/*.log` into the evidence dir before `down` if you need them in the proof.
 

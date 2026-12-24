@@ -38,6 +38,22 @@ try {
   });
   await step("replay-freeze-frame-away", () =>
     pitch.getByText("Quadro 360: Arsenal FC com 2 jogadores e Chelsea FC com 2 jogadores na imagem").waitFor());
+  const replay = (name) => page.getByRole("button", { name, exact: true });
+  const scoreboard = page.getByRole("status", { name: "Placar" });
+  const point = page.getByRole("status", { name: "Ponto exibido" });
+  await replay("Pausar").click();
+  await page.getByText("Pausado").waitFor();
+  await page.getByRole("slider", { name: "Ponto da Partida" }).fill("4");
+  await step("replay-rewound", async () => {
+    await point.getByText("No passado").waitFor();
+    await scoreboard.getByText("Arsenal FC 0 x 0 Chelsea FC").waitFor();
+  });
+  await replay("Voltar ao vivo").click();
+  await step("replay-back-to-live", async () => {
+    await point.getByText("Ao vivo").waitFor();
+    await scoreboard.getByText("Arsenal FC 1 x 0 Chelsea FC").waitFor();
+  });
+  await replay("Retomar").click();
   await step("replay-completed", () => page.getByText("Concluído").waitFor());
   await page.goBack();
   await h1("Partida");

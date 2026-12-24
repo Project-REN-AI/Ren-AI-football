@@ -4,10 +4,11 @@ import type { Goals } from "../../domain/catalog";
 import { formatMatchTime, PERIOD_LABEL, type TeamNamesBySide } from "../../domain/key-moment";
 import type { MatchTime } from "../../domain/replay";
 import { formatScoreboard } from "../../domain/scoreboard";
-import type { ReplayView } from "../../live/replay-session";
+import type { ReplayControls, ReplayView } from "../../live/replay-session";
 import { EmptyState } from "../ui/empty-state";
 import { FailureAlert } from "../ui/failure-alert";
 import { Timeline } from "../ui/timeline";
+import { ReplayCommands, ReplayPointPicker } from "./replay-controls";
 import { ReplayPitch } from "./replay-pitch";
 import { ReplayStateBadge } from "./replay-state-badge";
 
@@ -31,8 +32,14 @@ function MatchClock({ clock }: { readonly clock: MatchTime | null }) {
   );
 }
 
-/** What is known of a Replay, with the live region that announces its key moments. */
-export function ReplayPanel({ view, teams }: { readonly view: ReplayView; readonly teams: TeamNamesBySide }) {
+interface ReplayPanelProps {
+  readonly view: ReplayView;
+  readonly controls: ReplayControls;
+  readonly teams: TeamNamesBySide;
+}
+
+/** What is known of a Replay and its controls, with the live region that announces its key moments. */
+export function ReplayPanel({ view, controls, teams }: ReplayPanelProps) {
   const { announcements, clock, connection, failure, latestEvents, moments, scoreboard, state } = view;
   return (
     <div className="grid gap-6">
@@ -56,6 +63,10 @@ export function ReplayPanel({ view, teams }: { readonly view: ReplayView; readon
             {CONNECTION_NOTICE[connection]}
           </output>
         </div>
+      </div>
+      <div className="grid gap-4">
+        <ReplayCommands view={view} controls={controls} />
+        <ReplayPointPicker view={view} controls={controls} />
       </div>
       <ReplayPitch events={latestEvents} teams={teams} />
       <section aria-label="Linha do tempo" className="grid gap-3">

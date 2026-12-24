@@ -2,12 +2,18 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SystemTimer, type Timer } from "../../clock/timer";
 import type { TeamNamesBySide } from "../../domain/key-moment";
 import { ID } from "../../http/contract-reader";
 import { httpLiveClient } from "../../live/live-client";
-import { EMPTY_REPLAY_VIEW, followReplay, REPLAY_NOT_FOUND } from "../../live/replay-session";
+import {
+  EMPTY_REPLAY_VIEW,
+  followReplay,
+  INERT_REPLAY_CONTROLS,
+  REPLAY_NOT_FOUND,
+  type ReplayControls,
+} from "../../live/replay-session";
 import { FailureAlert } from "../ui/failure-alert";
 import { ReplayPanel } from "./replay-panel";
 
@@ -40,10 +46,11 @@ function FollowedReplay({ replay, ...props }: ReplayScreenProps & { readonly rep
   const { liveUrl, match, timer = SYSTEM_TIMER } = props;
   const teams = useTeams(props);
   const [view, setView] = useState(EMPTY_REPLAY_VIEW);
+  const followed = useRef(INERT_REPLAY_CONTROLS);
 
   useEffect(() => {
     const controller = new AbortController();
-    void followReplay({
+    followed.current = followReplay({
       client: httpLiveClient(liveUrl),
       timer,
       replay,
@@ -55,7 +62,12 @@ function FollowedReplay({ replay, ...props }: ReplayScreenProps & { readonly rep
     return () => controller.abort();
   }, [liveUrl, match, replay, teams, timer]);
 
-  return <ReplayPanel view={view} teams={teams} />;
+  const controls: ReplayControls = {
+    command: (command) => followed.current.command(command),
+    goTo: (index) => followed.current.goTo(index),
+    returnToLive: () => followed.current.returnToLive(),
+  };
+  return <ReplayPanel view={view} controls={controls} teams={teams} />;
 }
 
 /**
@@ -65,7 +77,7 @@ function FollowedReplay({ replay, ...props }: ReplayScreenProps & { readonly rep
 export function ReplayScreen(props: ReplayScreenProps) {
   const replay = useHash();
   const teams = useTeams(props);
-  if (replay === null) return <ReplayPanel view={EMPTY_REPLAY_VIEW} teams={teams} />;
+  if (replay === null) return <ReplayPanel view={EMPTY_REPLAY_VIEW} controls={INERT_REPLAY_CONTROLS} teams={teams} />;
   if (!ID.test(replay)) return <FailureAlert failure={REPLAY_NOT_FOUND} />;
   return <FollowedReplay key={replay} {...props} replay={replay} />;
 }

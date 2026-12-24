@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { Replay } from "../domain/replay";
+import type { Replay, ReplaySpeed } from "../domain/replay";
 import type { Scoreboard } from "../domain/scoreboard";
 import { type ApiResult, apiRequest, json } from "../http/api-request";
 import { LIVE_BODIES, type MatchEventPage, type ReplayMessage } from "./live-body";
@@ -10,11 +10,20 @@ export const LIVE_TIMEOUTS_MILLISECONDS = { call: 5000, creation: 30_000 };
 
 const EVENTS_PER_PAGE = 200;
 
+/** What a viewer asks of a Replay. */
+export type ReplayCommand =
+  | { readonly type: "pause" }
+  | { readonly type: "resume" }
+  | { readonly type: "end" }
+  | { readonly type: "speed"; readonly speed: ReplaySpeed };
+
 /** The part of the API of `live` the screens use, as contracts/live/openapi.yaml describes it. A signal that aborts during a call ends it. */
 export interface LiveClient {
   getReplayability(match: string, signal: AbortSignal): Promise<ApiResult<{ readonly replayable: boolean }>>;
   createReplay(match: string, signal: AbortSignal): Promise<ApiResult<Replay>>;
   getReplay(replay: string, signal: AbortSignal): Promise<ApiResult<Replay>>;
+  /** Answers the Replay after `command`. One that fails may still take effect, now or later. */
+  command(replay: string, command: ReplayCommand, signal: AbortSignal): Promise<ApiResult<Replay>>;
   listEvents(replay: string, from: number, signal: AbortSignal): Promise<ApiResult<MatchEventPage>>;
   getScoreboard(replay: string, index: number, signal: AbortSignal): Promise<ApiResult<Scoreboard>>;
   /**
@@ -54,6 +63,12 @@ export function httpLiveClient(baseUrl: string, timeouts = LIVE_TIMEOUTS_MILLISE
         timeoutMilliseconds: timeouts.creation,
       }),
     getReplay: (replay, signal) => apiRequest(`${baseUrl}/replays/${replay}`, LIVE_BODIES.Replay, options(signal)),
+    command: (replay, command, signal) =>
+      apiRequest(`${baseUrl}/replays/${replay}/${command.type}`, LIVE_BODIES.Replay, {
+        ...options(signal),
+        method: "POST",
+        ...(command.type === "speed" ? { body: { speed: command.speed } } : {}),
+      }),
     listEvents: (replay, from, signal) =>
       apiRequest(
         `${baseUrl}/replays/${replay}/events?from=${from}&limit=${EVENTS_PER_PAGE}`,

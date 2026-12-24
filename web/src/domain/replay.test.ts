@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LIVE_BODIES } from "../live/live-body";
 import { goal, matchEvent, pass } from "../testing/live-fixtures";
 import type { MatchEvent } from "./match-event";
-import { ReplayRecord } from "./replay";
+import { isOver, ReplayRecord } from "./replay";
 
 const TEAMS = { HOME: "Aurora", AWAY: "Boreal" };
 const ANNOUNCED = { announce: true };
@@ -104,5 +104,43 @@ describe("ReplayRecord", () => {
     record.add(read(pass(2, { period: 2, minute: 45, second: 3 })), ANNOUNCED);
 
     expect(record.clock).toEqual({ period: 2, minute: 45, second: 3 });
+  });
+
+  it("tells what the events up to an index told, by the same rules, whatever the order they came in", () => {
+    const record = new ReplayRecord(TEAMS);
+    const played = [
+      matchEvent(1, { type: "PERIOD_START" }),
+      goal(2, { minute: 10, second: 30 }),
+      matchEvent(3, { type: "PERIOD_START", team: "AWAY" }),
+      ...[4, 5, 6, 7, 8].map((index) => pass(index, { minute: 10, second: 20 })),
+      goal(9, { minute: 12 }),
+    ].map(read);
+    for (const event of played.toReversed()) record.add(event, ANNOUNCED);
+
+    const { clock, latestEvents, moments } = record.upTo(8);
+
+    expect(clock).toEqual({ period: 1, minute: 10, second: 30 });
+    expect(latestEvents.map(({ index }) => index)).toEqual([3, 4, 5, 6, 7, 8]);
+    expect(moments.map(({ index }) => index)).toEqual([2, 1]);
+    expect(record.moments.map(({ index }) => index)).toEqual([9, 2, 1]);
+  });
+
+  it("tells nothing up to an index with no event", () => {
+    const record = new ReplayRecord(TEAMS);
+    record.add(read(goal(2)), ANNOUNCED);
+
+    expect(record.upTo(1)).toEqual({ clock: null, latestEvents: [], moments: [] });
+  });
+});
+
+describe("isOver", () => {
+  it.each([
+    [null, false],
+    ["PLAYING", false],
+    ["PAUSED", false],
+    ["COMPLETED", true],
+    ["ENDED", true],
+  ] as const)("of %s is %s", (state, over) => {
+    expect(isOver(state)).toBe(over);
   });
 });

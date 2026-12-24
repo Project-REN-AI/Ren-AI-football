@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import type { MatchEvent, MatchEventOf, MatchEventType, Period, Side } from "../domain/match-event";
-import type { Replay, ReplayState } from "../domain/replay";
+import { type Replay, REPLAY_SPEEDS, type ReplayState } from "../domain/replay";
 import type { Scoreboard } from "../domain/scoreboard";
 import {
   ContractViolation,
@@ -335,7 +335,7 @@ const replay: Reader<Replay> = record(
     id,
     match: id,
     state,
-    speed: oneOf(1, 2, 5, 10, 30),
+    speed: oneOf(...REPLAY_SPEEDS),
     totalEvents: eventIndex,
     versions: record({ events: positive }, { freezeFrames: positive }),
     createdAt: instant,

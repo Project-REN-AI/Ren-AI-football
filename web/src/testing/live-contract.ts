@@ -32,6 +32,7 @@ export type LiveSchema =
   | "Replayability"
   | "ReplayCreation"
   | "ReplayMessage"
+  | "ReplaySpeedChange"
   | "Scoreboard";
 
 function at(document: JsonSchema, pointer: string): JsonSchema {

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
@@ -15,12 +14,17 @@ import (
 
 var errNoBootstrapServers = errors.New("no kafka bootstrap servers")
 
+const (
+	matchEventBatchMaxBytes = 1_000_012
+	failedMessageMaxBytes   = 2 << 20
+)
+
 // Publisher is a domain.MatchEventPublisher over the topic MatchEventsTopic,
 // which it creates on first use, so the service starts, and stays up, while the
 // broker is out. It is safe for concurrent use.
 type Publisher struct {
 	client *kgo.Client
-	topic  *topic
+	sender *sender
 }
 
 // NewPublisher returns a Publisher to the cluster reachable at
@@ -35,53 +39,38 @@ func NewPublisher(bootstrapServers ...string) (*Publisher, error) {
 		kgo.SeedBrokers(bootstrapServers...),
 		kgo.AllowIdempotentProduceCancellation(),
 		kgo.ProducerLinger(0),
+		kgo.ProducerBatchMaxBytesFn(batchMaxBytes),
+		kgo.MetadataMinAge(topicLookupInterval),
 		kgo.WithLogger(defaultLogger{}),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Publisher{client: client, topic: newTopic(client)}, nil
+	return &Publisher{client: client, sender: newSender(client, MatchEventsTopic, matchEventsConfigs())}, nil
+}
+
+func batchMaxBytes(topic string) int32 {
+	if topic == MatchEventsTopic {
+		return matchEventBatchMaxBytes
+	}
+
+	return failedMessageMaxBytes
 }
 
 // Publish returns nil once every in-sync replica of the topic has event, whose
 // message carries the W3C trace context.
-func (p *Publisher) Publish(ctx context.Context, event domain.MatchEvent) (err error) {
+func (p *Publisher) Publish(ctx context.Context, event domain.MatchEvent) error {
 	record, err := Record(event)
 	if err != nil {
 		return err
 	}
 
-	ctx, span := startPublishing(ctx, record)
-	defer func() { endSpan(span, err) }()
-
-	ready, err := p.topic.ensure(ctx)
-	if err != nil {
-		return domain.DependencyUnavailable(err)
-	}
-
-	if err := p.produce(ctx, record); err != nil {
-		p.topic.forget(ready, errors.Is(err, kerr.UnknownTopicID))
-
-		return domain.DependencyUnavailable(err)
-	}
-
-	return nil
+	return p.sender.send(ctx, record)
 }
 
-func (p *Publisher) produce(ctx context.Context, record *kgo.Record) error {
-	produced := make(chan error, 1)
-	p.client.Produce(ctx, record, func(_ *kgo.Record, err error) { produced <- err })
-
-	select {
-	case err := <-produced:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// Close releases the connections to the cluster, after which every Publish fails.
+// Close releases the connections to the cluster, after which every Publish, and
+// every Send of the queues of p, fails.
 func (p *Publisher) Close() {
 	p.client.Close()
 }

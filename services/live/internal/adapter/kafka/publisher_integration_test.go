@@ -50,25 +50,25 @@ func TestPublisher(t *testing.T) {
 		broker.createTopic(t, map[string]*string{"retention.ms": new("1000"), "cleanup.policy": new("compact")})
 
 		publish(t, publisher, eventOf(replays.NewReplayID(), 1))
-		broker.expectTopic(t)
+		broker.expectTopic(t, kafka.MatchEventsTopic)
 	})
 
 	t.Run("creates the topic with its configs and publishes again once the topic is gone", func(t *testing.T) {
-		broker.deleteTopic(t)
+		broker.deleteTopic(t, kafka.MatchEventsTopic)
 
 		events := publishConcurrently(t, publisher, replays)
 
-		broker.expectTopic(t)
+		broker.expectTopic(t, kafka.MatchEventsTopic)
 		broker.expectEachInOrder(t, events)
 	})
 
 	t.Run("publishes again once another client recreates the topic", func(t *testing.T) {
-		broker.deleteTopic(t)
+		broker.deleteTopic(t, kafka.MatchEventsTopic)
 		broker.createTopic(t, nil)
 
 		events := publishConcurrently(t, publisher, replays)
 
-		broker.expectTopic(t)
+		broker.expectTopic(t, kafka.MatchEventsTopic)
 		broker.expectEachInOrder(t, events)
 	})
 
@@ -81,7 +81,7 @@ func TestPublisher(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got := broker.messages(t, event.Replay)
+		got := broker.messages(t, kafka.MatchEventsTopic, string(event.Replay))
 		if len(got) != 1 {
 			t.Fatalf("messages = %d, want 1", len(got))
 		}
@@ -123,16 +123,16 @@ func TestPublisher(t *testing.T) {
 
 		patient, cancel := context.WithCancel(t.Context())
 
-		var waiting, publishing sync.WaitGroup
+		var patients, others sync.WaitGroup
 
 		for range 5 {
-			waiting.Go(func() { _ = publisher.Publish(patient, eventOf(replayID, 1)) })
-			publishing.Go(func() { expectUnavailableAtTheDeadline(t, publisher) })
+			patients.Go(func() { _ = publisher.Publish(patient, eventOf(replayID, 1)) })
+			others.Go(func() { expectUnavailableAtTheDeadline(t, publishing(publisher)) })
 		}
 
-		publishing.Wait()
+		others.Wait()
 		cancel()
-		waiting.Wait()
+		patients.Wait()
 		broker.unpause(t)
 	})
 
@@ -281,10 +281,10 @@ func (b *broker) createTopic(t *testing.T, configs map[string]*string) {
 	}
 }
 
-func (b *broker) deleteTopic(t *testing.T) {
+func (b *broker) deleteTopic(t *testing.T, topic string) {
 	t.Helper()
 
-	if _, err := b.admin.DeleteTopic(t.Context(), kafka.MatchEventsTopic); err != nil {
+	if _, err := b.admin.DeleteTopic(t.Context(), topic); err != nil {
 		t.Fatalf("delete the topic: %v", err)
 	}
 
@@ -294,7 +294,7 @@ func (b *broker) deleteTopic(t *testing.T) {
 			return err
 		}
 
-		if topics.Has(kafka.MatchEventsTopic) {
+		if topics.Has(topic) {
 			return errTopicStillThere
 		}
 
@@ -302,25 +302,25 @@ func (b *broker) deleteTopic(t *testing.T) {
 	})
 }
 
-func (b *broker) expectTopic(t *testing.T) {
+func (b *broker) expectTopic(t *testing.T, topic string) {
 	t.Helper()
 
-	topics, err := b.admin.ListTopics(t.Context(), kafka.MatchEventsTopic)
+	topics, err := b.admin.ListTopics(t.Context(), topic)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	partitions := topics[kafka.MatchEventsTopic].Partitions
+	partitions := topics[topic].Partitions
 	if len(partitions) != 3 || partitions.NumReplicas() != 1 {
-		t.Errorf("topic has %d partitions of %d replicas, want 3 of 1", len(partitions), partitions.NumReplicas())
+		t.Errorf("%s has %d partitions of %d replicas, want 3 of 1", topic, len(partitions), partitions.NumReplicas())
 	}
 
-	described, err := b.admin.DescribeTopicConfigs(t.Context(), kafka.MatchEventsTopic)
+	described, err := b.admin.DescribeTopicConfigs(t.Context(), topic)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	resource, err := described.On(kafka.MatchEventsTopic, nil)
+	resource, err := described.On(topic, nil)
 	if err != nil || resource.Err != nil {
 		t.Fatalf("describe the topic: %v", errors.Join(err, resource.Err))
 	}
@@ -334,8 +334,12 @@ func (b *broker) expectTopic(t *testing.T) {
 	}
 
 	want := map[string]string{"cleanup.policy": "delete", "retention.ms": "86400000", "segment.ms": "3600000", "min.insync.replicas": "1"}
+	if topic != kafka.MatchEventsTopic {
+		want["retention.ms"], want["max.message.bytes"] = "604800000", "2097152"
+	}
+
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("configs of the topic = %v, want %v", got, want)
+		t.Errorf("configs of %s = %v, want %v", topic, got, want)
 	}
 }
 
@@ -354,10 +358,10 @@ func (b *broker) expectEachInOrder(t *testing.T, events map[domain.ReplayID]int)
 	}
 }
 
-func (b *broker) messages(t *testing.T, replay domain.ReplayID) []*kgo.Record {
+func (b *broker) messages(t *testing.T, topic, key string) []*kgo.Record {
 	t.Helper()
 
-	ends, err := b.admin.ListEndOffsets(t.Context(), kafka.MatchEventsTopic)
+	ends, err := b.admin.ListEndOffsets(t.Context(), topic)
 	if err != nil || ends.Error() != nil {
 		t.Fatalf("list the end offsets: %v", errors.Join(err, ends.Error()))
 	}
@@ -370,7 +374,7 @@ func (b *broker) messages(t *testing.T, replay domain.ReplayID) []*kgo.Record {
 		}
 	})
 
-	consumer, err := kgo.NewClient(kgo.SeedBrokers(b.address), kgo.ConsumeTopics(kafka.MatchEventsTopic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	consumer, err := kgo.NewClient(kgo.SeedBrokers(b.address), kgo.ConsumeTopics(topic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +392,7 @@ func (b *broker) messages(t *testing.T, replay domain.ReplayID) []*kgo.Record {
 		}
 
 		fetches.EachRecord(func(record *kgo.Record) {
-			if string(record.Key) == string(replay) {
+			if string(record.Key) == key {
 				messages = append(messages, record)
 			}
 
@@ -406,7 +410,7 @@ func (b *broker) indexes(t *testing.T, replay domain.ReplayID) []int {
 
 	var indexes []int
 
-	for _, message := range b.messages(t, replay) {
+	for _, message := range b.messages(t, kafka.MatchEventsTopic, string(replay)) {
 		index, err := strconv.Atoi(string(message.Headers[0].Value))
 		if err != nil {
 			t.Fatal(fmt.Errorf("index of a message: %w", err))
@@ -423,7 +427,7 @@ func (b *broker) events(t *testing.T, replay domain.ReplayID) []domain.MatchEven
 
 	var events []domain.MatchEvent
 
-	for _, message := range b.messages(t, replay) {
+	for _, message := range b.messages(t, kafka.MatchEventsTopic, string(replay)) {
 		var event domain.MatchEvent
 		if err := json.Unmarshal(message.Value, &event); err != nil {
 			t.Fatal(err)

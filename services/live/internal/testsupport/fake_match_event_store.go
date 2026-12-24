@@ -30,6 +30,8 @@ type FakeMatchEventStore struct {
 
 	clock       domain.Clock
 	losesAnswer atomic.Bool
+	hangs       atomic.Bool
+	failure     atomic.Pointer[error]
 	mu          sync.Mutex
 	kept        map[eventKey]keptEvent
 }
@@ -44,8 +46,17 @@ func NewFakeMatchEventStore(clock domain.Clock) *FakeMatchEventStore {
 // Start.
 func (s *FakeMatchEventStore) LoseAnswers() { s.losesAnswer.Store(true) }
 
+// FailWith makes each Store fail with err and keep nothing, until Start.
+func (s *FakeMatchEventStore) FailWith(err error) { s.failure.Store(&err) }
+
+// Hang makes each Store answer only at the end of its context, and keep nothing,
+// until Start.
+func (s *FakeMatchEventStore) Hang() { s.hangs.Store(true) }
+
 // Start makes the store answer again.
 func (s *FakeMatchEventStore) Start() {
+	s.hangs.Store(false)
+	s.failure.Store(nil)
 	s.losesAnswer.Store(false)
 	s.FakeReadinessCheck.Start()
 }
@@ -53,6 +64,16 @@ func (s *FakeMatchEventStore) Start() {
 func (s *FakeMatchEventStore) Store(ctx context.Context, event domain.MatchEvent, expiresAt time.Time) (bool, error) {
 	if err := s.Check(ctx); err != nil {
 		return false, domain.DependencyUnavailable(err)
+	}
+
+	if s.hangs.Load() {
+		<-ctx.Done()
+
+		return false, domain.DependencyUnavailable(ctx.Err())
+	}
+
+	if failure := s.failure.Load(); failure != nil {
+		return false, *failure
 	}
 
 	if !s.clock.Now().Before(expiresAt) {

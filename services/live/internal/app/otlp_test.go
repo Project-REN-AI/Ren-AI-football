@@ -68,19 +68,19 @@ func TestSignalsAreExportedToTheOTLPEndpointUnlessTurnedOff(t *testing.T) {
 	}
 }
 
-func TestTheEventsStoredAndRepeatedAreCountedInTheExportedMetrics(t *testing.T) {
+func TestWhatBecameOfEachEventIsCountedInTheExportedMetrics(t *testing.T) {
 	collector := &otlpCollector{}
 	receiver := httptest.NewServer(collector)
 	t.Cleanup(receiver.Close)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.URL)
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
-	publisher := testsupport.NewFakeMatchEventPublisher(clock)
-	subscription := testsupport.NewFakeMatchEventSubscription(publisher)
-	replays := testsupport.NewFakeReplayStore(clock)
+	publisher, retries := testsupport.NewFakeMatchEventPublisher(clock), testsupport.NewFakeRetryQueue()
+	subscription := testsupport.NewFakeMatchEventSubscription(publisher, retries)
+	replays, events := testsupport.NewFakeReplayStore(clock), testsupport.NewFakeMatchEventStore(clock)
 
 	ports := fakePorts(testsupport.NewFakeReadinessCheck())
-	ports.Clock, ports.Replays, ports.Publisher, ports.Subscription = clock, replays, publisher, subscription
+	ports.Clock, ports.Replays, ports.Events, ports.Publisher, ports.Subscription, ports.Retries = clock, replays, events, publisher, subscription, retries
 
 	kept := domain.Replay{ID: "7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", State: domain.ReplayCompleted, ExpiresAt: clock.Now().Add(time.Hour)}
 	if err := replays.Create(t.Context(), kept); err != nil {
@@ -92,26 +92,84 @@ func TestTheEventsStoredAndRepeatedAreCountedInTheExportedMetrics(t *testing.T) 
 		t.Fatalf("app.New: %v", err)
 	}
 
-	for _, index := range []int{1, 2, 1} {
-		if err := publisher.Publish(t.Context(), domain.MatchEvent{Replay: kept.ID, Index: index}); err != nil {
-			t.Fatal(err)
+	publish := func(indexes ...int) {
+		for _, index := range indexes {
+			if err := publisher.Publish(t.Context(), domain.MatchEvent{Replay: kept.ID, Index: index}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
-	testsupport.Eventually(t, replayTimeout, func(context.Context) error {
-		if unsettled := subscription.Unsettled(); unsettled > 0 {
-			return fmt.Errorf("%d events are not settled", unsettled)
-		}
+	publish(1, 2, 1)
 
-		return nil
-	})
+	if err := publisher.PublishMessage(t.Context(), domain.MatchEventMessage{Key: string(kept.ID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	awaitSettled(t, clock, subscription)
+	events.Stop()
+	publish(3, 4)
+	awaitSettled(t, clock, subscription)
 
 	if err := svc.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
 
-	if got, want := collector.consumedEvents(t), map[string]int64{"stored": 2, "repeated": 1}; !maps.Equal(got, want) {
-		t.Errorf("exported live.match.events.consumed = %v, want %v", got, want)
+	for metric, want := range map[string]map[string]int64{
+		"live.match.events.consumed":      {"outcome=stored": 2, "outcome=repeated": 1},
+		"live.match.events.retried":       {"topic=live.match.events.retry-1s": 2, "topic=live.match.events.retry-10s": 2, "topic=live.match.events.retry-60s": 2},
+		"live.match.events.dead.lettered": {"cause=outside-schema": 1, "cause=dependency-unavailable": 2},
+	} {
+		if got := collector.counts(t, metric); !maps.Equal(got, want) {
+			t.Errorf("exported %s = %v, want %v", metric, got, want)
+		}
+	}
+}
+
+func awaitSettled(t *testing.T, clock *testsupport.FakeClock, subscription *testsupport.FakeMatchEventSubscription) {
+	t.Helper()
+
+	testsupport.Eventually(t, replayTimeout, func(context.Context) error {
+		clock.Advance(time.Second)
+
+		for _, stage := range domain.DeliveryStages() {
+			if unsettled := subscription.Unsettled(stage); unsettled > 0 {
+				return fmt.Errorf("%d messages are not settled at %v", unsettled, stage)
+			}
+		}
+
+		return nil
+	})
+}
+
+func TestTheDelayOfAnEventStoredByARetryCountsFromItsFirstPublication(t *testing.T) {
+	collector := &otlpCollector{}
+	receiver := httptest.NewServer(collector)
+	t.Cleanup(receiver.Close)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.URL)
+
+	stage := newStage(t)
+	stage.keep(t)
+	stage.publish(t, quiet(1))
+
+	viewer := watch(t, stage.server, keptReplay, "")
+	viewer.expect(t, "EVENT 1 0-0")
+
+	stage.events.Stop()
+	stage.publish(t, quiet(2))
+
+	stage.retryAfter(t, time.Second)
+	stage.events.Start()
+	stage.retryAfter(t, 10*time.Second)
+
+	viewer.expect(t, "EVENT 2 0-0")
+
+	if err := stage.service.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	if count, sum := collector.deliveryDelay(t); count != 1 || sum != 11 {
+		t.Errorf("exported %d deliveries that took %v s, want one that took the 11 s of both retries", count, sum)
 	}
 }
 
@@ -192,14 +250,15 @@ func (c *otlpCollector) received() string {
 	return strings.Join(slices.Collect(maps.Values(c.bodies)), "")
 }
 
-func (c *otlpCollector) consumedEvents(t *testing.T) map[string]int64 {
+func (c *otlpCollector) counts(t *testing.T, name string) map[string]int64 {
 	t.Helper()
 
 	counts := map[string]int64{}
 
-	for _, metric := range c.metrics(t, "live.match.events.consumed") {
+	for _, metric := range c.metrics(t, name) {
 		for _, point := range metric.GetSum().GetDataPoints() {
-			counts[point.GetAttributes()[0].GetValue().GetStringValue()] = point.GetAsInt()
+			attribute := point.GetAttributes()[0]
+			counts[attribute.GetKey()+"="+attribute.GetValue().GetStringValue()] = point.GetAsInt()
 		}
 	}
 

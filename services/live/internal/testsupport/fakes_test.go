@@ -3,6 +3,7 @@
 package testsupport_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -93,14 +94,55 @@ func TestFakeMatchEventSubscription(t *testing.T) {
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
 	publisher := testsupport.NewFakeMatchEventPublisher(clock)
+	retries := testsupport.NewFakeRetryQueue()
 
 	testsupport.MatchEventSubscriptionContract(t, testsupport.SubscriptionOnBroker{
-		Subscription:     testsupport.NewFakeMatchEventSubscription(publisher),
-		Clock:            clock,
-		Publisher:        publisher,
-		PublishMalformed: func(_ *testing.T, replay domain.ReplayID) { publisher.PublishMalformed(replay) },
-		ReplayApartFrom:  func(*testing.T, domain.ReplayID) domain.ReplayID { return "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b" },
-		Stop:             func(*testing.T) { publisher.Stop() },
-		Start:            func(*testing.T) { publisher.Start() },
+		Subscription:   testsupport.NewFakeMatchEventSubscription(publisher, retries),
+		Clock:          clock,
+		Publisher:      publisher,
+		Retries:        retries,
+		PublishMessage: publisher.PublishMessage,
+		Stop: func(*testing.T) {
+			publisher.Stop()
+			retries.Stop()
+		},
+		Start: func(*testing.T) {
+			publisher.Start()
+			retries.Start()
+		},
 	})
+}
+
+func TestFakeRetryQueue(t *testing.T) {
+	t.Parallel()
+
+	retries := testsupport.NewFakeRetryQueue()
+
+	testsupport.RetryQueueContract(t, testsupport.RetryQueueOnBroker{
+		Retries: retries,
+		Sent: func(_ *testing.T, stage domain.DeliveryStage, key string) []domain.FailedMatchEvent {
+			return withKey(retries.Sent(stage), key)
+		},
+		Stop:  func(*testing.T) { retries.Stop() },
+		Start: func(*testing.T) { retries.Start() },
+	})
+}
+
+func TestFakeDeadLetterQueue(t *testing.T) {
+	t.Parallel()
+
+	deadLetters := testsupport.NewFakeDeadLetterQueue()
+
+	testsupport.DeadLetterQueueContract(t, testsupport.DeadLetterQueueOnBroker{
+		DeadLetters: deadLetters,
+		Sent: func(_ *testing.T, key string) []domain.FailedMatchEvent {
+			return withKey(deadLetters.Sent(), key)
+		},
+		Stop:  func(*testing.T) { deadLetters.Stop() },
+		Start: func(*testing.T) { deadLetters.Start() },
+	})
+}
+
+func withKey(sent []domain.FailedMatchEvent, key string) []domain.FailedMatchEvent {
+	return slices.DeleteFunc(sent, func(failed domain.FailedMatchEvent) bool { return failed.Message.Key != key })
 }

@@ -42,19 +42,19 @@ func (c headerCarrier) Keys() []string {
 }
 
 func startPublishing(ctx context.Context, record *kgo.Record) (context.Context, trace.Span) {
-	ctx, span := startSpan(ctx, "publish", trace.SpanKindProducer)
+	ctx, span := startSpan(ctx, "publish", record.Topic, trace.SpanKindProducer)
 	otel.GetTextMapPropagator().Inject(ctx, headerCarrier{record: record})
 
 	return ctx, span
 }
 
 func startProcessing(ctx context.Context, record *kgo.Record) (context.Context, trace.Span) {
-	return startSpan(otel.GetTextMapPropagator().Extract(ctx, headerCarrier{record: record}), "process", trace.SpanKindConsumer)
+	return startSpan(otel.GetTextMapPropagator().Extract(ctx, headerCarrier{record: record}), "process", record.Topic, trace.SpanKindConsumer)
 }
 
-func startSpan(ctx context.Context, operation string, kind trace.SpanKind) (context.Context, trace.Span) {
-	return otel.Tracer(tracerName).Start(ctx, operation+" "+MatchEventsTopic, trace.WithSpanKind(kind),
-		trace.WithAttributes(semconv.MessagingSystemKafka, semconv.MessagingDestinationName(MatchEventsTopic)))
+func startSpan(ctx context.Context, operation, topic string, kind trace.SpanKind) (context.Context, trace.Span) {
+	return otel.Tracer(tracerName).Start(ctx, operation+" "+topic, trace.WithSpanKind(kind),
+		trace.WithAttributes(semconv.MessagingSystemKafka, semconv.MessagingDestinationName(topic)))
 }
 
 func endSpan(span trace.Span, err error) {

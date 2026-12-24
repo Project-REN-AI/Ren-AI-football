@@ -4,6 +4,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -12,26 +13,41 @@ import (
 )
 
 const (
-	consumedEventsMetric = "live.match.events.consumed"
-	deliveryDelayMetric  = "live.match.events.delivery.duration"
-	deliverySpan         = "deliver match event"
-	outcomeKey           = attribute.Key("outcome")
+	consumedEventsMetric     = "live.match.events.consumed"
+	retriedEventsMetric      = "live.match.events.retried"
+	deadLetteredEventsMetric = "live.match.events.dead.lettered"
+	deliveryDelayMetric      = "live.match.events.delivery.duration"
+	deliverySpan             = "deliver match event"
 )
 
 var deliveryDelayBounds = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120}
 
-// ConsumedEvents returns what counts, by outcome, each MatchEvent the consumer
-// settled, in the metric live.match.events.consumed.
-func (t *Telemetry) ConsumedEvents() (func(ctx context.Context, outcome string), error) {
-	counter, err := t.meterProvider.Meter("live").Int64Counter(consumedEventsMetric,
-		metric.WithDescription("Match events the consumer settled, by outcome."), metric.WithUnit("{event}"))
+// MatchEventCounters count what became of the MatchEvents the consumer received.
+type MatchEventCounters struct {
+	// Consumed counts, by outcome, the events settled.
+	Consumed func(ctx context.Context, outcome string)
+	// Retried counts, by the topic they wait in, the events that failed.
+	Retried func(ctx context.Context, topic string)
+	// DeadLettered counts, by cause, the messages given up.
+	DeadLettered func(ctx context.Context, cause string)
+}
+
+// MatchEvents returns the MatchEventCounters of the service.
+func (t *Telemetry) MatchEvents() (MatchEventCounters, error) {
+	consumed, consumedErr := t.countEvents(consumedEventsMetric, "Match events the consumer settled, by outcome.", "outcome")
+	retried, retriedErr := t.countEvents(retriedEventsMetric, "Match events that failed and wait in a retry topic, by topic.", "topic")
+	deadLettered, deadLetteredErr := t.countEvents(deadLetteredEventsMetric, "Messages sent to the dead letters, by cause.", "cause")
+
+	return MatchEventCounters{Consumed: consumed, Retried: retried, DeadLettered: deadLettered}, errors.Join(consumedErr, retriedErr, deadLetteredErr)
+}
+
+func (t *Telemetry) countEvents(name, description string, key attribute.Key) (func(ctx context.Context, value string), error) {
+	counter, err := t.meterProvider.Meter("live").Int64Counter(name, metric.WithDescription(description), metric.WithUnit("{event}"))
 	if err != nil {
 		return nil, err
 	}
 
-	return func(ctx context.Context, outcome string) {
-		counter.Add(ctx, 1, metric.WithAttributes(outcomeKey.String(outcome)))
-	}, nil
+	return func(ctx context.Context, value string) { counter.Add(ctx, 1, metric.WithAttributes(key.String(value))) }, nil
 }
 
 // DeliveredEvents returns what records how long after its publication a MatchEvent

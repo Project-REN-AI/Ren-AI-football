@@ -85,6 +85,8 @@ func run() error {
 		Events:       cassandra.NewMatchEventStore(session, clock.System{}),
 		Publisher:    publisher,
 		Subscription: subscription,
+		Retries:      publisher.RetryQueue(),
+		DeadLetters:  publisher.DeadLetterQueue(),
 		Clock:        clock.System{},
 		IDs:          identity.Random{},
 	}, settings.service)

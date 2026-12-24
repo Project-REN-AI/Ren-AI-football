@@ -57,7 +57,7 @@ func (s *replayScenario) registerScoreboardSteps(sc *godog.ScenarioContext) {
 }
 
 func (s *replayScenario) deliverGoalsAgain(ctx context.Context) error {
-	if err := s.expectCreated(); err != nil {
+	if err := s.watchIfOffered(ctx); err != nil {
 		return err
 	}
 
@@ -127,10 +127,8 @@ func (s *replayScenario) goalMessages(ctx context.Context, client *kgo.Client) (
 }
 
 func (s *replayScenario) reachLastEvent(ctx context.Context) error {
-	if s.created.ID == "" {
-		if err := s.expectCreated(); err != nil {
-			return err
-		}
+	if err := s.watchIfOffered(ctx); err != nil {
+		return err
 	}
 
 	return s.awaitStored(ctx, s.created.TotalEvents)

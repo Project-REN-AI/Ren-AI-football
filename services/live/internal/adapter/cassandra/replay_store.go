@@ -61,7 +61,7 @@ func (s *ReplayStore) Create(ctx context.Context, replay domain.Replay) error {
 		replay.Position, replay.TotalEvents,
 		replay.Reading.Versions.Events.RawRecord, replay.Reading.Versions.Events.Version, freezeFramesRecord, freezeFramesVersion,
 		replay.Reading.References.HomeTeam, replay.Reading.References.AwayTeam, convertValues[string](replay.Reading.References.Players),
-		replay.CreatedAt, replay.ExpiresAt, secondsLeft(replay, now)).ExecContext(ctx); err != nil {
+		replay.CreatedAt, replay.ExpiresAt, secondsUntil(replay.ExpiresAt, now)).ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
 
@@ -155,7 +155,7 @@ func (s *ReplayStore) SaveProgress(ctx context.Context, replay domain.Replay) er
 		return domain.DependencyUnavailable(err)
 	}
 
-	if err := session.Query(updateProgress, secondsLeft(replay, now), string(replay.State), replay.Position, string(replay.ID)).
+	if err := session.Query(updateProgress, secondsUntil(replay.ExpiresAt, now), string(replay.State), replay.Position, string(replay.ID)).
 		ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
@@ -191,8 +191,8 @@ func (s *ReplayStore) Active(ctx context.Context) ([]domain.ReplayID, error) {
 	return active, nil
 }
 
-func secondsLeft(replay domain.Replay, now time.Time) int {
-	return int(math.Ceil(replay.ExpiresAt.Sub(now).Seconds()))
+func secondsUntil(instant, now time.Time) int {
+	return int(math.Ceil(instant.Sub(now).Seconds()))
 }
 
 func convertValues[To, From ~string](values map[string]From) map[string]To {

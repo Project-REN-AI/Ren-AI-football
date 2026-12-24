@@ -5,6 +5,7 @@ package telemetry_test
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -100,6 +101,38 @@ func TestGoRuntimeMetricsAreRecorded(t *testing.T) {
 		if !slices.Contains(names, name) {
 			t.Errorf("metric %q missing, got %v", name, names)
 		}
+	}
+}
+
+func TestConsumedEventsAreCountedByOutcome(t *testing.T) {
+	t.Parallel()
+
+	reader := sdkmetric.NewManualReader()
+
+	count, err := setup(t, telemetry.WithMetricReader(reader)).ConsumedEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, outcome := range []string{"stored", "repeated", "stored"} {
+		count(t.Context(), outcome)
+	}
+
+	got := map[string]int64{}
+
+	for _, scope := range collect(t, reader).ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if sum, isSum := m.Data.(metricdata.Sum[int64]); isSum && m.Name == "live.match.events.consumed" {
+				for _, point := range sum.DataPoints {
+					outcome, _ := point.Attributes.Value("outcome")
+					got[outcome.AsString()] = point.Value
+				}
+			}
+		}
+	}
+
+	if want := map[string]int64{"stored": 2, "repeated": 1}; !maps.Equal(got, want) {
+		t.Errorf("live.match.events.consumed = %v, want %v", got, want)
 	}
 }
 

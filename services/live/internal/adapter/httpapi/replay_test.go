@@ -37,6 +37,7 @@ var access = httpapi.Access{WebOrigin: webOrigin, Hosts: []string{knownHost, "12
 type world struct {
 	matches *testsupport.FakeMatchSource
 	store   *testsupport.FakeReplayStore
+	events  *testsupport.FakeMatchEventStore
 	clock   *testsupport.FakeClock
 	ids     *testsupport.FakeReplayIDGenerator
 }
@@ -47,13 +48,14 @@ func newWorld() *world {
 	return &world{
 		matches: testsupport.NewFakeMatchSource(),
 		store:   testsupport.NewFakeReplayStore(clock),
+		events:  testsupport.NewFakeMatchEventStore(clock),
 		clock:   clock,
 		ids:     &testsupport.FakeReplayIDGenerator{},
 	}
 }
 
 func (w *world) replays() *domain.Replays {
-	return domain.NewReplays(w.matches, w.store, w.clock, w.ids, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}})
+	return domain.NewReplays(w.matches, w.store, w.events, w.clock, w.ids, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}})
 }
 
 func worldWithLinkedMatch(t *testing.T) *world {

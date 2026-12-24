@@ -19,6 +19,7 @@ import (
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/cassandra"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/identity"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
 )
@@ -38,17 +39,17 @@ func TestSession(t *testing.T) {
 	testcontainers.CleanupContainer(t, container)
 
 	if err != nil {
-		t.Fatalf("start cassandra: %v", err)
+		t.Fatalf("start cassandra: %v", testsupport.WithCause(err))
 	}
 
 	host, err := container.ConnectionHost(t.Context())
 	if err != nil {
-		t.Fatalf("resolve host: %v", err)
+		t.Fatalf("resolve host: %v", testsupport.WithCause(err))
 	}
 
 	docker, err := testcontainers.NewDockerClientWithOpts(t.Context())
 	if err != nil {
-		t.Fatalf("docker client: %v", err)
+		t.Fatalf("docker client: %v", testsupport.WithCause(err))
 	}
 
 	t.Cleanup(func() { _ = docker.Close() })
@@ -57,41 +58,38 @@ func TestSession(t *testing.T) {
 		t.Helper()
 
 		if _, err := docker.ContainerPause(t.Context(), container.GetContainerID(), client.ContainerPauseOptions{}); err != nil {
-			t.Fatalf("pause cassandra: %v", err)
+			t.Fatalf("pause cassandra: %v", testsupport.WithCause(err))
 		}
 	}
 	start := func(t *testing.T) {
 		t.Helper()
 
 		if _, err := docker.ContainerUnpause(t.Context(), container.GetContainerID(), client.ContainerUnpauseOptions{}); err != nil {
-			t.Fatalf("unpause cassandra: %v", err)
+			t.Fatalf("unpause cassandra: %v", testsupport.WithCause(err))
 		}
 	}
 
-	session := newSession(t, host)
-	testsupport.Eventually(t, migrationDeadline, session.Check)
-
 	t.Run("is a ReadinessCheck", func(t *testing.T) {
-		testsupport.ReadinessCheckContract(t, testsupport.CheckedDependency{Check: session, Stop: stop, Start: start})
+		testsupport.ReadinessCheckContract(t, testsupport.CheckedDependency{Check: readySession(t, host), Stop: stop, Start: start})
 	})
 
 	t.Run("holds a ReplayStore", func(t *testing.T) {
 		testsupport.ReplayStoreContract(t, testsupport.ReplayStoreOnClock{
-			Store: cassandra.NewReplayStore(session, clock.System{}),
-			Clock: clock.System{},
-			WaitUntil: func(t *testing.T, instant time.Time) {
-				t.Helper()
+			Store:     cassandra.NewReplayStore(readySession(t, host), clock.System{}),
+			Clock:     clock.System{},
+			WaitUntil: waitUntil,
+			Stop:      stop,
+			Start:     start,
+		})
+	})
 
-				testsupport.Eventually(t, time.Until(instant)+time.Second, func(context.Context) error {
-					if time.Now().Before(instant) {
-						return errNotYet
-					}
-
-					return nil
-				})
-			},
-			Stop:  stop,
-			Start: start,
+	t.Run("holds a MatchEventStore", func(t *testing.T) {
+		testsupport.MatchEventStoreContract(t, identity.Random{}, testsupport.MatchEventStoreOnClock{
+			Store:     cassandra.NewMatchEventStore(readySession(t, host), clock.System{}),
+			Clock:     clock.System{},
+			WaitUntil: waitUntil,
+			Stop:      stop,
+			Start:     start,
 		})
 	})
 
@@ -105,18 +103,18 @@ func TestSession(t *testing.T) {
 			CreatedAt: now,
 			ExpiresAt: now.Add(time.Hour),
 		}
-		if err := cassandra.NewReplayStore(session, clock.System{}).Create(t.Context(), kept); err != nil {
-			t.Fatal(err)
+		if err := cassandra.NewReplayStore(readySession(t, host), clock.System{}).Create(t.Context(), kept); err != nil {
+			t.Fatal(testsupport.WithCause(err))
 		}
 
-		got, err := cassandra.NewReplayStore(newSession(t, host), clock.System{}).Get(t.Context(), kept.ID)
+		got, err := cassandra.NewReplayStore(readySession(t, host), clock.System{}).Get(t.Context(), kept.ID)
 		if err != nil || !reflect.DeepEqual(got, kept) {
-			t.Errorf("Get() = %+v, %v, want %+v", got, err, kept)
+			t.Errorf("Get() = %+v, %v, want %+v", got, testsupport.WithCause(err), kept)
 		}
 	})
 
 	t.Run("applies again a migration that a crash left unrecorded, and loses nothing", func(t *testing.T) {
-		store := cassandra.NewReplayStore(session, clock.System{})
+		store := cassandra.NewReplayStore(readySession(t, host), clock.System{})
 		kept := domain.Replay{
 			ID:        "8c2d3e4f-5061-4728-93a4-b5c6d7e8f90a",
 			Match:     "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
@@ -125,15 +123,15 @@ func TestSession(t *testing.T) {
 			ExpiresAt: time.Now().Add(time.Hour),
 		}
 		if err := store.Create(t.Context(), kept); err != nil {
-			t.Fatal(err)
+			t.Fatal(testsupport.WithCause(err))
 		}
 
 		if code, output, err := container.Exec(t.Context(), []string{"cqlsh", "-e", "TRUNCATE live.schema_migrations"}); err != nil || code != 0 {
-			t.Fatalf("forget the migrations: %d %v %v", code, output, err)
+			t.Fatalf("forget the migrations: %d %v %v", code, output, testsupport.WithCause(err))
 		}
 
-		if _, err := cassandra.NewReplayStore(newSession(t, host), clock.System{}).Get(t.Context(), kept.ID); err != nil {
-			t.Errorf("Get() = %v, want the Replay", err)
+		if _, err := cassandra.NewReplayStore(readySession(t, host), clock.System{}).Get(t.Context(), kept.ID); err != nil {
+			t.Errorf("Get() = %v, want the Replay", testsupport.WithCause(err))
 		}
 	})
 
@@ -143,16 +141,18 @@ func TestSession(t *testing.T) {
 		insert := `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version, created_at, expires_at)
 			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PLAYING', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1, toTimestamp(now()), '2999-01-01')`
 		if code, output, err := container.Exec(t.Context(), []string{"cqlsh", "-e", insert}); err != nil || code != 0 {
-			t.Fatalf("insert the old Replay: %d %v %v", code, output, err)
+			t.Fatalf("insert the old Replay: %d %v %v", code, output, testsupport.WithCause(err))
 		}
 
-		got, err := cassandra.NewReplayStore(session, clock.System{}).Get(t.Context(), old)
+		got, err := cassandra.NewReplayStore(readySession(t, host), clock.System{}).Get(t.Context(), old)
 		if err != nil || got.Speed != domain.RealTime || got.Position != 0 {
-			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d", got, err, domain.RealTime)
+			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d", got, testsupport.WithCause(err), domain.RealTime)
 		}
 	})
 
 	t.Run("closes in time while it reconnects to a cluster that came back, and fails from then on", func(t *testing.T) {
+		session := readySession(t, host)
+
 		stop(t)
 		awaitCall(t, "controlConn).attemptReconnect(")
 		start(t)
@@ -167,6 +167,27 @@ func TestSession(t *testing.T) {
 		if err := session.Check(t.Context()); err == nil {
 			t.Error("Check() = nil on a closed session, want an error")
 		}
+	})
+}
+
+func readySession(t *testing.T, host string) *cassandra.Session {
+	t.Helper()
+
+	session := newSession(t, host)
+	testsupport.Eventually(t, migrationDeadline, session.Check)
+
+	return session
+}
+
+func waitUntil(t *testing.T, instant time.Time) {
+	t.Helper()
+
+	testsupport.Eventually(t, time.Until(instant)+time.Second, func(context.Context) error {
+		if time.Now().Before(instant) {
+			return errNotYet
+		}
+
+		return nil
 	})
 }
 

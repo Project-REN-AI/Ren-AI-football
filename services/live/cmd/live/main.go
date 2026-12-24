@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -71,13 +72,20 @@ func run() error {
 	}
 	defer publisher.Close()
 
+	subscription, err := kafka.NewSubscription(filepath.Join(settings.contractsDir, "live", "match-event.schema.json"), settings.kafkaServers...)
+	if err != nil {
+		return err
+	}
+
 	svc, err := app.New(ctx, os.Stdout, app.Ports{
-		Readiness: session,
-		Matches:   matches,
-		Replays:   cassandra.NewReplayStore(session, clock.System{}),
-		Publisher: publisher,
-		Clock:     clock.System{},
-		IDs:       identity.Random{},
+		Readiness:    session,
+		Matches:      matches,
+		Replays:      cassandra.NewReplayStore(session, clock.System{}),
+		Events:       cassandra.NewMatchEventStore(session, clock.System{}),
+		Publisher:    publisher,
+		Subscription: subscription,
+		Clock:        clock.System{},
+		IDs:          identity.Random{},
 	}, settings.access)
 	if err != nil {
 		return err

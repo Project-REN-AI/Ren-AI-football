@@ -97,21 +97,89 @@ paths:
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "404":
-          description: "No Replay has the id, or it expired: live.replay-not-found."
+          $ref: "#/components/responses/ReplayNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /replays/{id}/events:
+    get:
+      operationId: listReplayEvents
+      summary: Lists the events one Replay has shown, by index, a page at a time.
+      description: >-
+        Only the events already stored are there. An event may be stored after one of a larger index, so a range
+        read before may have more events later.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: from
+          in: query
+          required: false
+          description: The least index to return.
+          schema:
+            $ref: "#/components/schemas/EventIndex"
+            default: 1
+        - name: to
+          in: query
+          required: false
+          description: The largest index to return, not less than from.
+          schema:
+            $ref: "#/components/schemas/EventIndex"
+            default: 2147483647
+        - name: limit
+          in: query
+          required: false
+          description: The most events the page carries.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: The page of events, by index.
           content:
-            application/problem+json:
+            application/json:
               schema:
-                $ref: "#/components/schemas/Problem"
+                $ref: "#/components/schemas/MatchEventPage"
               examples:
-                notFound:
-                  value:
-                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.replay-not-found.md
-                    title: Replay Not Found
-                    status: 404
-                    detail: No Replay has the id 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9.
-                    code: live.replay-not-found
-                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
-                    instance: /replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
+                empty:
+                  value: { items: [] }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyUnavailable"
+  /replays/{id}/scoreboard:
+    get:
+      operationId: getReplayScoreboard
+      summary: Returns the Scoreboard of one Replay at one of its events.
+      description: >-
+        Counts the events of the Replay stored so far, up to the index. An own goal counts for the other Team.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: index
+          in: query
+          required: true
+          description: Index of the last event to count.
+          schema:
+            $ref: "#/components/schemas/EventIndex"
+      responses:
+        "200":
+          description: The Scoreboard.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Scoreboard"
+              examples:
+                shootout:
+                  value: { index: 4407, home: 3, away: 3, penaltyShootout: { home: 4, away: 2 } }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/ReplayNotFound"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
@@ -159,6 +227,22 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    ReplayNotFound:
+      description: "No Replay has the id, or it expired: live.replay-not-found."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            notFound:
+              value:
+                type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.replay-not-found.md
+                title: Replay Not Found
+                status: 404
+                detail: No Replay has the id 7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9.
+                code: live.replay-not-found
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                instance: /replays/7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9
     InternalError:
       description: "The server failed to complete the request: common.internal-error."
       content:
@@ -243,6 +327,53 @@ components:
         expiresAt:
           $ref: "#/components/schemas/Instant"
           description: When the Replay stops existing, 24 hours after its creation.
+    EventIndex:
+      type: integer
+      minimum: 1
+      maximum: 2147483647
+      description: Place of an event in the Match.
+    MatchEventPage:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "./match-event.schema.json"
+        next:
+          $ref: "#/components/schemas/EventIndex"
+          description: The from of the next page; absent when no stored event of the range comes after this page.
+    Goals:
+      type: object
+      required: [home, away]
+      additionalProperties: false
+      properties:
+        home:
+          type: integer
+          minimum: 0
+        away:
+          type: integer
+          minimum: 0
+    Scoreboard:
+      type: object
+      required: [index, home, away]
+      additionalProperties: false
+      properties:
+        index:
+          $ref: "#/components/schemas/EventIndex"
+        home:
+          type: integer
+          minimum: 0
+          description: Goals of the home Team, those of the penalty shootout aside.
+        away:
+          type: integer
+          minimum: 0
+          description: Goals of the away Team, those of the penalty shootout aside.
+        penaltyShootout:
+          $ref: "#/components/schemas/Goals"
+          description: Goals of the penalty shootout; absent until it starts.
     Replayability:
       type: object
       required: [replayable]

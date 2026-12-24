@@ -84,8 +84,10 @@ deps:
   kafka:
     mayDependOn:
       - domain
+      - contract
     canUse:
       - franz
+      - otel
   contract:
     canUse:
       - jsonschema
@@ -117,6 +119,7 @@ deps:
   app:
     mayDependOn:
       - adapter
+      - consumer
       - domain
       - producer
   main:

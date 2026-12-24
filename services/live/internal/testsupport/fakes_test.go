@@ -45,6 +45,21 @@ func TestFakeReplayStore(t *testing.T) {
 	})
 }
 
+func TestFakeMatchEventStore(t *testing.T) {
+	t.Parallel()
+
+	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
+	store := testsupport.NewFakeMatchEventStore(clock)
+
+	testsupport.MatchEventStoreContract(t, &testsupport.FakeReplayIDGenerator{}, testsupport.MatchEventStoreOnClock{
+		Store:     store,
+		Clock:     clock,
+		WaitUntil: func(_ *testing.T, instant time.Time) { clock.Advance(instant.Sub(clock.Now())) },
+		Stop:      func(*testing.T) { store.Stop() },
+		Start:     func(*testing.T) { store.Start() },
+	})
+}
+
 func TestFakeMatchSource(t *testing.T) {
 	t.Parallel()
 
@@ -70,5 +85,20 @@ func TestFakeMatchEventPublisher(t *testing.T) {
 		},
 		Stop:  func(*testing.T) { publisher.Stop() },
 		Start: func(*testing.T) { publisher.Start() },
+	})
+}
+
+func TestFakeMatchEventSubscription(t *testing.T) {
+	t.Parallel()
+
+	publisher := testsupport.NewFakeMatchEventPublisher(testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)))
+
+	testsupport.MatchEventSubscriptionContract(t, testsupport.SubscriptionOnBroker{
+		Subscription:     testsupport.NewFakeMatchEventSubscription(publisher),
+		Publisher:        publisher,
+		PublishMalformed: func(_ *testing.T, replay domain.ReplayID) { publisher.PublishMalformed(replay) },
+		ReplayApartFrom:  func(*testing.T, domain.ReplayID) domain.ReplayID { return "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b" },
+		Stop:             func(*testing.T) { publisher.Stop() },
+		Start:            func(*testing.T) { publisher.Start() },
 	})
 }

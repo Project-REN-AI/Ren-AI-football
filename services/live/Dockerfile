@@ -13,6 +13,7 @@ FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e2
 COPY --from=build /out/live /usr/local/bin/live
 COPY contracts/catalog/openapi.yaml /contracts/catalog/
 COPY contracts/ingestion/openapi.yaml /contracts/ingestion/
+COPY contracts/live/match-event.schema.json /contracts/live/
 COPY contracts/problem/schema.json /contracts/problem/
 ENV CONTRACTS_DIR=/contracts
 USER nobody

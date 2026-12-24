@@ -25,6 +25,7 @@ func topicConfigs() map[string]*string {
 	return map[string]*string{
 		"cleanup.policy":      new("delete"),
 		"retention.ms":        new("86400000"),
+		"segment.ms":          new("3600000"),
 		"min.insync.replicas": new("1"),
 	}
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/contracts/live/match-event.schema.json",
   "title": "MatchEvent",
-  "description": "Value of a message of the Kafka topic live.match.events: one thing that happened in a Match, as a Replay publishes it. The message key is the id of the Replay and the header index carries the index in decimal. Delivered at least once. Every index from 1 to totalEvents exists once. No id of the Data Provider appears. At most one of the details is there, the one the type asks for; a flag is there only when true.",
+  "description": "Value of a message of the Kafka topic live.match.events: one thing that happened in a Match, as a Replay publishes it. The message key is the id of the Replay and the header index carries the index in decimal; the headers traceparent and tracestate carry the W3C trace context. Delivered at least once. Every index from 1 to totalEvents exists once. No id of the Data Provider appears. At most one of the details is there, the one the type asks for; a flag is there only when true.",
   "type": "object",
   "required": ["replay", "index", "totalEvents", "period", "periodTimeMs", "minute", "second", "type", "team"],
   "additionalProperties": false,

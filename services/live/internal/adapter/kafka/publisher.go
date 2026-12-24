@@ -44,12 +44,16 @@ func NewPublisher(bootstrapServers ...string) (*Publisher, error) {
 	return &Publisher{client: client, topic: newTopic(client)}, nil
 }
 
-// Publish returns nil once every in-sync replica of the topic has event.
-func (p *Publisher) Publish(ctx context.Context, event domain.MatchEvent) error {
+// Publish returns nil once every in-sync replica of the topic has event, whose
+// message carries the W3C trace context.
+func (p *Publisher) Publish(ctx context.Context, event domain.MatchEvent) (err error) {
 	record, err := Record(event)
 	if err != nil {
 		return err
 	}
+
+	ctx, span := startPublishing(ctx, record)
+	defer func() { endSpan(span, err) }()
 
 	ready, err := p.topic.ensure(ctx)
 	if err != nil {

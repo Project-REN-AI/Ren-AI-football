@@ -29,12 +29,14 @@ func TestAReplayPublishesAsSoonAsItIsCreatedAndCompletesAcrossARestart(t *testin
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
 	matches, publisher := testsupport.NewFakeMatchSource(), testsupport.NewFakeMatchEventPublisher(clock)
 	ports := app.Ports{
-		Readiness: testsupport.NewFakeReadinessCheck(),
-		Matches:   matches,
-		Replays:   testsupport.NewFakeReplayStore(clock),
-		Publisher: publisher,
-		Clock:     clock,
-		IDs:       &testsupport.FakeReplayIDGenerator{},
+		Readiness:    testsupport.NewFakeReadinessCheck(),
+		Matches:      matches,
+		Replays:      testsupport.NewFakeReplayStore(clock),
+		Events:       testsupport.NewFakeMatchEventStore(clock),
+		Publisher:    publisher,
+		Subscription: testsupport.NewFakeMatchEventSubscription(publisher),
+		Clock:        clock,
+		IDs:          &testsupport.FakeReplayIDGenerator{},
 	}
 
 	matches.Link(t, linkedMatch, "5e6f7081-92a3-44b5-86c7-e8f90a1b2c3d")
@@ -55,6 +57,17 @@ func TestAReplayPublishesAsSoonAsItIsCreatedAndCompletesAcrossARestart(t *testin
 		clock.Advance(time.Second)
 
 		return replayIs(t, second, publisher, created.ID, "COMPLETED", 2)
+	})
+
+	testsupport.Eventually(t, replayTimeout, func(context.Context) error {
+		response := httptest.NewRecorder()
+		second.Handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/replays/"+string(created.ID)+"/events", nil))
+
+		if stored := strings.Count(response.Body.String(), `"index"`); response.Code != http.StatusOK || stored != 2 {
+			return fmt.Errorf("the Replay has %d events stored, want 2: %d %s", stored, response.Code, response.Body)
+		}
+
+		return nil
 	})
 }
 

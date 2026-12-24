@@ -5,7 +5,6 @@ package producer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -14,13 +13,7 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
-const (
-	attemptTimeout = time.Minute
-	saveTimeout    = 5 * time.Second
-
-	firstRetryDelay = time.Second
-	lastRetryDelay  = 30 * time.Second
-)
+const saveTimeout = 5 * time.Second
 
 // Producer publishes the events of the active Replays, each one at its Pace. It
 // keeps the position of a Replay after each event the publisher confirms and
@@ -238,36 +231,10 @@ func (p *Producer) publishRest(ctx context.Context, replay domain.Replay) error 
 }
 
 func (p *Producer) persist(ctx context.Context, action string, attempt func(ctx context.Context) error) error {
-	for delay := firstRetryDelay; ; delay = min(2*delay, lastRetryDelay) {
-		err := within(ctx, attemptTimeout, attempt)
-		if err == nil || !isUnavailable(err) {
-			return err
-		}
-
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
+	return domain.UntilAvailable(ctx, p.clock, attempt, func(delay time.Duration, cause error) {
 		p.logger.WarnContext(ctx, "dependency out, trying again", slog.String("action", action),
-			slog.Duration("delay", delay), slog.Any("error", errors.Unwrap(err)))
-
-		if err := p.clock.WaitUntil(ctx, p.clock.Now().Add(delay)); err != nil {
-			return err
-		}
-	}
-}
-
-func within(ctx context.Context, timeout time.Duration, attempt func(ctx context.Context) error) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	return attempt(ctx)
-}
-
-func isUnavailable(err error) bool {
-	var refused *domain.DomainError
-
-	return errors.As(err, &refused) && refused.Code() == domain.DependencyUnavailableCode
+			slog.Duration("delay", delay), slog.Any("error", cause))
+	})
 }
 
 func (p *Producer) logStop(ctx context.Context, message string, err error) {

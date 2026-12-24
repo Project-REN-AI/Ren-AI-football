@@ -4,7 +4,6 @@ package testsupport
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -17,6 +16,12 @@ type Publication struct {
 	At    time.Time
 }
 
+type fakePublication struct {
+	Publication
+
+	malformed bool
+}
+
 // FakeMatchEventPublisher is a domain.MatchEventPublisher in memory, over a
 // broker the test stops and starts. It is safe for concurrent use.
 type FakeMatchEventPublisher struct {
@@ -24,13 +29,14 @@ type FakeMatchEventPublisher struct {
 
 	clock        domain.Clock
 	mu           sync.Mutex
-	publications []Publication
+	publications []fakePublication
+	changed      chan struct{}
 }
 
 // NewFakeMatchEventPublisher returns a FakeMatchEventPublisher that published
 // nothing and dates what it publishes by clock.
 func NewFakeMatchEventPublisher(clock domain.Clock) *FakeMatchEventPublisher {
-	return &FakeMatchEventPublisher{clock: clock}
+	return &FakeMatchEventPublisher{clock: clock, changed: make(chan struct{})}
 }
 
 // Publish keeps event.
@@ -42,9 +48,23 @@ func (p *FakeMatchEventPublisher) Publish(ctx context.Context, event domain.Matc
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.publications = append(p.publications, Publication{Event: event, At: p.clock.Now()})
+	p.append(fakePublication{Publication: Publication{Event: event, At: p.clock.Now()}})
 
 	return nil
+}
+
+// PublishMalformed publishes, where the events of replay go, a message that is no
+// MatchEvent.
+func (p *FakeMatchEventPublisher) PublishMalformed(replay domain.ReplayID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.append(fakePublication{Publication: Publication{Event: domain.MatchEvent{Replay: replay}, At: p.clock.Now()}, malformed: true})
+}
+
+func (p *FakeMatchEventPublisher) append(published fakePublication) {
+	p.publications = append(p.publications, published)
+	p.wakeUp()
 }
 
 // Publications returns what was published of replay, in order.
@@ -52,5 +72,56 @@ func (p *FakeMatchEventPublisher) Publications(replay domain.ReplayID) []Publica
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	return slices.DeleteFunc(slices.Clone(p.publications), func(published Publication) bool { return published.Event.Replay != replay })
+	var published []Publication
+
+	for _, publication := range p.publications {
+		if publication.Event.Replay == replay && !publication.malformed {
+			published = append(published, publication.Publication)
+		}
+	}
+
+	return published
+}
+
+// Start makes the broker answer again.
+func (p *FakeMatchEventPublisher) Start() {
+	p.FakeReadinessCheck.Start()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.wakeUp()
+}
+
+func (p *FakeMatchEventPublisher) wakeUp() {
+	close(p.changed)
+	p.changed = make(chan struct{})
+}
+
+func (p *FakeMatchEventPublisher) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return len(p.publications)
+}
+
+func (p *FakeMatchEventPublisher) await(ctx context.Context, position int) (fakePublication, error) {
+	for {
+		p.mu.Lock()
+		publications, changed := p.publications, p.changed
+		p.mu.Unlock()
+
+		if err := ctx.Err(); err != nil {
+			return fakePublication{}, err
+		}
+
+		if position < len(publications) && p.Check(ctx) == nil {
+			return publications[position], nil
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-changed:
+		}
+	}
 }

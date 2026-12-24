@@ -37,6 +37,8 @@ func NewHandler(readiness domain.ReadinessCheck, replays *domain.Replays, access
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /replays", routes.create)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}", routes.get)
+	mux.HandleFunc("GET /replays/{"+idParameter+"}/events", routes.events)
+	mux.HandleFunc("GET /replays/{"+idParameter+"}/scoreboard", routes.scoreboard)
 	mux.HandleFunc("GET /matches/{"+idParameter+"}/replayability", routes.replayability)
 	mux.HandleFunc("GET "+livenessPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -26,6 +26,7 @@ services/ingestion/.*_cache/
 !contracts/ingestion/ingestion-batch-ingested.schema.json
 !contracts/ingestion/openapi.yaml
 !contracts/catalog/openapi.yaml
+!contracts/live/match-event.schema.json
 !contracts/problem/schema.json
 !services/java-example/
 services/java-example/target/

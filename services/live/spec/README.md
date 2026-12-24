@@ -1,6 +1,6 @@
 # Spec TLA+ do consumidor idempotente
 
-Modela o consumidor de `MatchEvent` antes de ele existir (D19 da spec #349): entrega repetida, queda em qualquer passo, retry fora de ordem, DLQ e reprocessamento. O TLC percorre todos os estados de cada modelo que tem de passar; numa variante, para no primeiro erro.
+Modela o consumidor de `MatchEvent`, escrito antes dele (D19 da spec #349): entrega repetida, queda em qualquer passo, retry fora de ordem, DLQ e reprocessamento. O TLC percorre todos os estados de cada modelo que tem de passar; numa variante, para no primeiro erro.
 
 ## Como rodar
 
@@ -66,10 +66,18 @@ Cada tópico (`0` é o principal; `1`, `2` e `3` são os de retry) tem o própri
 | `failed` | `SendToDeadLetters`: esgotou o último retry e o Kafka aceitou | `settled` |
 | `settled` | `CommitOffset` | próxima mensagem |
 
-Até o #357, que cria os tópicos de retry e a DLQ, o consumidor (`internal/consumer` e `internal/adapter/kafka`) tem só o laço do tópico principal e se afasta da tabela em dois passos. Nenhum deles confirma o offset:
+No código, o `internal/consumer` tem um laço para cada `DeliveryStage`, e o `internal/adapter/kafka` dá a cada um o próprio tópico e grupo:
 
-- **Falha da Cassandra:** em vez de `SendToNextRetry`, ele refaz no lugar até ela responder, com espera de 1 s a 30 s. É a variante `RetryInPlace`, cujo progresso depende de a Cassandra voltar.
-- **Fora do schema:** em vez de `SendToDeadLetters`, ele segura só a partição da mensagem e a relê a cada 15 s, até a mensagem sair do tópico, em cerca de 25 h: a retenção é de 24 h e só apaga segmentos inteiros, que fecham a cada 1 h.
+| No modelo | No código |
+|---|---|
+| tópicos `0`, `1`, `2` e `3` | `FirstDelivery`, `FirstRetry`, `SecondRetry` e `LastRetry` |
+| `Store` | `store` devolve `Stored` ou `Repeated` |
+| `DiscardExpired` | `store` devolve `Expired` |
+| `StoreFails`, `StoreTimesOutAfterWriting` | `store` devolve erro; no segundo caso, a tentativa que grava de novo devolve `Repeated` |
+| `NotifyWebSocket` | `settle` chama `Observer.Notified`, que o `app` liga ao `internal/websocket` |
+| `SendToNextRetry` | `sendToNextRetry`, que espera o Kafka aceitar |
+| `SendToDeadLetters` | `sendToDeadLetters`, que espera o Kafka aceitar |
+| `CommitOffset` | `settle` devolve `nil`, e o adapter confirma o offset em lote |
 
 `NotifyWebSocket` só põe o evento, já gravado, na fila em memória de cada conexão, e não falha nem espera pelo navegador. A conexão com a fila cheia é fechada, e o navegador lê da Cassandra o que faltou ao se reconectar. O evento repetido também é avisado, porque uma queda pode ter interrompido o aviso da primeira vez.
 

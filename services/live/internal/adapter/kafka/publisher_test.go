@@ -49,10 +49,27 @@ func TestPublishOfAnEventThatDoesNotEncodeIsNoFailureOfTheBroker(t *testing.T) {
 	}
 }
 
-func TestPublishReturnsAtTheDeadlineWhenNothingListensAtTheServer(t *testing.T) {
+func TestPublishAndSendReturnAtTheDeadlineWhenNothingListensAtTheServer(t *testing.T) {
 	t.Parallel()
 
-	expectUnavailableAtTheDeadline(t, newPublisher(t, unusedAddress(t)))
+	publisher := newPublisher(t, unusedAddress(t))
+	failed := domain.FailedMatchEvent{Cause: domain.CauseOutsideSchema, Attempts: 1, FailedAt: time.Now()}
+
+	for name, send := range map[string]func(ctx context.Context) error{
+		"Publish": func(ctx context.Context) error {
+			return publisher.Publish(ctx, domain.MatchEvent{Replay: replayID, Index: 1})
+		},
+		"Send to a retry": func(ctx context.Context) error {
+			return publisher.RetryQueue().Send(ctx, domain.FirstRetry, failed)
+		},
+		"Send to the dead letters": func(ctx context.Context) error { return publisher.DeadLetterQueue().Send(ctx, failed) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			expectUnavailableAtTheDeadline(t, send)
+		})
+	}
 }
 
 func TestConcurrentPublishesReturnAtTheDeadlineWhenTheServerAcceptsButNeverAnswers(t *testing.T) {
@@ -67,12 +84,12 @@ func TestConcurrentPublishesReturnAtTheDeadlineWhenTheServerAcceptsButNeverAnswe
 
 	publisher := newPublisher(t, listener.Addr().String())
 
-	var publishing sync.WaitGroup
+	var waiting sync.WaitGroup
 	for range 3 {
-		publishing.Go(func() { expectUnavailableAtTheDeadline(t, publisher) })
+		waiting.Go(func() { expectUnavailableAtTheDeadline(t, publishing(publisher)) })
 	}
 
-	publishing.Wait()
+	waiting.Wait()
 }
 
 func TestPublishFailsOnceClosed(t *testing.T) {
@@ -95,7 +112,7 @@ func TestWarningsOfTheClientGoToTheDefaultLoggerOfTheMoment(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	expectUnavailableAtTheDeadline(t, publisher)
+	expectUnavailableAtTheDeadline(t, publishing(publisher))
 
 	testsupport.Eventually(t, time.Second, func(context.Context) error {
 		if !strings.Contains(logged.String(), "level=WARN") {
@@ -125,7 +142,13 @@ func (b *syncBuffer) String() string {
 	return b.buffer.String()
 }
 
-func expectUnavailableAtTheDeadline(t *testing.T, publisher *kafka.Publisher) {
+func publishing(publisher *kafka.Publisher) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		return publisher.Publish(ctx, domain.MatchEvent{Replay: replayID, Index: 1})
+	}
+}
+
+func expectUnavailableAtTheDeadline(t *testing.T, send func(ctx context.Context) error) {
 	t.Helper()
 
 	const (
@@ -138,12 +161,12 @@ func expectUnavailableAtTheDeadline(t *testing.T, publisher *kafka.Publisher) {
 
 	started := time.Now()
 
-	if err := publisher.Publish(ctx, domain.MatchEvent{Replay: replayID, Index: 1}); !isUnavailable(err) {
-		t.Errorf("Publish() = %v, want %s", err, domain.DependencyUnavailableCode)
+	if err := send(ctx); !isUnavailable(err) {
+		t.Errorf("error = %v, want %s", err, domain.DependencyUnavailableCode)
 	}
 
 	if took := time.Since(started); took > deadline+overrun {
-		t.Errorf("Publish() took %v with a deadline of %v", took, deadline)
+		t.Errorf("it took %v with a deadline of %v", took, deadline)
 	}
 }
 

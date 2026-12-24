@@ -8,12 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"strings"
+	"maps"
+	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -27,7 +28,10 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
 )
 
-var spans = tracetest.NewSpanRecorder()
+var (
+	spans       = tracetest.NewSpanRecorder()
+	replaysMade atomic.Int64
+)
 
 func TestMain(m *testing.M) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
@@ -40,73 +44,118 @@ func TestSubscription(t *testing.T) {
 
 	broker := startBroker(t)
 	publisher := newPublisher(t, broker.address)
-
-	subscription, err := kafka.NewSubscription(matchEventSchema, broker.address)
-	if err != nil {
-		t.Fatal(err)
-	}
+	retries := publisher.RetryQueue()
+	subscription := newSubscription(t, broker)
 
 	t.Run("is a MatchEventSubscription", func(t *testing.T) {
 		testsupport.MatchEventSubscriptionContract(t, testsupport.SubscriptionOnBroker{
-			Subscription: subscription,
-			Clock:        clock.System{},
-			Publisher:    publisher,
-			PublishMalformed: func(t *testing.T, replay domain.ReplayID) {
-				t.Helper()
-				broker.publishMalformed(t, replay)
-			},
-			ReplayApartFrom: replayApartFrom,
-			Stop:            broker.pause,
-			Start:           broker.unpause,
+			Subscription:   subscription,
+			Clock:          clock.System{},
+			Publisher:      publisher,
+			Retries:        retries,
+			PublishMessage: broker.publishMessage,
+			Stop:           broker.pause,
+			Start:          broker.unpause,
 		})
 	})
 
-	t.Run("commits nothing past a message outside the schema, and goes on once the topic no longer keeps it", func(t *testing.T) {
-		broker.deleteRecords(t, nil)
+	t.Run("commits the offset of a message only once it is settled", func(t *testing.T) {
+		replay := replaysApart(t, 1)[0]
+		publish(t, publisher, eventOf(replay, 1))
+		publish(t, publisher, eventOf(replay, 2))
 
-		logged := &syncBuffer{}
-		previous := slog.Default()
+		stuck := receive(t, subscription, domain.FirstDelivery, func(ctx context.Context, delivery domain.Delivery) error {
+			if delivery.Message.Key == string(replay) && delivery.Event.Index == 2 {
+				<-ctx.Done()
 
-		slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
-		t.Cleanup(func() { slog.SetDefault(previous) })
-
-		const held domain.ReplayID = "ae4f5061-7283-4940-95c6-d7e8f90a1b2c"
-
-		apart := replayApartFrom(t, held)
-		indexes, others := receiveIndexes(t, subscription, held, apart)
-
-		publish(t, publisher, eventOf(held, 1))
-		malformed := broker.publishMalformed(t, held)
-		publish(t, publisher, eventOf(held, 2))
-		publish(t, publisher, eventOf(apart, 1))
-		expectIndex(t, indexes, 1)
-		expectIndex(t, others, 1)
-
-		testsupport.Eventually(t, recoveryDeadline, func(ctx context.Context) error {
-			return broker.expectCommitted(ctx, malformed.Partition, malformed.Offset)
-		})
-		testsupport.Eventually(t, recoveryDeadline, func(context.Context) error {
-			if seen := strings.Count(logged.String(), "its partition waits for it"); seen < 2 {
-				return fmt.Errorf("the message was refused %d times, want it read again", seen)
+				return ctx.Err()
 			}
 
 			return nil
 		})
+		stuck.expect(t, replay, 1)
+		stuck.expect(t, replay, 2)
 
-		if err := broker.expectCommitted(t.Context(), malformed.Partition, malformed.Offset); err != nil {
+		messages := broker.messages(t, kafka.MatchEventsTopic, string(replay))
+		last := messages[len(messages)-1]
+
+		testsupport.Eventually(t, recoveryDeadline, func(ctx context.Context) error {
+			return broker.expectCommitted(ctx, last.Partition, last.Offset)
+		})
+		stuck.end()
+
+		if err := broker.expectCommitted(t.Context(), last.Partition, last.Offset); err != nil {
 			t.Error(err)
 		}
 
-		if log := logged.String(); strings.Contains(log, string(held)) {
-			t.Errorf("the log has the id of the Replay: %s", log)
+		settling := receive(t, subscription, domain.FirstDelivery, nil)
+		settling.expect(t, replay, 2)
+		settling.end()
+
+		if err := broker.expectCommitted(t.Context(), last.Partition, last.Offset+1); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("delivers the retries of every partition in the order they failed, and those of one partition as they were kept", func(t *testing.T) {
+		replays := replaysApart(t, 3)
+		failedAt := time.Now()
+
+		for position, replay := range replays {
+			retry(t, retries, domain.LastRetry, eventOf(replay, position+10), failedAt)
 		}
 
-		if len(indexes) > 0 {
-			t.Errorf("received the event %d past the message outside the schema", <-indexes)
+		committing := receive(t, subscription, domain.LastRetry, nil)
+		for committed := map[int]bool{}; !committed[10] || !committed[11] || !committed[12]; {
+			committed[committing.next(t).Event.Index] = true
 		}
 
-		broker.deleteRecords(t, malformed)
-		expectIndex(t, indexes, 2)
+		committing.end()
+
+		for _, sent := range []struct {
+			replay domain.ReplayID
+			index  int
+			after  time.Duration
+		}{{replays[0], 1, 3 * time.Second}, {replays[0], 2, time.Second}, {replays[1], 3, 2 * time.Second}} {
+			retry(t, retries, domain.LastRetry, eventOf(sent.replay, sent.index), failedAt.Add(sent.after))
+		}
+
+		receiving := receive(t, subscription, domain.LastRetry, nil)
+		for _, want := range []int{3, 1, 2} {
+			receiving.expect(t, "", want)
+		}
+	})
+
+	t.Run("leaves partitions to another member of the group while a message waits in settle", func(t *testing.T) {
+		replays := replaysApart(t, 3)
+		for position, replay := range replays {
+			retry(t, retries, domain.SecondRetry, eventOf(replay, position+1), time.Now())
+		}
+
+		release := make(chan struct{})
+		waiting := receive(t, subscription, domain.SecondRetry, func(ctx context.Context, _ domain.Delivery) error {
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		received := map[int]bool{waiting.next(t).Event.Index: true}
+
+		joining := receive(t, subscription, domain.SecondRetry, nil)
+		received[joining.next(t).Event.Index] = true
+
+		if len(waiting.received) > 0 {
+			t.Error("the first member went on past the message that waits")
+		}
+
+		joining.end()
+		close(release)
+
+		for len(received) < len(replays) {
+			received[waiting.next(t).Event.Index] = true
+		}
 	})
 
 	t.Run("settles an event in the trace it was published in", func(t *testing.T) {
@@ -124,8 +173,8 @@ func TestSubscription(t *testing.T) {
 
 		var settledIn trace.SpanContext
 
-		err := subscription.Receive(receiving, func(ctx context.Context, published domain.Publication) error {
-			if published.Event.Replay == replay {
+		err := subscription.Receive(receiving, domain.FirstDelivery, func(ctx context.Context, delivery domain.Delivery) error {
+			if delivery.Message.Key == string(replay) {
 				settledIn = trace.SpanContextFromContext(ctx)
 
 				stop()
@@ -144,129 +193,137 @@ func TestSubscription(t *testing.T) {
 		}
 	})
 
-	t.Run("goes on once the topic is deleted and created again", func(t *testing.T) {
-		replay := domain.ReplayID("9d3e4f50-6172-4839-84b5-c6d7e8f90a1b")
-		indexes, _ := receiveIndexes(t, subscription, replay, "")
+	for _, stage := range []domain.DeliveryStage{domain.FirstDelivery, domain.FirstRetry} {
+		t.Run("goes on at "+stage.String()+" once the topic is deleted and created again", func(t *testing.T) {
+			replay := replaysApart(t, 1)[0]
+			topic, keep := kafka.MatchEventsTopic, func(index int) { publish(t, publisher, eventOf(replay, index)) }
 
-		publish(t, publisher, eventOf(replay, 1))
-		expectIndex(t, indexes, 1)
+			if stage != domain.FirstDelivery {
+				topic, keep = "live.match.events.retry-1s", func(index int) { retry(t, retries, stage, eventOf(replay, index), time.Now()) }
+			}
 
-		broker.deleteTopic(t)
-		publish(t, publisher, eventOf(replay, 2))
-		expectIndex(t, indexes, 2)
-	})
+			receiving := receive(t, subscription, stage, nil)
+
+			keep(11)
+			receiving.expect(t, replay, 11)
+			broker.deleteTopic(t, topic)
+			keep(12)
+			receiving.expect(t, replay, 12)
+		})
+	}
 }
 
-func TestAMessageOutsideTheSchemaLeavesWithTheRetentionThoughNewerEventsFollowIt(t *testing.T) {
-	t.Parallel()
-
-	const held domain.ReplayID = "cf607283-94a5-4b62-97e8-f90a1b2c3d4e"
-
-	broker := startBroker(t)
-	publisher := newPublisher(t, broker.address)
+func newSubscription(t *testing.T, broker *broker) *kafka.Subscription {
+	t.Helper()
 
 	subscription, err := kafka.NewSubscription(matchEventSchema, broker.address)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	publish(t, publisher, eventOf(replayApartFrom(t, held), 1))
-
-	old := malformedOf(held)
-	old.Timestamp = time.Now().Add(-25 * time.Hour)
-	broker.produce(t, old)
-	publish(t, publisher, eventOf(held, 1))
-
-	indexes, _ := receiveIndexes(t, subscription, held, "")
-	expectIndex(t, indexes, 1)
+	return subscription
 }
 
-func receiveIndexes(t *testing.T, subscription *kafka.Subscription, one, other domain.ReplayID) (<-chan int, <-chan int) {
+func retry(t *testing.T, retries *kafka.RetryQueue, stage domain.DeliveryStage, event domain.MatchEvent, failedAt time.Time) {
 	t.Helper()
 
-	indexes := map[domain.ReplayID]chan int{one: make(chan int, 100), other: make(chan int, 100)}
+	record, err := kafka.Record(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	message := domain.MatchEventMessage{Key: string(record.Key), Index: strconv.Itoa(event.Index), Value: record.Value}
+	failed := domain.NewFailedMatchEvent(message, domain.FirstDelivery, domain.CauseDependencyUnavailable, failedAt)
+
+	testsupport.Eventually(t, recoveryDeadline, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+		defer cancel()
+
+		return testsupport.WithCause(retries.Send(ctx, stage, failed))
+	})
+}
+
+type receiving struct {
+	received chan domain.Delivery
+	end      func()
+}
+
+func receive(t *testing.T, subscription *kafka.Subscription, stage domain.DeliveryStage, settle func(ctx context.Context, delivery domain.Delivery) error) receiving {
+	t.Helper()
+
 	ctx, stop := context.WithCancel(t.Context())
-	ended := make(chan struct{})
+	received, ended := make(chan domain.Delivery, 1000), make(chan struct{})
 
 	go func() {
 		defer close(ended)
 
-		_ = subscription.Receive(ctx, func(_ context.Context, published domain.Publication) error {
-			if received, wanted := indexes[published.Event.Replay]; wanted {
-				received <- published.Event.Index
+		_ = subscription.Receive(ctx, stage, func(ctx context.Context, delivery domain.Delivery) error {
+			received <- delivery
+
+			if settle == nil {
+				return nil
 			}
 
-			return nil
+			return settle(ctx, delivery)
 		})
 	}()
 
-	t.Cleanup(func() {
+	end := func() {
 		stop()
 		<-ended
-	})
-
-	return indexes[one], indexes[other]
-}
-
-func replayApartFrom(t *testing.T, replay domain.ReplayID) domain.ReplayID {
-	t.Helper()
-
-	partitionOf := func(id domain.ReplayID) int {
-		return kgo.StickyKeyPartitioner(nil).ForTopic(kafka.MatchEventsTopic).Partition(&kgo.Record{Key: []byte(id)}, 3)
 	}
+	t.Cleanup(end)
 
-	for number := range 100 {
-		if apart := domain.ReplayID(fmt.Sprintf("bf506172-8394-4a51-86d7-e8f90a1b%04d", number)); partitionOf(apart) != partitionOf(replay) {
-			return apart
-		}
+	return receiving{received: received, end: end}
+}
+
+func (r receiving) next(t *testing.T) domain.Delivery {
+	t.Helper()
+
+	select {
+	case delivery := <-r.received:
+		return delivery
+	case <-time.After(recoveryDeadline):
+		t.Fatalf("nothing was received within %v", recoveryDeadline)
+
+		return domain.Delivery{}
 	}
-
-	t.Fatal("every Replay goes to the same partition")
-
-	return ""
 }
 
-func (b *broker) publishMalformed(t *testing.T, replay domain.ReplayID) *kgo.Record {
+func (r receiving) expect(t *testing.T, replay domain.ReplayID, want int) {
 	t.Helper()
 
-	return b.produce(t, malformedOf(replay))
-}
-
-func malformedOf(replay domain.ReplayID) *kgo.Record {
-	return &kgo.Record{Topic: kafka.MatchEventsTopic, Key: []byte(replay), Value: []byte(`{"replay": "` + replay + `"}`)}
-}
-
-func (b *broker) produce(t *testing.T, record *kgo.Record) *kgo.Record {
-	t.Helper()
-
-	produced := b.client.ProduceSync(t.Context(), record)
-	if err := produced.FirstErr(); err != nil {
-		t.Fatalf("publish a malformed message: %v", err)
-	}
-
-	return produced[0].Record
-}
-
-func (b *broker) deleteRecords(t *testing.T, through *kgo.Record) {
-	t.Helper()
-
-	offsets := kadm.Offsets{}
-
-	if through != nil {
-		offsets.AddOffset(through.Topic, through.Partition, through.Offset+1, through.LeaderEpoch)
-	} else {
-		ends, err := b.admin.ListEndOffsets(t.Context(), kafka.MatchEventsTopic)
-		if err != nil {
-			t.Fatalf("list the end offsets: %v", err)
+	for {
+		delivery := r.next(t)
+		if replay != "" && delivery.Message.Key != string(replay) {
+			continue
 		}
 
-		offsets = ends.Offsets()
+		if delivery.Event == nil || delivery.Event.Index != want {
+			t.Fatalf("received %+v, want the event %d", delivery, want)
+		}
+
+		return
+	}
+}
+
+func replaysApart(t *testing.T, count int) []domain.ReplayID {
+	t.Helper()
+
+	byPartition := map[int]domain.ReplayID{}
+	for range 100 {
+		id := domain.ReplayID(fmt.Sprintf("bf506172-8394-4a51-86d7-%012d", replaysMade.Add(1)))
+		byPartition[kgo.StickyKeyPartitioner(nil).ForTopic(kafka.MatchEventsTopic).Partition(&kgo.Record{Key: []byte(id)}, 3)] = id
 	}
 
-	deleted, err := b.admin.DeleteRecords(t.Context(), offsets)
-	if err != nil || deleted.Error() != nil {
-		t.Fatalf("delete records: %v", errors.Join(err, deleted.Error()))
-	}
+	return slices.Collect(maps.Values(byPartition))[:count]
+}
+
+func (b *broker) publishMessage(ctx context.Context, message domain.MatchEventMessage) error {
+	return b.client.ProduceSync(ctx, &kgo.Record{
+		Topic: kafka.MatchEventsTopic, Key: []byte(message.Key), Value: message.Value,
+		Headers: []kgo.RecordHeader{{Key: kafka.IndexHeader, Value: []byte(message.Index)}},
+	}).FirstErr()
 }
 
 func (b *broker) expectCommitted(ctx context.Context, partition int32, want int64) error {
@@ -276,23 +333,10 @@ func (b *broker) expectCommitted(ctx context.Context, partition int32, want int6
 	}
 
 	if got, found := committed.Lookup(kafka.MatchEventsTopic, partition); !found || got.At != want {
-		return fmt.Errorf("the offset committed is %d, want %d, the one of the message outside the schema", got.At, want)
+		return fmt.Errorf("the offset committed is %d, want %d", got.At, want)
 	}
 
 	return nil
-}
-
-func expectIndex(t *testing.T, indexes <-chan int, want int) {
-	t.Helper()
-
-	select {
-	case got := <-indexes:
-		if got != want {
-			t.Fatalf("received the event %d, want %d", got, want)
-		}
-	case <-time.After(recoveryDeadline):
-		t.Fatalf("the event %d was not received within %v", want, recoveryDeadline)
-	}
 }
 
 func spanOf(t *testing.T, root trace.Span, kind trace.SpanKind) sdktrace.ReadOnlySpan {

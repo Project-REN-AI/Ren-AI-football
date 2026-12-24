@@ -79,7 +79,7 @@ var settings = app.Settings{
 
 func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
-	publisher := testsupport.NewFakeMatchEventPublisher(clock)
+	publisher, retries := testsupport.NewFakeMatchEventPublisher(clock), testsupport.NewFakeRetryQueue()
 
 	return app.Ports{
 		Readiness:    readiness,
@@ -87,7 +87,9 @@ func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 		Replays:      testsupport.NewFakeReplayStore(clock),
 		Events:       testsupport.NewFakeMatchEventStore(clock),
 		Publisher:    publisher,
-		Subscription: testsupport.NewFakeMatchEventSubscription(publisher),
+		Subscription: testsupport.NewFakeMatchEventSubscription(publisher, retries),
+		Retries:      retries,
+		DeadLetters:  testsupport.NewFakeDeadLetterQueue(),
 		Clock:        clock,
 		IDs:          &testsupport.FakeReplayIDGenerator{},
 	}

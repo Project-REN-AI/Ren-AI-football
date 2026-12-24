@@ -27,6 +27,8 @@ const DefaultAbandonedAfter = domain.AbandonedAfter
 // ServiceName names the service in its log lines and telemetry.
 const ServiceName = "live"
 
+const retryTopicPrefix = "live.match.events."
+
 // Service is the service as it runs, before it listens on any address.
 type Service struct {
 	// Handler serves every route of the service, health probes included.
@@ -45,6 +47,8 @@ type Ports struct {
 	Events       domain.MatchEventStore
 	Publisher    domain.MatchEventPublisher
 	Subscription domain.MatchEventSubscription
+	Retries      domain.RetryQueue
+	DeadLetters  domain.DeadLetterQueue
 	Clock        domain.Clock
 	IDs          domain.ReplayIDGenerator
 }
@@ -68,7 +72,7 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		return nil, err
 	}
 
-	count, err := signals.ConsumedEvents()
+	counters, err := signals.MatchEvents()
 	if err != nil {
 		return nil, errors.Join(err, signals.Shutdown(ctx))
 	}
@@ -81,8 +85,21 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 	audience := domain.NewAudience(ports.Clock)
 	streams := websocket.New(audience, ports.Replays, ports.Events, ports.Clock, signals.Logger(), delivered)
 
-	storing := consumer.Start(ports.Subscription, ports.Replays, ports.Events, ports.Clock, signals.Logger(), streams.Notify,
-		func(ctx context.Context, outcome consumer.Outcome) { count(ctx, string(outcome)) })
+	storing := consumer.Start(consumer.Ports{
+		Subscription: ports.Subscription,
+		Replays:      ports.Replays,
+		Events:       ports.Events,
+		Retries:      ports.Retries,
+		DeadLetters:  ports.DeadLetters,
+		Clock:        ports.Clock,
+	}, signals.Logger(), consumer.Observer{
+		Notified: streams.Notify,
+		Settled:  func(ctx context.Context, outcome consumer.Outcome) { counters.Consumed(ctx, string(outcome)) },
+		Retried: func(ctx context.Context, stage domain.DeliveryStage) {
+			counters.Retried(ctx, retryTopicPrefix+stage.String())
+		},
+		DeadLettered: func(ctx context.Context, cause domain.FailureCause) { counters.DeadLettered(ctx, string(cause)) },
+	})
 
 	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, audience, ports.Clock, signals.Logger(),
 		settings.AbandonedAfter, streams.StateChanged)

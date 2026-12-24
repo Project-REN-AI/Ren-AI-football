@@ -418,11 +418,12 @@ func newStage(t *testing.T) *stage {
 		publisher: testsupport.NewFakeMatchEventPublisher(clock), log: &lockedLog{},
 	}
 
-	s.subscription = &watchedSubscription{MatchEventSubscription: testsupport.NewFakeMatchEventSubscription(s.publisher)}
+	retries := testsupport.NewFakeRetryQueue()
+	s.subscription = &watchedSubscription{MatchEventSubscription: testsupport.NewFakeMatchEventSubscription(s.publisher, retries)}
 
 	svc, err := app.New(t.Context(), s.log, app.Ports{
 		Readiness: testsupport.NewFakeReadinessCheck(), Matches: s.matches, Replays: s.replays, Events: s.events, Publisher: s.publisher,
-		Subscription: s.subscription, Clock: clock, IDs: &testsupport.FakeReplayIDGenerator{},
+		Subscription: s.subscription, Retries: retries, DeadLetters: testsupport.NewFakeDeadLetterQueue(), Clock: clock, IDs: &testsupport.FakeReplayIDGenerator{},
 	}, settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
@@ -466,6 +467,15 @@ func (s *stage) publish(t *testing.T, events ...domain.MatchEvent) {
 	}
 }
 
+func (s *stage) retryAfter(t *testing.T, delay time.Duration) {
+	t.Helper()
+
+	settled := s.subscription.nextSettled()
+
+	s.clock.Advance(delay)
+	<-settled
+}
+
 func (s *stage) stateIs(id domain.ReplayID, want domain.ReplayState) error {
 	replay, err := s.replays.Get(context.Background(), id)
 	if err != nil || replay.State != want {
@@ -507,11 +517,11 @@ func (s *watchedSubscription) nextSettled() <-chan struct{} {
 	return s.settled
 }
 
-func (s *watchedSubscription) Receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
+func (s *watchedSubscription) Receive(ctx context.Context, stage domain.DeliveryStage, settle func(ctx context.Context, delivery domain.Delivery) error) error {
 	carrier := propagation.MapCarrier{"traceparent": knownTraceparent}
 
-	return s.MatchEventSubscription.Receive(ctx, func(ctx context.Context, published domain.Publication) error {
-		err := settle(propagation.TraceContext{}.Extract(ctx, carrier), published)
+	return s.MatchEventSubscription.Receive(ctx, stage, func(ctx context.Context, delivery domain.Delivery) error {
+		err := settle(propagation.TraceContext{}.Extract(ctx, carrier), delivery)
 
 		s.mu.Lock()
 		defer s.mu.Unlock()

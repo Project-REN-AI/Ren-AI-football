@@ -60,15 +60,8 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 		t.Fatalf("create network: %v", err)
 	}
 
-	database, err := tccassandra.Run(t.Context(), testsupport.ComposeImage(t, "cassandra"),
-		network.WithNetworkName([]string{cassandraAlias}, private.Name))
-	testcontainers.CleanupContainer(t, database)
-
-	if err != nil {
-		t.Fatalf("start cassandra: %v", err)
-	}
-
-	broker := startKafka(t, private.Name)
+	database := startCassandra(t, private.Name)
+	broker, _ := startKafka(t, private.Name)
 	startCatalogAndIngestion(t, private.Name)
 
 	environment := maps.Clone(settings)
@@ -129,7 +122,21 @@ func expectStored(t *testing.T, service *testcontainers.DockerContainer, id doma
 	expect(t, fmt.Sprintf("%s/scoreboard?index=%d", path, totalEvents), http.StatusOK, fmt.Sprintf(`{"index":%d,"home":1,"away":0}`, totalEvents))
 }
 
-func startKafka(t *testing.T, networkName string) string {
+func startCassandra(t *testing.T, networkName string) *tccassandra.CassandraContainer {
+	t.Helper()
+
+	database, err := tccassandra.Run(t.Context(), testsupport.ComposeImage(t, "cassandra"),
+		network.WithNetworkName([]string{cassandraAlias}, networkName))
+	testcontainers.CleanupContainer(t, database)
+
+	if err != nil {
+		t.Fatalf("start cassandra: %v", err)
+	}
+
+	return database
+}
+
+func startKafka(t *testing.T, networkName string) (string, testcontainers.Container) {
 	t.Helper()
 
 	free, err := net.Listen("tcp", "127.0.0.1:0")
@@ -172,7 +179,7 @@ func startKafka(t *testing.T, networkName string) string {
 		t.Fatalf("start kafka: %v", err)
 	}
 
-	return address
+	return address, broker
 }
 
 func startCatalogAndIngestion(t *testing.T, networkName string) {

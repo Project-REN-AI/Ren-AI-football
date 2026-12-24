@@ -104,35 +104,44 @@ func TestGoRuntimeMetricsAreRecorded(t *testing.T) {
 	}
 }
 
-func TestConsumedEventsAreCountedByOutcome(t *testing.T) {
+func TestMatchEventsAreCountedByWhatBecameOfThem(t *testing.T) {
 	t.Parallel()
 
 	reader := sdkmetric.NewManualReader()
 
-	count, err := setup(t, telemetry.WithMetricReader(reader)).ConsumedEvents()
+	counters, err := setup(t, telemetry.WithMetricReader(reader)).MatchEvents()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, outcome := range []string{"stored", "repeated", "stored"} {
-		count(t.Context(), outcome)
-	}
+	for name, tt := range map[string]struct {
+		count     func(ctx context.Context, value string)
+		attribute attribute.Key
+	}{
+		"live.match.events.consumed":      {counters.Consumed, "outcome"},
+		"live.match.events.retried":       {counters.Retried, "topic"},
+		"live.match.events.dead.lettered": {counters.DeadLettered, "cause"},
+	} {
+		for _, value := range []string{"one", "other", "one"} {
+			tt.count(t.Context(), value)
+		}
 
-	got := map[string]int64{}
+		got := map[string]int64{}
 
-	for _, scope := range collect(t, reader).ScopeMetrics {
-		for _, m := range scope.Metrics {
-			if sum, isSum := m.Data.(metricdata.Sum[int64]); isSum && m.Name == "live.match.events.consumed" {
-				for _, point := range sum.DataPoints {
-					outcome, _ := point.Attributes.Value("outcome")
-					got[outcome.AsString()] = point.Value
+		for _, scope := range collect(t, reader).ScopeMetrics {
+			for _, m := range scope.Metrics {
+				if sum, isSum := m.Data.(metricdata.Sum[int64]); isSum && m.Name == name {
+					for _, point := range sum.DataPoints {
+						value, _ := point.Attributes.Value(tt.attribute)
+						got[value.AsString()] = point.Value
+					}
 				}
 			}
 		}
-	}
 
-	if want := map[string]int64{"stored": 2, "repeated": 1}; !maps.Equal(got, want) {
-		t.Errorf("live.match.events.consumed = %v, want %v", got, want)
+		if want := map[string]int64{"one": 2, "other": 1}; !maps.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
 	}
 }
 

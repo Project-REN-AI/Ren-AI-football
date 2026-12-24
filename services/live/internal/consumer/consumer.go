@@ -7,12 +7,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
-// Outcome is how the consumer settled a MatchEvent.
+const storeTimeout = 10 * time.Second
+
+var errOutsideSchema = errors.New("the message is outside the schema of a match event")
+
+// Outcome is how the consumer settled a MatchEvent it did not fail to store.
 type Outcome string
 
 const (
@@ -24,49 +29,66 @@ const (
 	Expired Outcome = "expired"
 )
 
-// Consumer stores each MatchEvent of a subscription until its Replay expires,
-// and only then settles it, as services/live/spec/IdempotentConsumer.tla
-// describes. It tells who watches the Replay of every event stored, repeated or
-// not, before it settles it. A store that is out holds the events until it is back. Shutdown
-// stops it.
+// Ports are the ports the Consumer runs on.
+type Ports struct {
+	Subscription domain.MatchEventSubscription
+	Replays      domain.ReplayStore
+	Events       domain.MatchEventStore
+	Retries      domain.RetryQueue
+	DeadLetters  domain.DeadLetterQueue
+	Clock        domain.Clock
+}
+
+// Observer is told what became of each message once that is safe, from the
+// goroutines of every stage at once.
+type Observer struct {
+	// Notified is told, before the message is settled, each event the store has,
+	// repeated or not, and when it was first published. It must not block.
+	Notified func(ctx context.Context, published domain.Publication)
+	// Settled is told the Outcome of an event.
+	Settled func(ctx context.Context, outcome Outcome)
+	// Retried is told the stage a failed event waits at.
+	Retried func(ctx context.Context, stage domain.DeliveryStage)
+	// DeadLettered is told why a message went to the DeadLetterQueue.
+	DeadLettered func(ctx context.Context, cause domain.FailureCause)
+}
+
+// Consumer tries once to store each MatchEvent it receives, until its Replay
+// expires. An event it fails to store goes to the next DeliveryStage, or to the
+// DeadLetterQueue after the last one, and so does at once a message that is no
+// MatchEvent. Only then is the message settled, as
+// services/live/spec/IdempotentConsumer.tla describes. Shutdown stops it.
 type Consumer struct {
-	subscription domain.MatchEventSubscription
-	replays      domain.ReplayStore
-	events       domain.MatchEventStore
-	clock        domain.Clock
-	logger       *slog.Logger
-	notify       func(ctx context.Context, published domain.Publication)
-	observe      func(ctx context.Context, outcome Outcome)
+	ports    Ports
+	logger   *slog.Logger
+	observer Observer
 
 	stop    context.CancelFunc
 	stopped chan struct{}
 }
 
-// Start returns a Consumer that already receives. It hands each event the store has
-// to notify, which must not block, and tells observe the Outcome of each one it
-// settles.
-func Start(subscription domain.MatchEventSubscription, replays domain.ReplayStore, events domain.MatchEventStore, clock domain.Clock,
-	logger *slog.Logger, notify func(ctx context.Context, published domain.Publication), observe func(ctx context.Context, outcome Outcome),
-) *Consumer {
+// Start returns a Consumer that already receives, each DeliveryStage apart from
+// the others.
+func Start(ports Ports, logger *slog.Logger, observer Observer) *Consumer {
 	ctx, stop := context.WithCancel(context.Background())
-	c := &Consumer{
-		subscription: subscription, replays: replays, events: events, clock: clock, logger: logger, notify: notify, observe: observe,
-		stop: stop, stopped: make(chan struct{}),
+	c := &Consumer{ports: ports, logger: logger, observer: observer, stop: stop, stopped: make(chan struct{})}
+
+	var receiving sync.WaitGroup
+	for _, stage := range domain.DeliveryStages() {
+		receiving.Go(func() { c.receive(ctx, stage) })
 	}
 
 	go func() {
 		defer close(c.stopped)
 
-		if err := c.subscription.Receive(ctx, c.settle); ctx.Err() == nil {
-			c.logger.ErrorContext(ctx, "match events no longer received", slog.Any("error", err))
-		}
+		receiving.Wait()
 	}()
 
 	return c
 }
 
-// Shutdown stops receiving and waits for the event being stored until ctx is
-// done. An event left unsettled comes again to the next run of the service.
+// Shutdown stops receiving and waits for the messages being settled until ctx is
+// done. A message left unsettled comes again to the next run of the service.
 func (c *Consumer) Shutdown(ctx context.Context) error {
 	c.stop()
 
@@ -78,32 +100,61 @@ func (c *Consumer) Shutdown(ctx context.Context) error {
 	}
 }
 
-func (c *Consumer) settle(ctx context.Context, published domain.Publication) error {
-	outcome, err := c.store(ctx, published.Event)
-	if err != nil {
+func (c *Consumer) receive(ctx context.Context, stage domain.DeliveryStage) {
+	err := c.ports.Subscription.Receive(ctx, stage, func(ctx context.Context, delivery domain.Delivery) error {
+		return c.settle(ctx, stage, delivery)
+	})
+	if ctx.Err() == nil {
+		c.logger.ErrorContext(ctx, "match events no longer received", slog.String("stage", stage.String()), slog.Any("error", err))
+	}
+}
+
+func (c *Consumer) settle(ctx context.Context, stage domain.DeliveryStage, delivery domain.Delivery) error {
+	if delivery.Event == nil {
+		return c.sendToDeadLetters(ctx, stage, c.failed(stage, delivery, domain.CauseOutsideSchema), errOutsideSchema)
+	}
+
+	if err := c.waitForTheDelay(ctx, stage, delivery.FailedAt); err != nil {
 		return err
 	}
 
-	if outcome != Expired {
-		c.notify(ctx, published)
+	outcome, err := c.store(ctx, *delivery.Event)
+	if err == nil {
+		if outcome != Expired {
+			c.observer.Notified(ctx, domain.Publication{Event: *delivery.Event, At: delivery.Message.PublishedAt})
+		}
+
+		c.observer.Settled(ctx, outcome)
+
+		return nil
 	}
 
-	c.observe(ctx, outcome)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 
-	return nil
+	failed := c.failed(stage, delivery, domain.FailureCauseOf(err))
+	if next, left := stage.Next(); left {
+		return c.sendToNextRetry(ctx, stage, next, failed, err)
+	}
+
+	return c.sendToDeadLetters(ctx, stage, failed, err)
+}
+
+func (c *Consumer) waitForTheDelay(ctx context.Context, stage domain.DeliveryStage, failedAt time.Time) error {
+	due, latest := failedAt.Add(stage.Delay()), c.ports.Clock.Now().Add(stage.Delay())
+	if due.After(latest) {
+		due = latest
+	}
+
+	return c.ports.Clock.WaitUntil(ctx, due)
 }
 
 func (c *Consumer) store(ctx context.Context, event domain.MatchEvent) (Outcome, error) {
-	var (
-		replay         domain.Replay
-		repeated, kept bool
-	)
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
 
-	err := c.untilAvailable(ctx, "read the replay of the event", func(ctx context.Context) (err error) {
-		replay, err = c.replays.Get(ctx, event.Replay)
-
-		return err
-	})
+	replay, err := c.ports.Replays.Get(ctx, event.Replay)
 	if isNotFound(err) {
 		return Expired, nil
 	}
@@ -112,23 +163,16 @@ func (c *Consumer) store(ctx context.Context, event domain.MatchEvent) (Outcome,
 		return "", err
 	}
 
-	if err := c.untilAvailable(ctx, "look the event up", func(ctx context.Context) (err error) {
-		repeated, err = c.events.Contains(ctx, event.Replay, event.Index)
-
-		return err
-	}); err != nil {
+	repeated, err := c.ports.Events.Contains(ctx, event.Replay, event.Index)
+	if err != nil {
 		return "", err
 	}
 
-	if err := c.untilAvailable(ctx, "store the event", func(ctx context.Context) (err error) {
-		kept, err = c.events.Store(ctx, event, replay.ExpiresAt)
-
-		return err
-	}); err != nil {
-		return "", err
-	}
+	kept, err := c.ports.Events.Store(ctx, event, replay.ExpiresAt)
 
 	switch {
+	case err != nil:
+		return "", err
 	case !kept:
 		return Expired, nil
 	case repeated:
@@ -138,11 +182,50 @@ func (c *Consumer) store(ctx context.Context, event domain.MatchEvent) (Outcome,
 	}
 }
 
-func (c *Consumer) untilAvailable(ctx context.Context, action string, attempt func(ctx context.Context) error) error {
-	return domain.UntilAvailable(ctx, c.clock, attempt, func(delay time.Duration, cause error) {
-		c.logger.WarnContext(ctx, "dependency out, trying again", slog.String("action", action),
+func (c *Consumer) failed(stage domain.DeliveryStage, delivery domain.Delivery, cause domain.FailureCause) domain.FailedMatchEvent {
+	return domain.NewFailedMatchEvent(delivery.Message, stage, cause, c.ports.Clock.Now())
+}
+
+func (c *Consumer) sendToNextRetry(ctx context.Context, stage, next domain.DeliveryStage, failed domain.FailedMatchEvent, reason error) error {
+	if err := c.untilAccepted(ctx, stage, func(ctx context.Context) error { return c.ports.Retries.Send(ctx, next, failed) }); err != nil {
+		return err
+	}
+
+	c.logFailure(ctx, slog.LevelWarn, "match event not stored, trying it again later", stage, failed, reason)
+	c.observer.Retried(ctx, next)
+
+	return nil
+}
+
+func (c *Consumer) sendToDeadLetters(ctx context.Context, stage domain.DeliveryStage, failed domain.FailedMatchEvent, reason error) error {
+	if err := c.untilAccepted(ctx, stage, func(ctx context.Context) error { return c.ports.DeadLetters.Send(ctx, failed) }); err != nil {
+		return err
+	}
+
+	c.logFailure(ctx, slog.LevelError, "match event sent to the dead letters", stage, failed, reason)
+	c.observer.DeadLettered(ctx, failed.Cause)
+
+	return nil
+}
+
+func (c *Consumer) untilAccepted(ctx context.Context, stage domain.DeliveryStage, send func(ctx context.Context) error) error {
+	return domain.UntilAvailable(ctx, c.ports.Clock, send, func(delay time.Duration, cause error) {
+		c.logger.WarnContext(ctx, "failed match event not accepted, sending it again", slog.String("stage", stage.String()),
 			slog.Duration("delay", delay), slog.Any("error", cause))
 	})
+}
+
+func (c *Consumer) logFailure(ctx context.Context, level slog.Level, message string, stage domain.DeliveryStage, failed domain.FailedMatchEvent, reason error) {
+	c.logger.LogAttrs(ctx, level, message, slog.String("stage", stage.String()), slog.String("cause", string(failed.Cause)),
+		slog.Int("attempts", failed.Attempts), slog.Any("error", causeOf(reason)))
+}
+
+func causeOf(err error) error {
+	if cause := errors.Unwrap(err); cause != nil {
+		return cause
+	}
+
+	return err
 }
 
 func isNotFound(err error) bool {

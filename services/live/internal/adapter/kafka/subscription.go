@@ -28,11 +28,9 @@ const (
 	sessionTimeout = 10 * time.Second
 )
 
-var errOutsideSchema = errors.New("the message is outside the schema of a match event")
-
-// Subscription is a domain.MatchEventSubscription over the topic
-// MatchEventsTopic, as the consumer group of the service. It waits for a topic
-// that does not exist yet.
+// Subscription is a domain.MatchEventSubscription over one topic for each
+// stage, each with its own consumer group. It waits for a topic that does not
+// exist yet.
 type Subscription struct {
 	options []kgo.Opt
 	schema  *contract.Schema
@@ -53,8 +51,6 @@ func NewSubscription(schemaPath string, bootstrapServers ...string) (*Subscripti
 
 	options := []kgo.Opt{
 		kgo.SeedBrokers(bootstrapServers...),
-		kgo.ConsumerGroup(consumerGroup),
-		kgo.ConsumeTopics(MatchEventsTopic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.SessionTimeout(sessionTimeout),
 		kgo.HeartbeatInterval(heartbeatInterval),
@@ -63,41 +59,50 @@ func NewSubscription(schemaPath string, bootstrapServers ...string) (*Subscripti
 		kgo.MetadataMinAge(topicLookupInterval),
 		kgo.WithLogger(defaultLogger{}),
 	}
-	if err := kgo.ValidateOpts(options...); err != nil {
+	subscription := &Subscription{options: options, schema: schema}
+	if err := kgo.ValidateOpts(subscription.optionsOf(domain.FirstDelivery)...); err != nil {
 		return nil, err
 	}
 
-	return &Subscription{options: options, schema: schema}, nil
+	return subscription, nil
+}
+
+func (s *Subscription) optionsOf(stage domain.DeliveryStage) []kgo.Opt {
+	group := consumerGroup
+	if stage != domain.FirstDelivery {
+		group += "-" + stage.String()
+	}
+
+	return append(slices.Clone(s.options), kgo.ConsumerGroup(group), kgo.ConsumeTopics(topicOf(stage)))
 }
 
 // Receive commits the offset of a message only after settle returned nil for it
-// and for every message before it in its partition. A message that settle refuses,
-// or that the schema does not allow, holds its partition alone: it is read again
-// from time to time, until it settles or the topic no longer keeps it.
-func (s *Subscription) Receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
+// and for every message before it in its partition. While settle waits, the
+// partitions may move to another member of the group. It hands over the messages
+// already read in the order of their timestamps, except where that would break
+// the order of a partition.
+func (s *Subscription) Receive(ctx context.Context, stage domain.DeliveryStage, settle func(ctx context.Context, delivery domain.Delivery) error) error {
 	for {
 		// A client never goes on by itself with a topic deleted and created again:
 		// https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo#Client.PurgeTopicsFromClient
-		if err := s.receive(ctx, settle); !errors.Is(err, kerr.UnknownTopicID) {
+		if err := s.receive(ctx, stage, settle); !errors.Is(err, kerr.UnknownTopicID) {
 			return err
 		}
 	}
 }
 
-func (s *Subscription) receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
+func (s *Subscription) receive(ctx context.Context, stage domain.DeliveryStage, settle func(ctx context.Context, delivery domain.Delivery) error) error {
 	connected, disconnect := context.WithCancel(context.WithoutCancel(ctx))
 	defer disconnect()
 
-	client, err := kgo.NewClient(append(slices.Clone(s.options), kgo.WithContext(connected))...)
+	client, err := kgo.NewClient(append(s.optionsOf(stage), kgo.WithContext(connected))...)
 	if err != nil {
 		return err
 	}
 	defer closeCommitted(ctx, client, disconnect)
 
-	held := heldPartitions{client: client, records: map[int32]*kgo.Record{}}
-
 	for {
-		fetches := held.poll(ctx)
+		fetches := client.PollFetches(ctx)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -106,22 +111,9 @@ func (s *Subscription) receive(ctx context.Context, settle func(ctx context.Cont
 			return err
 		}
 
-		for _, record := range fetches.Records() {
-			if held.has(record.Partition) {
-				continue
-			}
-
-			err := s.process(ctx, record, settle)
-			if err != nil && ctx.Err() != nil {
-				return ctx.Err()
-			}
-
-			if err != nil {
-				slog.ErrorContext(ctx, "match event not settled, its partition waits for it",
-					slog.Int("partition", int(record.Partition)), slog.Int64("offset", record.Offset), slog.Any("error", err))
-				held.hold(record)
-
-				continue
+		for _, record := range inTimestampOrder(fetches) {
+			if err := s.process(ctx, stage, record, settle); err != nil {
+				return err
 			}
 
 			client.MarkCommitRecords(record)
@@ -129,11 +121,41 @@ func (s *Subscription) receive(ctx context.Context, settle func(ctx context.Cont
 	}
 }
 
+func inTimestampOrder(fetches kgo.Fetches) []*kgo.Record {
+	var partitions [][]*kgo.Record
+
+	fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
+		if len(partition.Records) > 0 {
+			partitions = append(partitions, partition.Records)
+		}
+	})
+
+	ordered := make([]*kgo.Record, 0, fetches.NumRecords())
+
+	for len(partitions) > 0 {
+		earliest := 0
+
+		for candidate := range partitions {
+			if partitions[candidate][0].Timestamp.Before(partitions[earliest][0].Timestamp) {
+				earliest = candidate
+			}
+		}
+
+		ordered = append(ordered, partitions[earliest][0])
+
+		if partitions[earliest] = partitions[earliest][1:]; len(partitions[earliest]) == 0 {
+			partitions = slices.Delete(partitions, earliest, earliest+1)
+		}
+	}
+
+	return ordered
+}
+
 func reportFailures(ctx context.Context, fetches kgo.Fetches) error {
 	var recreated error
 
-	fetches.EachError(func(_ string, partition int32, err error) {
-		slog.WarnContext(ctx, "match events not fetched", slog.Int("partition", int(partition)), slog.Any("error", err))
+	fetches.EachError(func(topic string, partition int32, err error) {
+		slog.WarnContext(ctx, "match events not fetched", slog.String("topic", topic), slog.Int("partition", int(partition)), slog.Any("error", err))
 
 		if errors.Is(err, kerr.UnknownTopicID) {
 			recreated = err
@@ -143,16 +165,23 @@ func reportFailures(ctx context.Context, fetches kgo.Fetches) error {
 	return recreated
 }
 
-func (s *Subscription) process(ctx context.Context, record *kgo.Record, settle func(ctx context.Context, published domain.Publication) error) (err error) {
+func (s *Subscription) process(ctx context.Context, stage domain.DeliveryStage, record *kgo.Record, settle func(ctx context.Context, delivery domain.Delivery) error) (err error) {
 	ctx, span := startProcessing(ctx, record)
 	defer func() { endSpan(span, err) }()
 
-	var event domain.MatchEvent
-	if err := s.schema.Decode(record.Value, &event); err != nil {
-		return errOutsideSchema
+	delivery := domain.Delivery{Message: domain.MatchEventMessage{
+		Key: string(record.Key), Index: headerCarrier{record: record}.Get(IndexHeader), Value: record.Value, PublishedAt: publishedAt(record),
+	}}
+	if stage != domain.FirstDelivery {
+		delivery.FailedAt = record.Timestamp.UTC()
 	}
 
-	return settle(ctx, domain.Publication{Event: event, At: record.Timestamp.UTC()})
+	var event domain.MatchEvent
+	if err := s.schema.Decode(record.Value, &event); err == nil {
+		delivery.Event = &event
+	}
+
+	return settle(ctx, delivery)
 }
 
 func closeCommitted(ctx context.Context, client *kgo.Client, disconnect context.CancelFunc) {

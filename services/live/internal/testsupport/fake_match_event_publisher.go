@@ -4,117 +4,68 @@ package testsupport
 
 import (
 	"context"
-	"sync"
+	"encoding/json/v2"
+	"strconv"
+	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
-type fakePublication struct {
-	domain.Publication
-
-	malformed bool
-}
-
 // FakeMatchEventPublisher is a domain.MatchEventPublisher in memory, over a
 // broker the test stops and starts. It is safe for concurrent use.
 type FakeMatchEventPublisher struct {
-	FakeReadinessCheck
+	*fakeLog[domain.MatchEventMessage]
 
-	clock        domain.Clock
-	mu           sync.Mutex
-	publications []fakePublication
-	changed      chan struct{}
+	clock domain.Clock
 }
 
 // NewFakeMatchEventPublisher returns a FakeMatchEventPublisher that published
 // nothing and dates what it publishes by clock.
 func NewFakeMatchEventPublisher(clock domain.Clock) *FakeMatchEventPublisher {
-	return &FakeMatchEventPublisher{clock: clock, changed: make(chan struct{})}
+	return &FakeMatchEventPublisher{fakeLog: newFakeLog[domain.MatchEventMessage](), clock: clock}
 }
 
 // Publish keeps event.
 func (p *FakeMatchEventPublisher) Publish(ctx context.Context, event domain.MatchEvent) error {
-	if err := p.Check(ctx); err != nil {
-		return domain.DependencyUnavailable(err)
+	message, err := messageOf(event)
+	if err != nil {
+		return err
 	}
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.append(fakePublication{Publication: domain.Publication{Event: event, At: p.clock.Now()}})
-
-	return nil
+	return p.PublishMessage(ctx, message)
 }
 
-// PublishMalformed publishes, where the events of replay go, a message that is no
-// MatchEvent.
-func (p *FakeMatchEventPublisher) PublishMalformed(replay domain.ReplayID) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+// PublishMessage keeps message where the events go, whatever it holds.
+func (p *FakeMatchEventPublisher) PublishMessage(ctx context.Context, message domain.MatchEventMessage) error {
+	message.PublishedAt = p.clock.Now().Truncate(time.Millisecond)
 
-	p.append(fakePublication{Publication: domain.Publication{Event: domain.MatchEvent{Replay: replay}, At: p.clock.Now()}, malformed: true})
+	return p.send(ctx, message)
 }
 
-func (p *FakeMatchEventPublisher) append(published fakePublication) {
-	p.publications = append(p.publications, published)
-	p.wakeUp()
-}
-
-// Publications returns what was published of replay, in order.
+// Publications returns the events published of replay, in order.
 func (p *FakeMatchEventPublisher) Publications(replay domain.ReplayID) []domain.Publication {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	var published []domain.Publication
 
-	for _, publication := range p.publications {
-		if publication.Event.Replay == replay && !publication.malformed {
-			published = append(published, publication.Publication)
+	for _, message := range p.all() {
+		if event := eventOf(message); event != nil && event.Replay == replay {
+			published = append(published, domain.Publication{Event: *event, At: message.PublishedAt})
 		}
 	}
 
 	return published
 }
 
-// Start makes the broker answer again.
-func (p *FakeMatchEventPublisher) Start() {
-	p.FakeReadinessCheck.Start()
+func messageOf(event domain.MatchEvent) (domain.MatchEventMessage, error) {
+	value, err := json.Marshal(event)
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.wakeUp()
+	return domain.MatchEventMessage{Key: string(event.Replay), Index: strconv.Itoa(event.Index), Value: value}, err
 }
 
-func (p *FakeMatchEventPublisher) wakeUp() {
-	close(p.changed)
-	p.changed = make(chan struct{})
-}
-
-func (p *FakeMatchEventPublisher) count() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return len(p.publications)
-}
-
-func (p *FakeMatchEventPublisher) await(ctx context.Context, position int) (fakePublication, error) {
-	for {
-		p.mu.Lock()
-		publications, changed := p.publications, p.changed
-		p.mu.Unlock()
-
-		if err := ctx.Err(); err != nil {
-			return fakePublication{}, err
-		}
-
-		if position < len(publications) && p.Check(ctx) == nil {
-			return publications[position], nil
-		}
-
-		select {
-		case <-ctx.Done():
-		case <-changed:
-		}
+func eventOf(message domain.MatchEventMessage) *domain.MatchEvent {
+	var event domain.MatchEvent
+	if err := json.Unmarshal(message.Value, &event); err != nil {
+		return nil
 	}
+
+	return &event
 }

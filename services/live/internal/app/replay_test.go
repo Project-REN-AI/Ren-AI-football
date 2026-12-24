@@ -30,13 +30,16 @@ func TestAReplayPublishesOnceItIsWatchedAndCompletesAcrossARestart(t *testing.T)
 
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
 	matches, publisher := testsupport.NewFakeMatchSource(), testsupport.NewFakeMatchEventPublisher(clock)
+	retries := testsupport.NewFakeRetryQueue()
 	ports := app.Ports{
 		Readiness:    testsupport.NewFakeReadinessCheck(),
 		Matches:      matches,
 		Replays:      testsupport.NewFakeReplayStore(clock),
 		Events:       testsupport.NewFakeMatchEventStore(clock),
 		Publisher:    publisher,
-		Subscription: testsupport.NewFakeMatchEventSubscription(publisher),
+		Subscription: testsupport.NewFakeMatchEventSubscription(publisher, retries),
+		Retries:      retries,
+		DeadLetters:  testsupport.NewFakeDeadLetterQueue(),
 		Clock:        clock,
 		IDs:          &testsupport.FakeReplayIDGenerator{},
 	}

@@ -131,7 +131,7 @@ func (w *Attendance) Await(ctx context.Context, patience time.Duration) (bool, e
 			return present, nil
 		}
 
-		waiting, stop := untilEither(ctx, turned)
+		waiting, stop := UntilEither(ctx, turned)
 		_ = w.audience.clock.WaitUntil(waiting, deadline)
 
 		stop()
@@ -145,7 +145,7 @@ func (w *Attendance) While(ctx context.Context) (context.Context, context.Cancel
 	present, turned := w.watched.viewers > 0, w.watched.turned
 	w.audience.mu.Unlock()
 
-	attended, stop := untilEither(ctx, turned)
+	attended, stop := UntilEither(ctx, turned)
 	if !present {
 		stop()
 	}
@@ -160,9 +160,15 @@ func (w *Attendance) absence(patience time.Duration) (present bool, deadline tim
 	return w.watched.viewers > 0, w.watched.emptySince.Add(patience), w.watched.turned
 }
 
-func untilEither(ctx, other context.Context) (context.Context, context.CancelFunc) {
+// UntilEither returns a copy of ctx that is also done once other is, and what
+// releases it.
+func UntilEither(ctx, other context.Context) (context.Context, context.CancelFunc) {
 	either, cancel := context.WithCancel(ctx)
 	release := context.AfterFunc(other, cancel)
+
+	if other.Err() != nil {
+		cancel()
+	}
 
 	return either, func() {
 		release()

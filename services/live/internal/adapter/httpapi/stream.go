@@ -46,7 +46,7 @@ func handshakeErrors(r *http.Request) []problem.FieldError {
 		}
 	}
 
-	require("Origin", len(r.Header.Values("Origin")) > 0, "is required")
+	require("Origin", len(r.Header.Values("Origin")) > 0, required)
 	require("Upgrade", r.Method == http.MethodGet && r.ProtoAtLeast(1, 1) && hasToken(r.Header, "Upgrade", "websocket"), "must be websocket")
 	require("Connection", hasToken(r.Header, "Connection", "Upgrade"), "must be Upgrade")
 	require("Sec-WebSocket-Version", r.Header.Get("Sec-WebSocket-Version") == webSocketVersion, "must be "+webSocketVersion)

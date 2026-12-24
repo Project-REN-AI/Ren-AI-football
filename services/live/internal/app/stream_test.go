@@ -43,7 +43,8 @@ func TestAViewerSeesTheReplayFromItsSnapshotToItsEnd(t *testing.T) {
 		id := stage.create(t, testsupport.EventTime{Period: 1}, testsupport.EventTime{Period: 1, Time: 3000}, testsupport.EventTime{Period: 1, Time: 5000})
 
 		viewer := watch(t, stage.server, id, "")
-		viewer.expect(t, "SNAPSHOT 0-0")
+		viewer.expect(t, "SNAPSHOT 0-0", "EVENT 1 0-0")
+		synctest.Wait()
 		stage.clock.Advance(3 * time.Second)
 		viewer.expect(t, "EVENT 2 0-0")
 		viewer.leave(t)
@@ -54,6 +55,7 @@ func TestAViewerSeesTheReplayFromItsSnapshotToItsEnd(t *testing.T) {
 		back := watch(t, stage.server, id, "?after=1")
 		back.expect(t, "SNAPSHOT 0-0", "EVENT 2 0-0")
 		stage.awaitState(t, id, domain.ReplayPlaying)
+		synctest.Wait()
 		stage.clock.Advance(2 * time.Second)
 		back.expect(t, "EVENT 3 0-0", "STATE COMPLETED")
 
@@ -69,7 +71,10 @@ func TestAViewerIsToldTheEndOfAnAbandonedReplay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stage := newStage(t)
 		id := stage.create(t, testsupport.EventTime{Period: 1}, testsupport.EventTime{Period: 1, Time: 3_000_000})
-		watch(t, stage.server, id, "").leave(t)
+
+		viewer := watch(t, stage.server, id, "")
+		viewer.expect(t, "EVENT 1 0-0")
+		viewer.leave(t)
 		stage.awaitState(t, id, domain.ReplayPaused)
 
 		stage.clock.Advance(10*time.Minute - time.Millisecond)
@@ -399,7 +404,7 @@ func TestShutdownIsQuickWithABrowserThatDoesNotAnswer(t *testing.T) {
 type stage struct {
 	clock        *testsupport.FakeClock
 	matches      *testsupport.FakeMatchSource
-	replays      *testsupport.FakeReplayStore
+	replays      *hangingReplays
 	events       *watchedStore
 	publisher    *testsupport.FakeMatchEventPublisher
 	subscription *watchedSubscription
@@ -412,9 +417,15 @@ type stage struct {
 func newStage(t *testing.T) *stage {
 	t.Helper()
 
+	return newStageWith(t, settings)
+}
+
+func newStageWith(t *testing.T, settings app.Settings) *stage {
+	t.Helper()
+
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
 	s := &stage{
-		clock: clock, matches: testsupport.NewFakeMatchSource(), replays: testsupport.NewFakeReplayStore(clock),
+		clock: clock, matches: testsupport.NewFakeMatchSource(), replays: &hangingReplays{FakeReplayStore: testsupport.NewFakeReplayStore(clock)},
 		events:    &watchedStore{FakeMatchEventStore: testsupport.NewFakeMatchEventStore(clock)},
 		publisher: testsupport.NewFakeMatchEventPublisher(clock), deadLetters: testsupport.NewFakeDeadLetterQueue(), log: &lockedLog{},
 	}

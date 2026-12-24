@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxCreationBytes = 4 << 10
+	maxBodyBytes = 4 << 10
 
 	idParameter = "id"
 	matchMember = "match"
@@ -29,6 +29,7 @@ const (
 
 	notAnID   = "must be a lowercase UUID"
 	notASpeed = "must be 1, 2, 5, 10 or 30"
+	required  = "is required"
 )
 
 var errNotJSON = errors.New("the body is not a JSON object")
@@ -147,41 +148,71 @@ type creation struct {
 }
 
 func readCreation(w http.ResponseWriter, r *http.Request) (creation, []problem.FieldError, error) {
-	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != jsonMediaType {
-		return creation{}, []problem.FieldError{problem.ParameterError("Content-Type", "Content-Type must be "+jsonMediaType)}, nil
+	members, fieldErrors, err := readMembers(w, r)
+	if err != nil || len(fieldErrors) > 0 {
+		return creation{}, fieldErrors, err
 	}
 
-	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCreationBytes))
+	wanted := creation{speed: domain.RealTime}
+	wanted.match, fieldErrors = matchOf(members)
+
+	if _, sent := members[speedMember]; sent {
+		speed, speedErrors := speedOf(members)
+		wanted.speed, fieldErrors = speed, append(fieldErrors, speedErrors...)
+	}
+
+	return wanted, append(fieldErrors, unknownMembers(members, matchMember, speedMember)...), nil
+}
+
+func readSpeed(w http.ResponseWriter, r *http.Request) (domain.Speed, []problem.FieldError, error) {
+	members, fieldErrors, err := readMembers(w, r)
+	if err != nil || len(fieldErrors) > 0 {
+		return 0, fieldErrors, err
+	}
+
+	speed, fieldErrors := speedOf(members)
+
+	return speed, append(fieldErrors, unknownMembers(members, speedMember)...), nil
+}
+
+func readMembers(w http.ResponseWriter, r *http.Request) (map[string]jsontext.Value, []problem.FieldError, error) {
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != jsonMediaType {
+		return nil, []problem.FieldError{problem.ParameterError("Content-Type", "Content-Type must be "+jsonMediaType)}, nil
+	}
+
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		return creation{}, nil, err
+		return nil, nil, err
 	}
 
 	var members map[string]jsontext.Value
 	if err := json.Unmarshal(content, &members); err != nil {
-		return creation{}, nil, err
+		return nil, nil, err
 	}
 
 	if members == nil {
-		return creation{}, nil, errNotJSON
+		return nil, nil, errNotJSON
 	}
 
-	match, fieldErrors := matchOf(members)
-	speed, speedErrors := speedOf(members)
-	fieldErrors = append(fieldErrors, speedErrors...)
+	return members, nil, nil
+}
+
+func unknownMembers(members map[string]jsontext.Value, known ...string) []problem.FieldError {
+	var unknown []problem.FieldError
 
 	for _, name := range slices.Sorted(maps.Keys(members)) {
-		if name != matchMember && name != speedMember {
-			fieldErrors = append(fieldErrors, problem.BodyFieldError(pointerTo(name), "is not a member of the request"))
+		if !slices.Contains(known, name) {
+			unknown = append(unknown, problem.BodyFieldError(pointerTo(name), "is not a member of the request"))
 		}
 	}
 
-	return creation{match: match, speed: speed}, fieldErrors, nil
+	return unknown
 }
 
 func matchOf(members map[string]jsontext.Value) (domain.MatchID, []problem.FieldError) {
 	value, sent := members[matchMember]
 	if !sent {
-		return "", []problem.FieldError{problem.BodyFieldError(pointerTo(matchMember), "is required")}
+		return "", []problem.FieldError{problem.BodyFieldError(pointerTo(matchMember), required)}
 	}
 
 	var text string
@@ -197,7 +228,7 @@ func matchOf(members map[string]jsontext.Value) (domain.MatchID, []problem.Field
 func speedOf(members map[string]jsontext.Value) (domain.Speed, []problem.FieldError) {
 	value, sent := members[speedMember]
 	if !sent {
-		return domain.RealTime, nil
+		return 0, []problem.FieldError{problem.BodyFieldError(pointerTo(speedMember), required)}
 	}
 
 	var times contract.WholeNumber

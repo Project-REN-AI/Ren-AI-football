@@ -101,7 +101,7 @@ O profile `ingestion` sobe tudo o do `catalog` mais o serviço `ingestion` (§5)
 
 ## Profile `live`
 
-O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live` (§6), que reproduz a Partida. Ele cria o Replay, publica no Kafka os eventos da Partida no ritmo em que aconteceram, grava-os na Cassandra, entrega cada um a quem assiste por WebSocket e devolve o estado do Replay, os eventos gravados e o Placar em qualquer um deles.
+O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live` (§6), que reproduz a Partida. Ele cria o Replay, publica no Kafka os eventos da Partida no ritmo em que aconteceram, grava-os na Cassandra, entrega cada um a quem assiste por WebSocket, obedece aos comandos do espectador e devolve o estado do Replay, os eventos gravados e o Placar em qualquer um deles.
 
 | Serviço     | Porta no host | Porta no container | `mem_limit` |
 | ----------- | ------------- | ------------------ | ----------- |
@@ -117,6 +117,8 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
 - Na primeira conexão, o `live` cria o keyspace `live` e aplica as migrações de `services/live/internal/adapter/cassandra/migrations`. Cada Replay expira 24 h depois de criado.
 - Para criar um Replay, o `live` lê as referências da Partida na porta de gestão do `catalog` (`CATALOG_MANAGEMENT_BASE_URL`) e os eventos e o Quadro 360 no `ingestion` (`INGESTION_API_BASE_URL`). Com um deles fora, responde `503` e não cria o Replay.
 - O Replay nasce `PAUSED` e só publica com alguém conectado a `GET /replays/{id}/stream`, por WebSocket. Sem ninguém, pausa e continua de onde parou quando alguém volta. Depois de 10 minutos sem ninguém, vai a `ENDED`. A variável opcional `REPLAY_ABANDONED_AFTER` muda esse prazo, com uma duração como `5s` ou `10m`; um valor inválido impede a subida.
+- O espectador comanda o Replay com `POST /replays/{id}/pause`, `/resume`, `/speed` e `/end`. A pausa pedida só termina por comando, `/resume` ou `/end`, mesmo que alguém se reconecte ou o serviço reinicie. Depois de 10 minutos sem ninguém, o Replay vai a `ENDED`, com qualquer das duas pausas. De que ponto da Partida o Replay continua está em `ReplayState`, no contrato. Um Replay `COMPLETED` ou `ENDED` responde `409` `live.replay-not-active`. Um comando que não se confirma em 3 s, por exemplo com a Cassandra fora, responde `503` e ainda pode valer. Com o Kafka fora, os comandos continuam funcionando. Quais eventos ainda podem chegar depois de uma mudança de estado está em `ReplayStateChange`, no contrato.
+- O `live` aceita 10 Replays ativos (`PLAYING` ou `PAUSED`), contando os que estão sendo criados, ou quantos a variável opcional `REPLAY_MAX_ACTIVE` disser: um número inteiro a partir de 1, e um valor inválido impede a subida. Acima do teto, `POST /replays` responde `429` `live.too-many-replays`. Ao subir, o serviço refaz a contagem da Cassandra e retoma todos os Replays ativos, mesmo acima do teto; os novos esperam abrir vaga.
 - O WebSocket exige a origem de `WEB_ORIGIN`. Mandar uma mensagem por ele fecha a conexão. O navegador que não acompanha o ritmo é desconectado e volta com `?after=<index>`, o maior `index` que tem sem lacuna antes. O que some sem fechar a conexão deixa de contar em até 25 s.
 - Com alguém assistindo, o `live` publica os eventos no tópico `live.match.events` do Kafka (`KAFKA_BOOTSTRAP_SERVERS`, separados por vírgula). A chave é o id do Replay, e o `index` vai no header `index`. O próprio serviço cria o tópico, com 3 partições, retenção de 24 h e segmentos de 1 h. Com o Kafka fora, o Replay espera no ponto em que está e continua quando ele volta; o `/readyz` não muda.
 - A posição do Replay é gravada na Cassandra depois que o Kafka confirma cada evento. Ao subir, o `live` retoma os Replays `PLAYING` e `PAUSED` dessa posição, quando alguém volta a assistir, e pode repetir um evento. O prazo de 10 minutos recomeça.
@@ -152,14 +154,16 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
   - `live.match.events.retried` conta os que falharam e foram a um retry, por `topic`, o nome do tópico de retry.
   - `live.match.events.dead.lettered` conta as mensagens que foram à DLQ, por `cause`.
   - `live.match.events.delivery.duration` mede, em segundos, o atraso entre a primeira publicação e a entrega de cada evento ao vivo a cada conexão, com a espera dos retries incluída; o que o navegador recupera ao se conectar não entra. O trace da publicação segue nos headers até a gravação e a entrega.
+- A métrica `live.replays.current.count` traz quantos Replays não expirados há em cada `state`, e só aparece depois que a Cassandra responde pela primeira vez.
 - O `live` só atende os endereços de `LIVE_HOSTS` e, do navegador, só a origem de `WEB_ORIGIN`. Por isso, abra o `web` em `http://localhost:3000`, e não em `http://127.0.0.1:3000`.
 
 1. Suba o profile: `docker compose --profile live up -d --build --wait`. A Cassandra leva cerca de um minuto para ficar `healthy`.
 2. Confira a prontidão: `curl -i http://localhost:8085/readyz`.
 3. Com uma Partida ligada (veja o profile `ingestion`), crie um Replay: `curl -i -H 'Content-Type: application/json' -d '{"match": "<id da Partida no catálogo>", "speed": 30}' http://localhost:8085/replays`. A velocidade pode ser `1`, `2`, `5`, `10` ou `30`; sem ela, é `1`. O contrato está em [`contracts/live/openapi.yaml`](../contracts/live/openapi.yaml).
 4. Assista ao Replay, que só anda enquanto isto roda: `bun -e 'new WebSocket("ws://localhost:8085/replays/<id>/stream", { headers: { Origin: "http://localhost:3000" } }).onmessage = ({ data }) => console.log(data)'`.
-5. Leia os eventos já gravados e o Placar em um deles: `curl 'http://localhost:8085/replays/<id>/events?from=1&limit=50'` e `curl 'http://localhost:8085/replays/<id>/scoreboard?index=50'`.
-6. Para parar: `docker compose --profile live down -v`. O `-v` apaga o volume anônimo da Cassandra.
+5. Comande o Replay: `curl -X POST http://localhost:8085/replays/<id>/pause`, e do mesmo jeito `/resume` e `/end`. Para mudar a velocidade: `curl -H 'Content-Type: application/json' -d '{"speed": 5}' http://localhost:8085/replays/<id>/speed`.
+6. Leia os eventos já gravados e o Placar em um deles: `curl 'http://localhost:8085/replays/<id>/events?from=1&limit=50'` e `curl 'http://localhost:8085/replays/<id>/scoreboard?index=50'`.
+7. Para parar: `docker compose --profile live down -v`. O `-v` apaga o volume anônimo da Cassandra.
 
 ## Imagens dos testes de integração
 

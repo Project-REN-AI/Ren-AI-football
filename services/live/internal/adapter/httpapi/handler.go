@@ -44,6 +44,10 @@ func NewHandler(readiness domain.ReadinessCheck, replays *domain.Replays, stream
 	mux.HandleFunc("GET /replays/{"+idParameter+"}/events", routes.events)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}/scoreboard", routes.scoreboard)
 	mux.HandleFunc("GET /replays/{"+idParameter+"}/stream", routes.watch)
+	mux.HandleFunc("POST /replays/{"+idParameter+"}/pause", routes.command(domain.PauseCommand))
+	mux.HandleFunc("POST /replays/{"+idParameter+"}/resume", routes.command(domain.ResumeCommand))
+	mux.HandleFunc("POST /replays/{"+idParameter+"}/end", routes.command(domain.EndCommand))
+	mux.HandleFunc("POST /replays/{"+idParameter+"}/speed", routes.changeSpeed)
 	mux.HandleFunc("GET /matches/{"+idParameter+"}/replayability", routes.replayability)
 	mux.HandleFunc("GET "+livenessPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

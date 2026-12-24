@@ -17,14 +17,19 @@ import (
 const (
 	saveTimeout    = 5 * time.Second
 	publishTimeout = time.Minute
+	publishGrace   = time.Second
+	commandTimeout = 3 * time.Second
 
 	stoppedMessage = "replay stopped"
 )
 
+var errStopping = errors.New("the service is stopping")
+
 // Producer publishes the events of the active Replays, each one at its Pace and
-// only while its Audience has a viewer: it pauses a Replay that nobody watches, and
-// ends one that nobody watched for too long or that cannot go on. It is the only
-// one that changes the state of a Replay. It keeps the position of a Replay after each event the
+// only while its Audience has a viewer: it pauses a Replay that nobody watches, ends
+// one that nobody watched for too long or that cannot go on, and obeys the commands
+// of the viewers. It is the only one that changes the state of a Replay, and keeps
+// the Roster told of it. It keeps the position of a Replay after each event the
 // publisher confirms and before the next one, so that a Replay whose service
 // crashed goes on from there, maybe repeating one event. A dependency that is out
 // holds the Replays until it is back. Shutdown stops it.
@@ -33,6 +38,7 @@ type Producer struct {
 	replays   domain.ReplayStore
 	publisher domain.MatchEventPublisher
 	audience  *domain.Audience
+	roster    *domain.Roster
 	clock     domain.Clock
 	logger    *slog.Logger
 
@@ -50,18 +56,19 @@ type Producer struct {
 type playback struct {
 	stop    context.CancelFunc
 	stopped chan struct{}
+	orders  *mailbox
 }
 
 // New returns a Producer that plays nothing until Resume or Start. It ends a Replay
-// that nobody watched for abandonedAfter, and tells changed, which must not block,
+// that nobody watched for abandonedAfter, recalls roster, and tells changed, which must not block,
 // each new state of a Replay once the store keeps it.
-func New(matches domain.MatchSource, replays domain.ReplayStore, publisher domain.MatchEventPublisher, audience *domain.Audience, clock domain.Clock,
-	logger *slog.Logger, abandonedAfter time.Duration, changed func(domain.ReplayID, domain.ReplayState),
+func New(matches domain.MatchSource, replays domain.ReplayStore, publisher domain.MatchEventPublisher, audience *domain.Audience, roster *domain.Roster,
+	clock domain.Clock, logger *slog.Logger, abandonedAfter time.Duration, changed func(domain.ReplayID, domain.ReplayState),
 ) *Producer {
 	stopped, stop := context.WithCancel(context.Background())
 
 	return &Producer{
-		matches: matches, replays: replays, publisher: publisher, audience: audience, clock: clock, logger: logger,
+		matches: matches, replays: replays, publisher: publisher, audience: audience, roster: roster, clock: clock, logger: logger,
 		abandonedAfter: abandonedAfter, changed: changed,
 		stop: stop, stopped: stopped,
 		playing: map[domain.ReplayID]playback{}, refused: map[domain.ReplayID]struct{}{},
@@ -75,20 +82,14 @@ func (p *Producer) Resume() {
 	defer p.mu.Unlock()
 
 	p.run(func(ctx context.Context) {
-		var active []domain.ReplayID
-
-		err := p.persist(ctx, "list the active replays", func(ctx context.Context) (err error) {
-			active, err = p.replays.Active(ctx)
-
-			return err
-		})
+		err := p.persist(ctx, "list the active replays", p.roster.Recall)
 		if err != nil {
 			p.logStop(ctx, "active replays not resumed", err)
 
 			return
 		}
 
-		for _, id := range active {
+		for _, id := range p.roster.Active() {
 			p.Start(id)
 		}
 	})
@@ -107,12 +108,13 @@ func (p *Producer) Start(id domain.ReplayID) {
 	}
 
 	playable, stop := context.WithCancel(p.stopped)
-	p.playing[id] = playback{stop: stop, stopped: make(chan struct{})}
+	orders := newMailbox()
+	p.playing[id] = playback{stop: stop, stopped: make(chan struct{}), orders: orders}
 
 	p.run(func(context.Context) {
 		defer p.forget(id)
 
-		if err := p.play(playable, id); err != nil {
+		if err := p.play(playable, id, orders); err != nil {
 			p.logStop(playable, stoppedMessage, err)
 		}
 	})
@@ -126,6 +128,7 @@ func (p *Producer) Discard(id domain.ReplayID) {
 	defer p.mu.Unlock()
 
 	p.refused[id] = struct{}{}
+	p.roster.Remove(id)
 
 	started, playing := p.playing[id]
 	if playing {
@@ -143,6 +146,89 @@ func (p *Producer) Discard(id domain.ReplayID) {
 			p.logStop(ctx, "refused replay not discarded", err)
 		}
 	})
+}
+
+// Command makes the Replay with id obey command and returns it once the store keeps
+// it so. It fails within three seconds, with a DomainError: ReplayNotFoundCode,
+// ReplayNotActiveCode, or DependencyUnavailableCode when it could not tell in time
+// or the service is stopping, and then the Replay may still obey.
+func (p *Producer) Command(ctx context.Context, id domain.ReplayID, command domain.ReplayCommand) (domain.Replay, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+
+	for {
+		obeyed, answered, err := p.place(ctx, id, command)
+		if answered || err != nil {
+			return obeyed, err
+		}
+
+		if err := p.startActive(ctx, id, command); err != nil {
+			return domain.Replay{}, err
+		}
+	}
+}
+
+func (p *Producer) place(ctx context.Context, id domain.ReplayID, command domain.ReplayCommand) (obeyed domain.Replay, answered bool, err error) {
+	p.mu.Lock()
+	started, playing := p.playing[id]
+	p.mu.Unlock()
+
+	placed := order{ctx: ctx, command: command, answer: make(chan answer, 1)}
+
+	if playing {
+		started.orders.place(placed)
+
+		select {
+		case got := <-placed.answer:
+			return got.replay, true, got.err
+		case <-started.stopped:
+		case <-ctx.Done():
+		case <-p.stopped.Done():
+		}
+	}
+
+	select {
+	case got := <-placed.answer:
+		return got.replay, true, got.err
+	default:
+	}
+
+	if p.stopped.Err() != nil {
+		return domain.Replay{}, false, domain.DependencyUnavailable(errStopping)
+	}
+
+	if ctx.Err() != nil {
+		return domain.Replay{}, false, domain.DependencyUnavailable(ctx.Err())
+	}
+
+	return domain.Replay{}, false, nil
+}
+
+func (p *Producer) startActive(ctx context.Context, id domain.ReplayID, command domain.ReplayCommand) error {
+	p.mu.Lock()
+	_, refused := p.refused[id]
+	p.mu.Unlock()
+
+	if refused {
+		return domain.ReplayNotFound(id)
+	}
+
+	replay, err := p.replays.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if _, err := replay.Obey(command); err != nil {
+		return err
+	}
+
+	if err := p.roster.Recall(ctx); err != nil {
+		return err
+	}
+
+	p.Start(id)
+
+	return nil
 }
 
 // Shutdown stops every Replay where it is and waits for them until ctx is done.
@@ -183,156 +269,49 @@ func (p *Producer) forget(id domain.ReplayID) {
 	delete(p.playing, id)
 }
 
-func (p *Producer) play(ctx context.Context, id domain.ReplayID) error {
+func (p *Producer) play(ctx context.Context, id domain.ReplayID, orders *mailbox) error {
 	var replay domain.Replay
 
-	if err := p.persist(ctx, "read the replay", func(ctx context.Context) (err error) {
+	if err := p.persevere(ctx, orders, "read the replay", func(ctx context.Context) (err error) {
 		replay, err = p.replays.Get(ctx, id)
 
 		return err
-	}); err != nil || !replay.State.Active() {
-		return err
+	}); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+
+		p.roster.Remove(id)
+
+		return errReplayGone
 	}
 
 	attendance := p.audience.Watch(id)
 	defer attendance.Close()
 
-	err := p.perform(ctx, &replay, attendance)
+	playing := &performance{Producer: p, replay: replay, attendance: attendance, orders: orders}
+
+	err := playing.perform(ctx)
 	if err == nil || ctx.Err() != nil {
 		return err
 	}
 
 	p.logStop(ctx, stoppedMessage, fmt.Errorf("replay of match %s: %w", replay.Match, err))
 
-	return p.keep(ctx, &replay, replay.Ended())
+	return playing.keep(ctx, playing.replay.Ended())
 }
 
-type script struct {
-	events []domain.MatchEvent
-	pace   *domain.Pace
-	left   time.Time
-}
-
-func (p *Producer) perform(ctx context.Context, replay *domain.Replay, attendance *domain.Attendance) error {
-	var script script
-
+func (p *Producer) persevere(ctx context.Context, orders *mailbox, action string, attempt func(ctx context.Context) error) error {
 	for {
-		if !attendance.Present() {
-			if err := p.keep(ctx, replay, replay.Paused()); err != nil {
-				return err
-			}
-		}
+		undisturbed, release := orders.untilNextArrival(ctx)
+		err := p.persist(undisturbed, action, attempt)
 
-		watched, err := attendance.Await(ctx, p.abandonedAfter)
-		if err != nil {
-			return err
-		}
+		release()
 
-		if !watched {
-			return p.keep(ctx, replay, replay.Ended())
-		}
-
-		if err := p.keep(ctx, replay, replay.Resumed()); err != nil {
-			return err
-		}
-
-		if left, err := p.publishWhileWatched(ctx, replay, &script, attendance); !left {
+		if !isInterruption(ctx, err) {
 			return err
 		}
 	}
-}
-
-func (p *Producer) publishWhileWatched(ctx context.Context, replay *domain.Replay, script *script, attendance *domain.Attendance) (left bool, err error) {
-	watched, release := attendance.While(ctx)
-	defer release()
-
-	err = p.publishRest(ctx, watched, replay, script)
-	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
-		script.left = p.clock.Now()
-
-		return true, nil
-	}
-
-	return false, err
-}
-
-func (p *Producer) publishRest(ctx, watched context.Context, replay *domain.Replay, script *script) error {
-	if err := p.rehearse(watched, *replay, script); err != nil {
-		return err
-	}
-
-	for _, event := range script.events[min(replay.Position, len(script.events)):] {
-		next := replay.PublishedNext()
-
-		if err := p.clock.WaitUntil(watched, script.pace.DueAt(next.Position)); err != nil {
-			return err
-		}
-
-		if err := p.persist(watched, "publish the match event", func(context.Context) error {
-			if replay.Expired(p.clock.Now()) {
-				return domain.ReplayNotFound(replay.ID)
-			}
-
-			ctx, cancel := context.WithTimeout(ctx, publishTimeout)
-			defer cancel()
-
-			return p.publisher.Publish(ctx, event)
-		}); err != nil {
-			return err
-		}
-
-		if err := p.keep(ctx, replay, next); err != nil {
-			return err
-		}
-
-		script.pace.Reach(replay.Position, p.clock.Now())
-	}
-
-	return nil
-}
-
-func (p *Producer) rehearse(ctx context.Context, replay domain.Replay, script *script) error {
-	if script.pace != nil {
-		script.pace.Postpone(p.clock.Now().Sub(script.left))
-
-		return nil
-	}
-
-	if err := p.persist(ctx, "read the match events", func(ctx context.Context) (err error) {
-		script.events, err = p.matches.MatchEvents(ctx, replay.ID, replay.Reading)
-
-		return err
-	}); err != nil {
-		return err
-	}
-
-	script.pace = domain.NewPace(script.events, replay.Speed, replay.Position, p.clock.Now())
-
-	return nil
-}
-
-func (p *Producer) keep(ctx context.Context, replay *domain.Replay, next domain.Replay) error {
-	if next.State == replay.State && next.Position == replay.Position {
-		return nil
-	}
-
-	if err := p.persist(ctx, "save the progress of the replay", func(ctx context.Context) error {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
-		defer cancel()
-
-		return p.replays.SaveProgress(ctx, next)
-	}); err != nil {
-		return err
-	}
-
-	changed := next.State != replay.State
-	*replay = next
-
-	if changed {
-		p.changed(replay.ID, replay.State)
-	}
-
-	return nil
 }
 
 func (p *Producer) persist(ctx context.Context, action string, attempt func(ctx context.Context) error) error {

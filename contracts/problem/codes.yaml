@@ -70,6 +70,12 @@ codes:
   - code: live.replay-not-found
     status: 404
     title: Replay Not Found
+  - code: live.replay-not-active
+    status: 409
+    title: Replay Not Active
+  - code: live.too-many-replays
+    status: 429
+    title: Too Many Replays
   - code: live.reprocessing-in-progress
     status: 409
     title: Reprocessing In Progress

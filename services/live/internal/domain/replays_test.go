@@ -120,8 +120,7 @@ func TestOnlyALowercaseUUIDIsAnID(t *testing.T) {
 }
 
 func newReplays() (*domain.Replays, *testsupport.FakeMatchSource, *testsupport.FakeReplayStore) {
-	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 30, 0, 123_456_789, time.UTC))
-	matches, store := testsupport.NewFakeMatchSource(), testsupport.NewFakeReplayStore(clock)
+	stage := newLimited(10)
 
-	return domain.NewReplays(matches, store, testsupport.NewFakeMatchEventStore(clock), clock, &testsupport.FakeReplayIDGenerator{}, domain.ReplayPlayer{Start: func(domain.ReplayID) {}, Discard: func(domain.ReplayID) {}}), matches, store
+	return stage.replays, stage.matches, stage.store
 }

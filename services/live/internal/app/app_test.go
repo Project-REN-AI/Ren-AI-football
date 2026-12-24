@@ -73,8 +73,9 @@ func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 }
 
 var settings = app.Settings{
-	Access:         app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}},
-	AbandonedAfter: app.DefaultAbandonedAfter,
+	Access:           app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}},
+	AbandonedAfter:   app.DefaultAbandonedAfter,
+	MaxActiveReplays: app.DefaultMaxActiveReplays,
 }
 
 func fakePorts(readiness domain.ReadinessCheck) app.Ports {

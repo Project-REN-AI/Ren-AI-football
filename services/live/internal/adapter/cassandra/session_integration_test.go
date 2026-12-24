@@ -9,6 +9,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,18 +136,27 @@ func TestSession(t *testing.T) {
 		}
 	})
 
-	t.Run("plays in real time a Replay kept before Replays had a speed", func(t *testing.T) {
+	t.Run("reads a Replay kept before Replays had a speed and a requested pause", func(t *testing.T) {
 		const old domain.ReplayID = "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b"
 
 		insert := `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version, created_at, expires_at)
-			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PLAYING', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1, toTimestamp(now()), '2999-01-01')`
+			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PAUSED', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1, toTimestamp(now()), '2999-01-01')`
 		if code, output, err := container.Exec(t.Context(), []string{"cqlsh", "-e", insert}); err != nil || code != 0 {
 			t.Fatalf("insert the old Replay: %d %v %v", code, output, testsupport.WithCause(err))
 		}
 
-		got, err := cassandra.NewReplayStore(readySession(t, host), clock.System{}).Get(t.Context(), old)
-		if err != nil || got.Speed != domain.RealTime || got.Position != 0 {
-			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d", got, testsupport.WithCause(err), domain.RealTime)
+		store := cassandra.NewReplayStore(readySession(t, host), clock.System{})
+
+		got, err := store.Get(t.Context(), old)
+		if err != nil || got.Speed != domain.RealTime || got.Position != 0 || got.PauseRequested {
+			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d, paused by absence", got, testsupport.WithCause(err), domain.RealTime)
+		}
+
+		standings, err := store.Standings(t.Context())
+		want := domain.ReplayStanding{ID: old, State: domain.ReplayPaused, ExpiresAt: time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)}
+
+		if err != nil || !slices.Contains(standings, want) {
+			t.Errorf("Standings() = %v, %v, want %v among them", standings, testsupport.WithCause(err), want)
 		}
 	})
 

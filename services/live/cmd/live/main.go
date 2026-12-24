@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ const (
 	webOriginVariable      = "WEB_ORIGIN"
 	hostsVariable          = "LIVE_HOSTS"
 	abandonedVariable      = "REPLAY_ABANDONED_AFTER"
+	maxActiveVariable      = "REPLAY_MAX_ACTIVE"
 )
 
 func main() {
@@ -165,6 +167,11 @@ func readSettings() (settings, error) {
 		refused = append(refused, err)
 	}
 
+	maxActive, err := positiveCount(maxActiveVariable, app.DefaultMaxActiveReplays)
+	if err != nil {
+		refused = append(refused, err)
+	}
+
 	configured := settings{
 		cassandraHosts: listed(read(cassandraHostsVariable)),
 		kafkaServers:   listed(read(kafkaServersVariable)),
@@ -172,8 +179,9 @@ func readSettings() (settings, error) {
 		ingestionURL:   read(ingestionURLVariable),
 		contractsDir:   read(contractsDirVariable),
 		service: app.Settings{
-			Access:         app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
-			AbandonedAfter: abandonedAfter,
+			Access:           app.Access{WebOrigin: read(webOriginVariable), Hosts: listed(read(hostsVariable))},
+			AbandonedAfter:   abandonedAfter,
+			MaxActiveReplays: maxActive,
 		},
 	}
 
@@ -192,6 +200,20 @@ func positiveDuration(variable string, fallback time.Duration) (time.Duration, e
 	}
 
 	return duration, nil
+}
+
+func positiveCount(variable string, fallback int) (int, error) {
+	value := os.Getenv(variable)
+	if value == "" {
+		return fallback, nil
+	}
+
+	count, err := strconv.Atoi(value)
+	if err != nil || count < 1 {
+		return 0, fmt.Errorf("%s must be a whole number from 1 up, such as 10", variable)
+	}
+
+	return count, nil
 }
 
 func listed(value string) []string {

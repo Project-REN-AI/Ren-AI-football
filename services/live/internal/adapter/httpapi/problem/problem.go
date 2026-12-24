@@ -45,12 +45,18 @@ var replayNotFound = entry{code: domain.ReplayNotFoundCode, status: http.StatusN
 
 var matchNotReplayable = entry{code: domain.MatchNotReplayableCode, status: http.StatusUnprocessableEntity, title: "Match Not Replayable"}
 
+var replayNotActive = entry{code: domain.ReplayNotActiveCode, status: http.StatusConflict, title: "Replay Not Active"}
+
+var tooManyReplays = entry{code: domain.TooManyReplaysCode, status: http.StatusTooManyRequests, title: "Too Many Replays"}
+
 var reprocessingInProgress = entry{code: domain.ReprocessingInProgressCode, status: http.StatusConflict, title: "Reprocessing In Progress"}
 
 var domainEntries = map[domain.ProblemCode]entry{
 	dependencyUnavailable.code:  dependencyUnavailable,
 	replayNotFound.code:         replayNotFound,
 	matchNotReplayable.code:     matchNotReplayable,
+	replayNotActive.code:        replayNotActive,
+	tooManyReplays.code:         tooManyReplays,
 	reprocessingInProgress.code: reprocessingInProgress,
 }
 

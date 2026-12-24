@@ -44,6 +44,8 @@ const (
 	contractsDir = "/contracts"
 	httpPort     = "8080/tcp"
 
+	managementPort = "8081/tcp"
+
 	kafkaAlias        = "kafka"
 	kafkaAddress      = kafkaAlias + ":9092"
 	kafkaHostPort     = "29092/tcp"
@@ -55,7 +57,7 @@ var errNoResponse = errors.New("the service has not answered: no request was mad
 func TestReplay(t *testing.T) {
 	service := &runningService{t: t}
 
-	testsupport.RunScenarios(t, []string{"replay.feature", "scoreboard.feature", "watching.feature", "limit.feature"}, func(sc *godog.ScenarioContext) {
+	testsupport.RunScenarios(t, []string{"replay.feature", "scoreboard.feature", "watching.feature", "limit.feature", "reprocessing.feature"}, func(sc *godog.ScenarioContext) {
 		scenario := &replayScenario{}
 
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
@@ -72,6 +74,7 @@ func TestReplay(t *testing.T) {
 		scenario.registerScoreboardSteps(sc)
 		scenario.registerWatchingSteps(sc)
 		scenario.registerLimitSteps(sc)
+		scenario.registerReprocessingSteps(sc)
 		sc.Step(`^the service refuses with (\d+) and a Problem of code "([^"]*)"$`, scenario.expectProblem)
 	})
 }
@@ -155,14 +158,27 @@ func (s *replayScenario) expectProblem(status int, code string) error {
 	return nil
 }
 
+type target struct {
+	baseURL string
+	host    string
+	origin  string
+}
+
 func (s *replayScenario) send(ctx context.Context, method, path, body string) error {
-	request, err := http.NewRequestWithContext(ctx, method, s.baseURL+path, strings.NewReader(body))
+	return s.sendTo(ctx, target{baseURL: s.baseURL, host: publicHost, origin: webOrigin}, method, path, body)
+}
+
+func (s *replayScenario) sendTo(ctx context.Context, to target, method, path, body string) error {
+	request, err := http.NewRequestWithContext(ctx, method, to.baseURL+path, strings.NewReader(body))
 	if err != nil {
 		return err
 	}
 
-	request.Host = publicHost
-	request.Header.Set("Origin", webOrigin)
+	request.Host = to.host
+
+	if to.origin != "" {
+		request.Header.Set("Origin", to.origin)
+	}
 
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
@@ -194,8 +210,9 @@ func (s *replayScenario) decode(status int, mediaType string, target any) error 
 }
 
 type endpoints struct {
-	baseURL string
-	broker  string
+	baseURL       string
+	managementURL string
+	broker        string
 }
 
 type runningService struct {
@@ -302,7 +319,7 @@ func startService(t *testing.T) (endpoints, error) {
 			"REPLAY_ABANDONED_AFTER":      "5s",
 		}),
 		network.WithNetworkName(nil, private.Name),
-		testcontainers.WithExposedPorts(httpPort),
+		testcontainers.WithExposedPorts(httpPort, managementPort),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/readyz").WithPort(httpPort)))
 	testcontainers.CleanupContainer(t, live)
 
@@ -311,8 +328,13 @@ func startService(t *testing.T) (endpoints, error) {
 	}
 
 	baseURL, err := live.PortEndpoint(t.Context(), httpPort, "http")
+	if err != nil {
+		return endpoints{}, err
+	}
 
-	return endpoints{baseURL: baseURL, broker: broker.String()}, err
+	managementURL, err := live.PortEndpoint(t.Context(), managementPort, "http")
+
+	return endpoints{baseURL: baseURL, managementURL: managementURL, broker: broker.String()}, err
 }
 
 func unusedAddress(t *testing.T) (netip.AddrPort, error) {

@@ -45,7 +45,7 @@ func TestOnlyReadinessFailsWhileTheDependencyIsOut(t *testing.T) {
 
 	readiness := testsupport.NewFakeReadinessCheck()
 
-	svc, err := app.New(t.Context(), &stdout, fakePorts(readiness), access)
+	svc, err := app.New(t.Context(), &stdout, fakePorts(readiness), settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestHealthChecksExportNoSpan(t *testing.T) {
 
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", receiver.URL+"/v1/traces")
 
-	svc, err := app.New(t.Context(), io.Discard, fakePorts(testsupport.NewFakeReadinessCheck()), access)
+	svc, err := app.New(t.Context(), io.Discard, fakePorts(testsupport.NewFakeReadinessCheck()), settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

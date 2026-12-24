@@ -25,7 +25,7 @@ func NewFakeMatchEventSubscription(publisher *FakeMatchEventPublisher) *FakeMatc
 
 // Receive hands to settle what the publisher published and was not settled. A
 // message that does not settle holds only its Replay, until the next Receive.
-func (s *FakeMatchEventSubscription) Receive(ctx context.Context, settle func(ctx context.Context, event domain.MatchEvent) error) error {
+func (s *FakeMatchEventSubscription) Receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
 	held := map[domain.ReplayID]struct{}{}
 
 	for next := 0; ; next++ {
@@ -39,7 +39,7 @@ func (s *FakeMatchEventSubscription) Receive(ctx context.Context, settle func(ct
 			continue
 		}
 
-		if published.malformed || settle(ctx, published.Event) != nil {
+		if published.malformed || settle(ctx, published.Publication) != nil {
 			held[replay] = struct{}{}
 
 			continue

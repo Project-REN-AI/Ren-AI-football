@@ -4,11 +4,11 @@ package httpapi
 
 import (
 	"fmt"
-	"math"
 	"net/url"
 	"strconv"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi/problem"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
 const (
@@ -16,8 +16,9 @@ const (
 	lastParameter  = "to"
 	limitParameter = "limit"
 	indexParameter = "index"
+	afterParameter = "after"
 
-	maxIndex     = math.MaxInt32
+	maxIndex     = domain.MaxIndex
 	defaultLimit = 50
 	maxLimit     = 200
 )
@@ -38,18 +39,18 @@ func (q *query) required(name string, most int) int {
 		return 0
 	}
 
-	return q.optional(name, 0, most)
+	return q.optional(name, 1, 0, most)
 }
 
-func (q *query) optional(name string, fallback, most int) int {
+func (q *query) optional(name string, least, fallback, most int) int {
 	sent := q.values[name]
 	if len(sent) == 0 {
 		return fallback
 	}
 
 	number, err := strconv.ParseUint(sent[0], 10, 31)
-	if err != nil || len(sent) > 1 || number < 1 || int(number) > most {
-		q.refuse(name, fmt.Sprintf("must be one whole number from 1 to %d", most))
+	if err != nil || len(sent) > 1 || int(number) < least || int(number) > most {
+		q.refuse(name, fmt.Sprintf("must be one whole number from %d to %d", least, most))
 	}
 
 	return int(number)
@@ -61,9 +62,9 @@ type eventRange struct {
 
 func (q *query) eventRange() eventRange {
 	wanted := eventRange{
-		first: q.optional(firstParameter, 1, maxIndex),
-		last:  q.optional(lastParameter, maxIndex, maxIndex),
-		limit: q.optional(limitParameter, defaultLimit, maxLimit),
+		first: q.optional(firstParameter, 1, 1, maxIndex),
+		last:  q.optional(lastParameter, 1, maxIndex, maxIndex),
+		limit: q.optional(limitParameter, 1, defaultLimit, maxLimit),
 	}
 
 	if len(q.fieldErrors) == 0 && wanted.last < wanted.first {

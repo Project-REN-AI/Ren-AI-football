@@ -23,6 +23,9 @@ vendors:
   yaml:
     in:
       - go.yaml.in/yaml/v3
+  coderwebsocket:
+    in:
+      - github.com/coder/websocket
   jsonschema:
     in:
       - github.com/santhosh-tekuri/jsonschema/v6
@@ -110,6 +113,8 @@ deps:
   websocket:
     mayDependOn:
       - domain
+    canUse:
+      - coderwebsocket
   testsupport:
     mayDependOn:
       - domain
@@ -122,6 +127,7 @@ deps:
       - consumer
       - domain
       - producer
+      - websocket
   main:
     mayDependOn:
       - adapter

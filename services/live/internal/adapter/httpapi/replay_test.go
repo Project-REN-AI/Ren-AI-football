@@ -80,7 +80,7 @@ func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
 	want := map[string]any{
 		"id":          "00000000-0000-4000-8000-000000000001",
 		"match":       string(linkedMatch),
-		"state":       "PLAYING",
+		"state":       "PAUSED",
 		"speed":       1.0,
 		"totalEvents": 9.0,
 		"versions":    map[string]any{"events": 2.0, "freezeFrames": 1.0},

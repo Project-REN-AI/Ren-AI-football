@@ -10,13 +10,19 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/telemetry"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/consumer"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/producer"
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/websocket"
 )
+
+// DefaultAbandonedAfter is the AbandonedAfter of who does not choose one.
+const DefaultAbandonedAfter = domain.AbandonedAfter
 
 // ServiceName names the service in its log lines and telemetry.
 const ServiceName = "live"
@@ -27,7 +33,7 @@ type Service struct {
 	Handler http.Handler
 	// Logger writes the service's JSON log lines.
 	Logger *slog.Logger
-	// Shutdown stops the Replays and the storing of their events where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
+	// Shutdown ends the streams and stops the Replays and the storing of their events where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
 	Shutdown func(context.Context) error
 }
 
@@ -46,10 +52,17 @@ type Ports struct {
 // Access says who may call the API of the service.
 type Access = httpapi.Access
 
-// New builds the service on ports, for who has access, starts to store the events
-// it receives, and goes on publishing the Replays a former run left active. It writes its log lines to
+// Settings are what the service lets who runs it choose.
+type Settings struct {
+	Access Access
+	// AbandonedAfter is how long a Replay that nobody watches waits before it ends.
+	AbandonedAfter time.Duration
+}
+
+// New builds the service on ports with settings, starts to store the events
+// it receives, and goes on with the Replays a former run left active. It writes its log lines to
 // stdout and configures its telemetry only from the standard OTEL_* variables.
-func New(ctx context.Context, stdout io.Writer, ports Ports, access Access) (*Service, error) {
+func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) (*Service, error) {
 	signals, err := telemetry.Setup(ctx, ServiceName, stdout)
 	if err != nil {
 		return nil, err
@@ -60,21 +73,45 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, access Access) (*Se
 		return nil, errors.Join(err, signals.Shutdown(ctx))
 	}
 
-	storing := consumer.Start(ports.Subscription, ports.Replays, ports.Events, ports.Clock, signals.Logger(),
+	delivered, err := signals.DeliveredEvents()
+	if err != nil {
+		return nil, errors.Join(err, signals.Shutdown(ctx))
+	}
+
+	audience := domain.NewAudience(ports.Clock)
+	streams := websocket.New(audience, ports.Replays, ports.Events, ports.Clock, signals.Logger(), delivered)
+
+	storing := consumer.Start(ports.Subscription, ports.Replays, ports.Events, ports.Clock, signals.Logger(), streams.Notify,
 		func(ctx context.Context, outcome consumer.Outcome) { count(ctx, string(outcome)) })
 
-	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, ports.Clock, signals.Logger())
+	publishing := producer.New(ports.Matches, ports.Replays, ports.Publisher, audience, ports.Clock, signals.Logger(),
+		settings.AbandonedAfter, streams.StateChanged)
 	publishing.Resume()
 
 	replays := domain.NewReplays(ports.Matches, ports.Replays, ports.Events, ports.Clock, ports.IDs,
 		domain.ReplayPlayer{Start: publishing.Start, Discard: publishing.Discard})
-	handler := httpapi.NewHandler(ports.Readiness, replays, access, signals.Logger())
+	handler := httpapi.NewHandler(ports.Readiness, replays, streams.Serve, settings.Access, signals.Logger())
 
 	return &Service{
 		Handler: signals.Instrument(handler, httpapi.HealthPaths()...),
 		Logger:  signals.Logger(),
 		Shutdown: func(ctx context.Context) error {
-			return errors.Join(publishing.Shutdown(ctx), storing.Shutdown(ctx), signals.Shutdown(ctx))
+			return errors.Join(together(ctx, streams.Shutdown, publishing.Shutdown, storing.Shutdown), signals.Shutdown(ctx))
 		},
 	}, nil
+}
+
+func together(ctx context.Context, stops ...func(context.Context) error) error {
+	var (
+		stopping sync.WaitGroup
+		failures = make([]error, len(stops))
+	)
+
+	for position, stop := range stops {
+		stopping.Go(func() { failures[position] = stop(ctx) })
+	}
+
+	stopping.Wait()
+
+	return errors.Join(failures...)
 }

@@ -128,6 +128,8 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 		for _, progress := range []domain.Replay{
 			{ID: want.ID, State: domain.ReplayPlaying, Position: 1, ExpiresAt: want.ExpiresAt},
 			{ID: want.ID, State: domain.ReplayPlaying, Position: 2, ExpiresAt: want.ExpiresAt},
+			{ID: want.ID, State: domain.ReplayPaused, Position: 2, ExpiresAt: want.ExpiresAt},
+			{ID: want.ID, State: domain.ReplayEnded, Position: 2, ExpiresAt: want.ExpiresAt},
 			{ID: want.ID, State: domain.ReplayCompleted, Position: 4407, ExpiresAt: want.ExpiresAt},
 		} {
 			if err := on.Store.SaveProgress(t.Context(), progress); err != nil {
@@ -142,15 +144,17 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 	})
 
 	t.Run("tells the active Replays that did not expire", func(t *testing.T) {
-		playing, completed, short := replayExpiringAfter(time.Hour, nil), replayExpiringAfter(time.Hour, nil), replayExpiringAfter(shortLifetime, nil)
-		for _, replay := range []domain.Replay{playing, completed, short} {
+		playing, paused, short := replayExpiringAfter(time.Hour, nil), replayExpiringAfter(time.Hour, nil), replayExpiringAfter(shortLifetime, nil)
+		completed, ended := replayExpiringAfter(time.Hour, nil), replayExpiringAfter(time.Hour, nil)
+
+		for _, replay := range []domain.Replay{playing, paused, short, completed, ended} {
 			if err := on.Store.Create(t.Context(), replay); err != nil {
 				t.Fatalf("Create() = %v", WithCause(err))
 			}
 		}
 
-		completed.State, short.Position = domain.ReplayCompleted, 1
-		for _, replay := range []domain.Replay{completed, short} {
+		paused.State, completed.State, ended.State, short.Position = domain.ReplayPaused, domain.ReplayCompleted, domain.ReplayEnded, 1
+		for _, replay := range []domain.Replay{paused, completed, ended, short} {
 			if err := on.Store.SaveProgress(t.Context(), replay); err != nil {
 				t.Fatalf("SaveProgress() = %v", WithCause(err))
 			}
@@ -159,8 +163,14 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 		on.WaitUntil(t, short.ExpiresAt)
 
 		active, err := on.Store.Active(t.Context())
-		if err != nil || !slices.Contains(active, playing.ID) || slices.Contains(active, completed.ID) || slices.Contains(active, short.ID) {
-			t.Errorf("Active() = %v, %v, want %s and neither %s nor %s", active, WithCause(err), playing.ID, completed.ID, short.ID)
+		if err != nil {
+			t.Fatalf("Active() = %v", WithCause(err))
+		}
+
+		for id, want := range map[domain.ReplayID]bool{playing.ID: true, paused.ID: true, short.ID: false, completed.ID: false, ended.ID: false} {
+			if got := slices.Contains(active, id); got != want {
+				t.Errorf("Active() has %s = %v, want %v", id, got, want)
+			}
 		}
 
 		_, err = on.Store.Get(t.Context(), short.ID)

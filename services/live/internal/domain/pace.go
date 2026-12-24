@@ -54,3 +54,8 @@ func (p *Pace) Reach(position int, now time.Time) {
 		p.position, p.reached = position, now
 	}
 }
+
+// Postpone makes every event not published yet due d later, as after a pause of d.
+func (p *Pace) Postpone(d time.Duration) {
+	p.reached = p.reached.Add(d)
+}

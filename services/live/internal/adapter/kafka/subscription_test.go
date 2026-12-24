@@ -41,7 +41,7 @@ func TestReceiveReturnsWhenItsContextIsDoneWhileNothingListensAtTheServer(t *tes
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if err := subscription.Receive(ctx, func(context.Context, domain.MatchEvent) error { return nil }); !errors.Is(err, context.Canceled) {
+	if err := subscription.Receive(ctx, func(context.Context, domain.Publication) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Errorf("Receive() = %v, want %v", err, context.Canceled)
 	}
 }

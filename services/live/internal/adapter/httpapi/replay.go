@@ -55,6 +55,7 @@ type replayabilityBody struct {
 
 type replayRoutes struct {
 	replays  *domain.Replays
+	stream   Stream
 	problems problem.Writer
 }
 

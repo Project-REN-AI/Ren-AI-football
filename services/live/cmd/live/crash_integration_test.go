@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/moby/moby/api/types/container"
 	mobynetwork "github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
@@ -77,6 +78,7 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	service := runService(t, private.Name, buildLinuxBinary(t, false), environment)
 	store := replayStore(t, database)
 	id := createReplay(t, service)
+	watch(t, service, id)
 
 	awaitProgress(t, store, id, domain.ReplayPlaying, beforeTheGap)
 	nodetool(t, database, "disablebinary")
@@ -94,6 +96,9 @@ func TestAServiceKilledBetweenTheConfirmationAndThePositionStoresEveryEventOnce(
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatalf("start the service again: %v", err)
 	}
+
+	awaitProgress(t, store, id, domain.ReplayPaused, beforeTheGap)
+	watch(t, service, id)
 
 	awaitProgress(t, store, id, domain.ReplayCompleted, totalEvents)
 
@@ -247,6 +252,35 @@ func createReplay(t *testing.T, service *testcontainers.DockerContainer) domain.
 	}
 
 	return created.ID
+}
+
+func watch(t *testing.T, service *testcontainers.DockerContainer, id domain.ReplayID) {
+	t.Helper()
+
+	endpoint, err := service.PortEndpoint(t.Context(), httpPort, "ws")
+	if err != nil {
+		t.Fatalf("resolve endpoint: %v", err)
+	}
+
+	var conn *websocket.Conn
+
+	testsupport.Eventually(t, statusDeadline, func(ctx context.Context) (err error) {
+		conn, _, err = websocket.Dial(ctx, endpoint+"/replays/"+string(id)+"/stream", &websocket.DialOptions{
+			Host: publicHost, HTTPHeader: http.Header{"Origin": {settings["WEB_ORIGIN"]}},
+		})
+
+		return err
+	})
+
+	t.Cleanup(func() { _ = conn.CloseNow() })
+
+	go func() {
+		for {
+			if _, _, err := conn.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
 }
 
 func awaitProgress(t *testing.T, store *cassandra.ReplayStore, id domain.ReplayID, state domain.ReplayState, position int) {

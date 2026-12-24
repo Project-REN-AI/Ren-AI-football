@@ -116,7 +116,7 @@ type statusRecorder struct {
 }
 
 func (r *statusRecorder) WriteHeader(status int) {
-	if !r.wroteHeader && status >= http.StatusOK {
+	if !r.wroteHeader && (status >= http.StatusOK || status == http.StatusSwitchingProtocols) {
 		r.status = status
 		r.wroteHeader = true
 	}

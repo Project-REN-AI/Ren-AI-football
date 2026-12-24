@@ -72,7 +72,10 @@ func TestRequestLogLeavesOutBodyAndAuthorization(t *testing.T) {
 	}
 }
 
-var access = app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}}
+var settings = app.Settings{
+	Access:         app.Access{WebOrigin: "http://localhost:3000", Hosts: []string{"example.com"}},
+	AbandonedAfter: app.DefaultAbandonedAfter,
+}
 
 func fakePorts(readiness domain.ReadinessCheck) app.Ports {
 	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
@@ -95,7 +98,7 @@ func serve(t *testing.T, request *http.Request) (*httptest.ResponseRecorder, str
 
 	var stdout bytes.Buffer
 
-	svc, err := app.New(t.Context(), &stdout, fakePorts(testsupport.NewFakeReadinessCheck()), access)
+	svc, err := app.New(t.Context(), &stdout, fakePorts(testsupport.NewFakeReadinessCheck()), settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

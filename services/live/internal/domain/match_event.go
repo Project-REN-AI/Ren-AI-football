@@ -2,6 +2,12 @@
 
 package domain
 
+import "math"
+
+// MaxIndex is the largest index a MatchEvent may have, which the stores keep in 32
+// bits.
+const MaxIndex = math.MaxInt32
+
 // MatchEvent is one thing that happened in a Match, as a Replay publishes it:
 // contracts/live/match-event.schema.json. At most one of the details is there,
 // the one of its Type.

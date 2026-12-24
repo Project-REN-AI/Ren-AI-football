@@ -74,7 +74,7 @@ func NewSubscription(schemaPath string, bootstrapServers ...string) (*Subscripti
 // and for every message before it in its partition. A message that settle refuses,
 // or that the schema does not allow, holds its partition alone: it is read again
 // from time to time, until it settles or the topic no longer keeps it.
-func (s *Subscription) Receive(ctx context.Context, settle func(ctx context.Context, event domain.MatchEvent) error) error {
+func (s *Subscription) Receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
 	for {
 		// A client never goes on by itself with a topic deleted and created again:
 		// https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo#Client.PurgeTopicsFromClient
@@ -84,7 +84,7 @@ func (s *Subscription) Receive(ctx context.Context, settle func(ctx context.Cont
 	}
 }
 
-func (s *Subscription) receive(ctx context.Context, settle func(ctx context.Context, event domain.MatchEvent) error) error {
+func (s *Subscription) receive(ctx context.Context, settle func(ctx context.Context, published domain.Publication) error) error {
 	connected, disconnect := context.WithCancel(context.WithoutCancel(ctx))
 	defer disconnect()
 
@@ -143,7 +143,7 @@ func reportFailures(ctx context.Context, fetches kgo.Fetches) error {
 	return recreated
 }
 
-func (s *Subscription) process(ctx context.Context, record *kgo.Record, settle func(ctx context.Context, event domain.MatchEvent) error) (err error) {
+func (s *Subscription) process(ctx context.Context, record *kgo.Record, settle func(ctx context.Context, published domain.Publication) error) (err error) {
 	ctx, span := startProcessing(ctx, record)
 	defer func() { endSpan(span, err) }()
 
@@ -152,7 +152,7 @@ func (s *Subscription) process(ctx context.Context, record *kgo.Record, settle f
 		return errOutsideSchema
 	}
 
-	return settle(ctx, event)
+	return settle(ctx, domain.Publication{Event: event, At: record.Timestamp.UTC()})
 }
 
 func closeCommitted(ctx context.Context, client *kgo.Client, disconnect context.CancelFunc) {

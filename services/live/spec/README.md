@@ -71,7 +71,7 @@ Até o #357, que cria os tópicos de retry e a DLQ, o consumidor (`internal/cons
 - **Falha da Cassandra:** em vez de `SendToNextRetry`, ele refaz no lugar até ela responder, com espera de 1 s a 30 s. É a variante `RetryInPlace`, cujo progresso depende de a Cassandra voltar.
 - **Fora do schema:** em vez de `SendToDeadLetters`, ele segura só a partição da mensagem e a relê a cada 15 s, até a mensagem sair do tópico, em cerca de 25 h: a retenção é de 24 h e só apaga segmentos inteiros, que fecham a cada 1 h.
 
-`NotifyWebSocket` entra com o #356; até lá, o evento gravado vai direto a `settled`.
+`NotifyWebSocket` só põe o evento, já gravado, na fila em memória de cada conexão, e não falha nem espera pelo navegador. A conexão com a fila cheia é fechada, e o navegador lê da Cassandra o que faltou ao se reconectar. O evento repetido também é avisado, porque uma queda pode ter interrompido o aviso da primeira vez.
 
 `Crash` devolve todos os laços a `received` na primeira mensagem não confirmada e interrompe o reprocessamento.
 
@@ -81,7 +81,7 @@ Até o #357, que cria os tópicos de retry e a DLQ, o consumidor (`internal/cons
 - **O TTL das linhas.** O modelo grava e confere a expiração num passo só. No código, o tempo restante vai no `USING TTL`, e na Cassandra `TTL 0` quer dizer "nunca expira": tempo restante zero ou negativo é descarte, não gravação.
 - **A retenção de 7 dias da DLQ**, maior que as 24 h de vida do Replay.
 - **A mensagem sem Replay e `index` legíveis**, que o reprocessamento só conta.
-- **O aviso ao WebSocket que falha.** O modelo só o atrasa ou o interrompe com uma queda. O D17 não diz o que fazer quando ele falha; quem implementa o consumidor decide.
+- **A entrega ao navegador.** O modelo termina no aviso, que no código não falha. Se a conexão cai antes da entrega, o evento está na Cassandra, e a reconexão o relê.
 - **Commit em lote.** O modelo confirma mensagem a mensagem; em lote, o offset só pode avançar até antes da primeira mensagem que ainda não está `settled`.
 
 ## O que o modelo mostrou

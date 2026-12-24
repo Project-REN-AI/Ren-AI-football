@@ -136,7 +136,7 @@ func TestAMessageThatIsNoMatchEventGoesToTheDeadLettersAtOnce(t *testing.T) {
 		world.start()
 		world.publish(t, replay, 1)
 
-		if err := world.publisher.PublishMessage(t.Context(), malformed); err != nil {
+		if err := world.publisher.Republish(t.Context(), malformed); err != nil {
 			t.Fatal(err)
 		}
 
@@ -377,7 +377,7 @@ func TestAFailedMessageIsHeldUntilTheBrokerTakesItOnce(t *testing.T) {
 				tt.stop(world)
 				world.start()
 
-				if err := world.publisher.PublishMessage(t.Context(), tt.message); err != nil {
+				if err := world.publisher.Republish(t.Context(), tt.message); err != nil {
 					t.Fatal(err)
 				}
 

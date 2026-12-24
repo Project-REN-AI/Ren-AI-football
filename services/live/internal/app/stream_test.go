@@ -403,6 +403,7 @@ type stage struct {
 	events       *watchedStore
 	publisher    *testsupport.FakeMatchEventPublisher
 	subscription *watchedSubscription
+	deadLetters  *testsupport.FakeDeadLetterQueue
 	service      *app.Service
 	server       *pipeServer
 	log          *lockedLog
@@ -415,7 +416,7 @@ func newStage(t *testing.T) *stage {
 	s := &stage{
 		clock: clock, matches: testsupport.NewFakeMatchSource(), replays: testsupport.NewFakeReplayStore(clock),
 		events:    &watchedStore{FakeMatchEventStore: testsupport.NewFakeMatchEventStore(clock)},
-		publisher: testsupport.NewFakeMatchEventPublisher(clock), log: &lockedLog{},
+		publisher: testsupport.NewFakeMatchEventPublisher(clock), deadLetters: testsupport.NewFakeDeadLetterQueue(), log: &lockedLog{},
 	}
 
 	retries := testsupport.NewFakeRetryQueue()
@@ -423,7 +424,7 @@ func newStage(t *testing.T) *stage {
 
 	svc, err := app.New(t.Context(), s.log, app.Ports{
 		Readiness: testsupport.NewFakeReadinessCheck(), Matches: s.matches, Replays: s.replays, Events: s.events, Publisher: s.publisher,
-		Subscription: s.subscription, Retries: retries, DeadLetters: testsupport.NewFakeDeadLetterQueue(), Clock: clock, IDs: &testsupport.FakeReplayIDGenerator{},
+		Subscription: s.subscription, Retries: retries, DeadLetters: s.deadLetters, Clock: clock, IDs: &testsupport.FakeReplayIDGenerator{},
 	}, settings)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)

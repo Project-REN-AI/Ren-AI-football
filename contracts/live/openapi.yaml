@@ -7,7 +7,8 @@ info:
     API of the Replays, each one viewer's reproduction of a Match of the catalog. Served only on 127.0.0.1,
     because the StatsBomb Public Data User Agreement forbids providing the data to third parties. The browser
     calls it directly: a request with an Origin other than that of the web, or with an unknown Host, gets
-    common.invalid-request naming the header. The events a Replay publishes follow match-event.schema.json. Every
+    common.invalid-request naming the header. The events a Replay publishes follow match-event.schema.json. The
+    operations tagged management are served only on the management port of the service, which is not published. Every
     error is a Problem (contracts/problem/schema.json), identified by its ProblemCode.
   license:
     name: PolyForm-Noncommercial-1.0.0
@@ -254,6 +255,62 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/DependencyUnavailable"
+  /dead-letters/reprocessing:
+    post:
+      operationId: reprocessDeadLetters
+      tags: [management]
+      summary: Returns the events of the DLQ to the main topic. Served only on the management port.
+      description: >-
+        Reads every message the DLQ keeps when the command starts and republishes, as they are, those of a living
+        Replay whose event is not stored. Each pair of Replay and index is considered once. The messages stay in the
+        DLQ until they expire, so running the command again is harmless. It answers once it is done, only to the Hosts
+        localhost:8081 and 127.0.0.1:8081, and refuses any request with an Origin or with a parameter other than
+        replay.
+      parameters:
+        - name: replay
+          in: query
+          required: false
+          description: Id of the one Replay whose events go back. Without it, those of every Replay do.
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: What became of the messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reprocessing"
+              examples:
+                returned:
+                  value: { republished: 12, alreadyStored: 3, expired: 1, unreadable: 0 }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          description: "Another reprocessing is running, and this one did not start: live.reprocessing-in-progress."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                running:
+                  value:
+                    type: https://github.com/Project-REN-AI/Ren-AI-football/blob/develop/docs/problems/live.reprocessing-in-progress.md
+                    title: Reprocessing In Progress
+                    status: 409
+                    detail: Another reprocessing of the dead letters is running.
+                    code: live.reprocessing-in-progress
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    instance: /dead-letters/reprocessing
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: >-
+            The broker or a store stopped answering before the end: common.dependency-unavailable. The detail has the
+            counts so far; one more event may have been republished.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   parameters:
     id:
@@ -486,3 +543,24 @@ components:
       properties:
         replayable:
           type: boolean
+    Reprocessing:
+      type: object
+      required: [republished, alreadyStored, expired, unreadable]
+      additionalProperties: false
+      properties:
+        republished:
+          type: integer
+          minimum: 0
+          description: How many events went back to the main topic.
+        alreadyStored:
+          type: integer
+          minimum: 0
+          description: How many events were already stored.
+        expired:
+          type: integer
+          minimum: 0
+          description: How many events belong to a Replay that does not exist or expired.
+        unreadable:
+          type: integer
+          minimum: 0
+          description: How many messages do not tell their Replay or their index.

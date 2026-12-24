@@ -3,9 +3,14 @@
 package httpapi
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/httpapi/problem"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
@@ -25,11 +30,43 @@ const (
 
 type query struct {
 	values      url.Values
+	refused     map[string]struct{}
 	fieldErrors []problem.FieldError
 }
 
+func queryOf(r *http.Request) query {
+	sent := query{values: url.Values{}, refused: map[string]struct{}{}}
+
+	for pair := range strings.SplitSeq(r.URL.RawQuery, "&") {
+		decoded, err := url.ParseQuery(pair)
+		if err != nil {
+			sent.refuse(nameIn(pair), "must be percent-encoded, with no semicolon")
+		}
+
+		for name, values := range decoded {
+			sent.values[name] = append(sent.values[name], values...)
+		}
+	}
+
+	return sent
+}
+
+func nameIn(pair string) string {
+	raw, _, _ := strings.Cut(pair, "=")
+	if name, err := url.QueryUnescape(raw); err == nil {
+		return name
+	}
+
+	return raw
+}
+
 func (q *query) refuse(name, detail string) {
-	q.fieldErrors = append(q.fieldErrors, problem.ParameterError(name, detail))
+	if _, repeated := q.refused[name]; repeated {
+		return
+	}
+
+	q.refused[name] = struct{}{}
+	q.fieldErrors = append(q.fieldErrors, problem.ParameterError(cmp.Or(name, "="), detail))
 }
 
 func (q *query) required(name string, most int) int {
@@ -54,6 +91,14 @@ func (q *query) optional(name string, least, fallback, most int) int {
 	}
 
 	return int(number)
+}
+
+func (q *query) refuseAllBut(name string) {
+	for _, sent := range slices.Sorted(maps.Keys(q.values)) {
+		if sent != name {
+			q.refuse(sent, "is not a parameter of this operation")
+		}
+	}
 }
 
 type eventRange struct {

@@ -36,7 +36,7 @@ Cada garantia foi verificada nos limites da tabela acima, não para qualquer nú
 - `NoOffsetCommittedUnsettled`: toda mensagem com offset confirmado tem o evento gravado, espera num tópico de retry, está na DLQ ou é de Replay expirado. Vale para cada publicação: a mensagem reprocessada não se apoia na cópia antiga da DLQ.
 - `MalformedGoesStraightToDeadLetters`: o evento malformado nunca é gravado nem passa por retry.
 - `NoRowOutlivesItsReplay`: evento de Replay expirado não é gravado.
-- `ReprocessingRepublishesOnlyWhatIsMissing`: o reprocessamento devolve ao tópico principal todo evento que ainda não foi gravado, e só ele; o de Replay expirado é descartado.
+- `ReprocessingRepublishesOnlyWhatIsMissing`: o reprocessamento devolve ao tópico principal todo evento que ainda não foi gravado, e só ele; o de Replay expirado é descartado. Só uma queda ou uma interrupção deixa eventos por devolver, e o próximo comando os pega.
 - `WellFormedEventIsDeadLetteredOnlyAfterTheLastRetry`: evento bem formado só chega à DLQ depois de falhar no último retry.
 - `NoOffsetCommittedWithoutNotifying`: toda mensagem com offset confirmado avisou o WebSocket, espera num tópico de retry, está na DLQ ou é de Replay expirado.
 - `FailedMessageMovesToTheNextRetryTopic`: a mensagem que falhou entra no tópico de retry seguinte, sem pular nenhum, e do último vai à DLQ.
@@ -47,7 +47,7 @@ Cada garantia foi verificada nos limites da tabela acima, não para qualquer nú
 - `ReprocessingRepublishesEachEventOnce`: um comando não devolve o mesmo evento duas vezes.
 - `EveryLiveEventIsStoredOrDeadLettered`: com as dependências de volta, todo evento bem formado de Replay vivo é gravado ou chega à DLQ.
 - `EveryTopicDrains`: com as dependências de volta, nenhum tópico fica parado.
-- `EveryReprocessingEnds`: com as dependências de volta, todo reprocessamento termina.
+- `EveryReprocessingEnds`: com as dependências de volta, todo reprocessamento termina, completo ou interrompido.
 
 "Dependências de volta" é a condição `EnabledStepsEventuallyHappen`: um passo que pode acontecer acaba acontecendo. Kafka ou Cassandra fora do ar são o passo que demora.
 
@@ -78,10 +78,14 @@ No código, o `internal/consumer` tem um laço para cada `DeliveryStage`, e o `i
 | `SendToNextRetry` | `sendToNextRetry`, que espera o Kafka aceitar |
 | `SendToDeadLetters` | `sendToDeadLetters`, que espera o Kafka aceitar |
 | `CommitOffset` | `settle` devolve `nil`, e o adapter confirma o offset em lote |
+| `StartReprocessing` | `DeadLetters.Reprocess` ou `ReprocessReplay`, do `internal/domain`; o `Read` da DLQ fixa o fim de cada partição |
+| `ReprocessEvent` | `consider`: conta o expirado e o já gravado e chama `Republish` para o que falta |
+| `AbortReprocessing` | uma dependência falha ou quem pediu vai embora: o comando para e devolve o que fez até ali |
+| `reprocessing = {}` em `StartReprocessing` | o segundo comando é recusado com `live.reprocessing-in-progress` |
 
 `NotifyWebSocket` só põe o evento, já gravado, na fila em memória de cada conexão, e não falha nem espera pelo navegador. A conexão com a fila cheia é fechada, e o navegador lê da Cassandra o que faltou ao se reconectar. O evento repetido também é avisado, porque uma queda pode ter interrompido o aviso da primeira vez.
 
-`Crash` devolve todos os laços a `received` na primeira mensagem não confirmada e interrompe o reprocessamento.
+`Crash` devolve todos os laços a `received` na primeira mensagem não confirmada e interrompe o reprocessamento. `AbortReprocessing` só interrompe o reprocessamento, e não gasta distúrbio: pode acontecer a qualquer momento.
 
 ## O que fica fora do modelo
 
@@ -89,6 +93,7 @@ No código, o `internal/consumer` tem um laço para cada `DeliveryStage`, e o `i
 - **O TTL das linhas.** O modelo grava e confere a expiração num passo só. No código, o tempo restante vai no `USING TTL`, e na Cassandra `TTL 0` quer dizer "nunca expira": tempo restante zero ou negativo é descarte, não gravação.
 - **A retenção de 7 dias da DLQ**, maior que as 24 h de vida do Replay.
 - **A mensagem sem Replay e `index` legíveis**, que o reprocessamento só conta.
+- **A distância entre conferir e devolver.** O modelo confere e devolve o evento num passo só; o código faz em dois. A cópia que outro caminho grava entre um e outro volta assim mesmo ao tópico principal, regrava a mesma linha e conta como `repeated`.
 - **A entrega ao navegador.** O modelo termina no aviso, que no código não falha. Se a conexão cai antes da entrega, o evento está na Cassandra, e a reconexão o relê.
 - **Commit em lote.** O modelo confirma mensagem a mensagem; em lote, o offset só pode avançar até antes da primeira mensagem que ainda não está `settled`.
 

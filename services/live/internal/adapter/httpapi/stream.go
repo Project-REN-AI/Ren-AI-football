@@ -17,7 +17,7 @@ const (
 )
 
 func (h replayRoutes) watch(w http.ResponseWriter, r *http.Request) {
-	sent := query{values: r.URL.Query()}
+	sent := queryOf(r)
 	id := sent.replayID(r)
 	after := sent.optional(afterParameter, 0, 0, maxIndex)
 	sent.fieldErrors = append(sent.fieldErrors, handshakeErrors(r)...)

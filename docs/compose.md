@@ -107,6 +107,7 @@ O profile `live` sobe tudo o do `ingestion` mais a Cassandra e o serviço `live`
 | ----------- | ------------- | ------------------ | ----------- |
 | `cassandra` | —             | `9042`             | `1536m`     |
 | `live`      | `8085`        | `8080`             | `512m`      |
+| `live`      | —             | `8081` (gestão)    | —           |
 
 Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
 
@@ -130,10 +131,21 @@ Com o `otel-lgtm`, o profile soma 6,38 GB dos 10 GB do orçamento.
   | `live.match.events.dead-letters` | —                                  | —                    | —                                |
 
   A espera é a mínima: cada tópico trata uma mensagem por vez. O evento atrasado entra no Placar e chega a quem assiste quando é gravado.
-- Uma mensagem fora do schema vai direto a `live.match.events.dead-letters` (a DLQ), sem retry, e as seguintes continuam. O limite é de 2 MiB já descompactada: uma mensagem maior, que o `live` não publica, não entra na DLQ e segura o tópico em que está.
+- Uma mensagem fora do schema vai direto a `live.match.events.dead-letters` (a DLQ), sem retry, e as seguintes continuam. O tópico principal aceita mensagens de até 2 MiB menos 1 KiB, para que os headers da falha caibam nos 2 MiB dos outros. O limite do `live` é de 2 MiB já descompactada: uma mensagem maior, que o `live` não publica, não entra na DLQ e segura o tópico em que está.
 - A mensagem que falhou mantém a chave, o valor e o header `index` como chegaram, e segue no mesmo trace. O header `published-at` traz o instante da primeira publicação, em milissegundos desde 1970. O header `failure-cause` traz a causa (`outside-schema`, `dependency-unavailable` ou `unexpected`), o `attempts`, quantas vezes ela foi tentada, e o timestamp da mensagem é o instante da última falha.
 - O próprio serviço cria os tópicos de retry e a DLQ na primeira falha, com 3 partições, retenção de 7 dias e segmentos de 1 h. O Kafka só apaga segmentos inteiros, então a mensagem sai da DLQ em cerca de 7 dias e 1 h.
-- Com a Cassandra fora por mais tempo que os retries, cerca de 71 s, os eventos já publicados vão à DLQ com a causa `dependency-unavailable` e ficam fora do Placar. Nenhum comando os devolve ainda ao tópico principal. Com o Kafka fora, a mensagem que falhou espera, sem confirmar o offset, até ele aceitar a cópia.
+- Com a Cassandra fora por mais tempo que os retries, cerca de 71 s, os eventos já publicados vão à DLQ com a causa `dependency-unavailable` e ficam fora do Placar. O comando da DLQ, abaixo, os devolve ao tópico principal. Com o Kafka fora, a mensagem que falhou espera, sem confirmar o offset, até ele aceitar a cópia.
+- A porta de gestão (`8081`) não é publicada e só tem o comando que reprocessa a DLQ. Ela só atende `localhost:8081` e `127.0.0.1:8081`, de dentro do container, e recusa toda requisição com `Origin`.
+- Corrigida a causa, o comando devolve ao tópico principal os eventos da DLQ. Sem parâmetro, os de todos os Replays; com `?replay=<id>`, os de um só:
+
+  ```sh
+  docker compose exec live wget -q -O - --post-data '' 'http://127.0.0.1:8081/dead-letters/reprocessing'
+  docker compose exec live wget -q -O - --post-data '' 'http://127.0.0.1:8081/dead-letters/reprocessing?replay=<id>'
+  ```
+
+  Ele lê o que a DLQ guarda no instante em que começa, considera cada par de Replay e `index` uma vez e responde quando termina: `republished` (voltaram ao tópico principal), `alreadyStored` (já estavam gravados), `expired` (o Replay não existe mais) e `unreadable` (mensagens sem Replay ou `index` legível). A mensagem continua na DLQ até expirar, e rodar de novo é inofensivo.
+- Só roda um reprocessamento por vez: o segundo recebe `409` `live.reprocessing-in-progress`. Se o Kafka ou a Cassandra param no meio, ou se o serviço é parado, o comando para e responde `503` `common.dependency-unavailable` com as quatro contagens até ali. Mais um evento pode ter voltado; rode de novo. O `wget` do container mostra só o status de um erro; as contagens saem também no log do `live`.
+- O evento devolvido leva a chave, o valor, o `index` e o trace de antes, sem os headers da falha. Ele conta como publicado de novo: a métrica de atraso mede o serviço, não o tempo até o comando. O instante original continua no `published-at` da mensagem na DLQ.
 - Métricas do consumidor:
   - `live.match.events.consumed` conta os eventos por `outcome`: `stored`, `repeated` ou `expired`, este de Replay que já expirou. Um evento que a Cassandra gravou sem responder a tempo conta como `repeated` quando o retry o grava de novo.
   - `live.match.events.retried` conta os que falharam e foram a um retry, por `topic`, o nome do tópico de retry.

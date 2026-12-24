@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,8 +26,9 @@ import (
 )
 
 const (
-	listenAddress   = ":8080"
-	shutdownTimeout = 10 * time.Second
+	listenAddress           = ":8080"
+	managementListenAddress = ":8081"
+	shutdownTimeout         = 10 * time.Second
 
 	cassandraHostsVariable = "CASSANDRA_HOSTS"
 	catalogURLVariable     = "CATALOG_MANAGEMENT_BASE_URL"
@@ -96,17 +98,18 @@ func run() error {
 
 	slog.SetDefault(svc.Logger)
 
-	server := &http.Server{
-		Addr:              listenAddress,
-		Handler:           svc.Handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ErrorLog:          slog.NewLogLogger(svc.Logger.Handler(), slog.LevelError),
-	}
+	commands, stopCommands := context.WithCancel(ctx)
+	defer stopCommands()
 
-	served := make(chan error, 1)
+	server := newServer(listenAddress, svc.Handler, svc.Logger)
+	management := newServer(managementListenAddress, svc.Management, svc.Logger)
+	management.BaseContext = func(net.Listener) context.Context { return commands }
+
+	served := make(chan error, 2)
 	go func() { served <- server.ListenAndServe() }()
+	go func() { served <- management.ListenAndServe() }()
 
-	svc.Logger.InfoContext(ctx, "service started", slog.String("address", listenAddress))
+	svc.Logger.InfoContext(ctx, "service started", slog.String("address", listenAddress), slog.String("management_address", managementListenAddress))
 
 	select {
 	case err = <-served:
@@ -117,11 +120,23 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 
+	stopCommands()
+
 	return errors.Join(
 		ignoreServerClosed(err),
+		management.Shutdown(shutdownCtx),
 		server.Shutdown(shutdownCtx),
 		svc.Shutdown(shutdownCtx),
 	)
+}
+
+func newServer(address string, handler http.Handler, logger *slog.Logger) *http.Server {
+	return &http.Server{
+		Addr:              address,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+	}
 }
 
 type settings struct {

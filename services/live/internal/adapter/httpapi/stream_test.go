@@ -63,6 +63,7 @@ func TestAStreamThatIsNotAskedForRightIsAnInvalidRequest(t *testing.T) {
 		"an index too large":   {func(r *http.Request) { r.URL.RawQuery = "after=2147483648" }, "parameter after"},
 		"an index in text":     {func(r *http.Request) { r.URL.RawQuery = "after=last" }, "parameter after"},
 		"an empty index":       {func(r *http.Request) { r.URL.RawQuery = "after=" }, "parameter after"},
+		"an undecodable index": {func(r *http.Request) { r.URL.RawQuery = "after=1%" }, "parameter after"},
 		"two indexes":          {func(r *http.Request) { r.URL.RawQuery = "after=1&after=2" }, "parameter after"},
 		"an id that is no one": {func(r *http.Request) { r.URL.Path = "/replays/1/stream" }, "parameter id"},
 	} {

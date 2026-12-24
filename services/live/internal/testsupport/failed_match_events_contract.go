@@ -4,7 +4,11 @@ package testsupport
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -69,11 +73,116 @@ type DeadLetterQueueOnBroker struct {
 }
 
 // DeadLetterQueueContract runs the behaviour every domain.DeadLetterQueue keeps as
-// subtests of t, one after the other, against the same broker.
+// subtests of t, one after the other, against the same broker, where no dead
+// letter was kept before.
 func DeadLetterQueueContract(t *testing.T, on DeadLetterQueueOnBroker) {
 	t.Helper()
 
+	t.Run("reads nothing before the first message ever kept", func(t *testing.T) {
+		if read, err := readAll(t.Context(), on.DeadLetters); err != nil || len(read) > 0 {
+			t.Errorf("Read() = %+v, %v, want nothing", read, WithCause(err))
+		}
+	})
+
 	failedMatchEventsContract(t, failedMatchEventsOnBroker{send: on.DeadLetters.Send, sent: on.Sent, stop: on.Stop, start: on.Start})
+
+	t.Run("reads every message kept, those with one Key in order, as many times as asked", func(t *testing.T) {
+		const one, other = "read, one key", "read, another key \xff"
+
+		noIndex := failedOf(one, "")
+		want := map[string][]domain.FailedMatchEvent{
+			one:   {failedOf(one, "2"), noIndex, failedOf(one, "1"), failedOf(one, "2")},
+			other: {failedOf(other, "1"), failedOf(other, "one")},
+		}
+
+		for _, failed := range []domain.FailedMatchEvent{want[one][0], want[other][0], want[one][1], want[one][2], want[other][1], want[one][3]} {
+			sendEventually(t, func(ctx context.Context) error { return on.DeadLetters.Send(ctx, failed) })
+		}
+
+		for range 2 {
+			read, err := readAll(t.Context(), on.DeadLetters)
+			if err != nil {
+				t.Fatalf("Read() = %v", WithCause(err))
+			}
+
+			for key, wanted := range want {
+				if got := withKey(read, key); !reflect.DeepEqual(got, wanted) {
+					t.Errorf("read of %q = %+v, want %+v", key, got, wanted)
+				}
+			}
+		}
+	})
+
+	t.Run("ends without waiting for the messages kept while it reads", func(t *testing.T) {
+		const key = "kept during a Read"
+
+		handed := 0
+		if err := on.DeadLetters.Read(t.Context(), func(ctx context.Context, _ domain.FailedMatchEvent) error {
+			handed++
+
+			return on.DeadLetters.Send(ctx, failedOf(key, strconv.Itoa(handed)))
+		}); err != nil {
+			t.Fatalf("Read() = %v", WithCause(err))
+		}
+
+		read, err := readAll(t.Context(), on.DeadLetters)
+		if got := withKey(read, key); err != nil || handed == 0 || len(got) != handed {
+			t.Errorf("the next Read() has %d of the %d messages kept during the last one, %v", len(got), handed, WithCause(err))
+		}
+	})
+
+	t.Run("stops at the error of who receives a message", func(t *testing.T) {
+		handed := 0
+		if err := on.DeadLetters.Read(t.Context(), func(context.Context, domain.FailedMatchEvent) error {
+			handed++
+
+			return errNotSettled
+		}); !errors.Is(err, errNotSettled) || handed != 1 {
+			t.Errorf("Read() = %v after %d messages, want %v after 1", err, handed, errNotSettled)
+		}
+	})
+
+	t.Run("does not read while the broker is out, and reads everything once it is back", func(t *testing.T) {
+		const key = "read once the broker is back"
+
+		sendEventually(t, func(ctx context.Context) error { return on.DeadLetters.Send(ctx, failedOf(key, "1")) })
+		on.Stop(t)
+		expectCode(t, sendWithin(t, func(ctx context.Context) error {
+			_, err := readAll(ctx, on.DeadLetters)
+
+			return err
+		}), domain.DependencyUnavailableCode)
+		on.Start(t)
+
+		Eventually(t, recoveryDeadline, func(ctx context.Context) error {
+			read, err := readAll(ctx, on.DeadLetters)
+			if err != nil {
+				return WithCause(err)
+			}
+
+			if got := withKey(read, key); len(got) == 0 {
+				return fmt.Errorf("read %d messages, none with the key %q", len(read), key)
+			}
+
+			return nil
+		})
+	})
+}
+
+func readAll(ctx context.Context, queue domain.DeadLetterQueue) ([]domain.FailedMatchEvent, error) {
+	var read []domain.FailedMatchEvent
+
+	err := queue.Read(ctx, func(_ context.Context, failed domain.FailedMatchEvent) error {
+		read = append(read, failed)
+
+		return nil
+	})
+
+	return read, err
+}
+
+func withKey(messages []domain.FailedMatchEvent, key string) []domain.FailedMatchEvent {
+	return slices.DeleteFunc(slices.Clone(messages), func(failed domain.FailedMatchEvent) bool { return failed.Message.Key != key })
 }
 
 type failedMatchEventsOnBroker struct {

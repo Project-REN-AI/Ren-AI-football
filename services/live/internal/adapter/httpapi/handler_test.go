@@ -133,6 +133,18 @@ func serveReadiness(t *testing.T, readiness domain.ReadinessCheck, method, targe
 func send(t *testing.T, readiness domain.ReadinessCheck, world *world, request *http.Request) exchange {
 	t.Helper()
 
+	if request.Host == "example.com" {
+		request.Host = knownHost
+	}
+
+	return exchangeWith(t, request, func(logger *slog.Logger) http.Handler {
+		return httpapi.NewHandler(readiness, world.replays(), unwatched, access, logger)
+	})
+}
+
+func exchangeWith(t *testing.T, request *http.Request, handler func(logger *slog.Logger) http.Handler) exchange {
+	t.Helper()
+
 	var stdout bytes.Buffer
 
 	signals, err := telemetry.Setup(t.Context(), "live", &stdout)
@@ -148,12 +160,8 @@ func send(t *testing.T, readiness domain.ReadinessCheck, world *world, request *
 
 	request.Header.Set("traceparent", knownTraceparent)
 
-	if request.Host == "example.com" {
-		request.Host = knownHost
-	}
-
 	recorder := httptest.NewRecorder()
-	signals.Instrument(httpapi.NewHandler(readiness, world.replays(), unwatched, access, signals.Logger())).ServeHTTP(recorder, request)
+	signals.Instrument(handler(signals.Logger())).ServeHTTP(recorder, request)
 
 	got := exchange{
 		status:      recorder.Code,

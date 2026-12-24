@@ -11,7 +11,9 @@ import (
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 )
 
-// FakeMatchEventPublisher is a domain.MatchEventPublisher in memory, over a
+type FakeMatchEventRepublisher = FakeMatchEventPublisher
+
+// FakeMatchEventPublisher is a domain.MatchEventRepublisher in memory, over a
 // broker the test stops and starts. It is safe for concurrent use.
 type FakeMatchEventPublisher struct {
 	*fakeLog[domain.MatchEventMessage]
@@ -32,15 +34,18 @@ func (p *FakeMatchEventPublisher) Publish(ctx context.Context, event domain.Matc
 		return err
 	}
 
-	return p.PublishMessage(ctx, message)
+	return p.Republish(ctx, message)
 }
 
-// PublishMessage keeps message where the events go, whatever it holds.
-func (p *FakeMatchEventPublisher) PublishMessage(ctx context.Context, message domain.MatchEventMessage) error {
+// Republish keeps message where the events go, whatever it holds.
+func (p *FakeMatchEventPublisher) Republish(ctx context.Context, message domain.MatchEventMessage) error {
 	message.PublishedAt = p.clock.Now().Truncate(time.Millisecond)
 
 	return p.send(ctx, message)
 }
+
+// Messages returns every message published, in order.
+func (p *FakeMatchEventPublisher) Messages() []domain.MatchEventMessage { return p.all() }
 
 // Publications returns the events published of replay, in order.
 func (p *FakeMatchEventPublisher) Publications(replay domain.ReplayID) []domain.Publication {

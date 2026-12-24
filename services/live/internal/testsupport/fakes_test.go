@@ -89,6 +89,23 @@ func TestFakeMatchEventPublisher(t *testing.T) {
 	})
 }
 
+func TestFakeMatchEventRepublisher(t *testing.T) {
+	t.Parallel()
+
+	clock := testsupport.NewFakeClock(time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC))
+	publisher := testsupport.NewFakeMatchEventPublisher(clock)
+
+	testsupport.MatchEventRepublisherContract(t, testsupport.RepublisherOnBroker{
+		Republisher: publisher,
+		Clock:       clock,
+		Messages: func(_ *testing.T, key string) []domain.MatchEventMessage {
+			return slices.DeleteFunc(publisher.Messages(), func(message domain.MatchEventMessage) bool { return message.Key != key })
+		},
+		Stop:  func(*testing.T) { publisher.Stop() },
+		Start: func(*testing.T) { publisher.Start() },
+	})
+}
+
 func TestFakeMatchEventSubscription(t *testing.T) {
 	t.Parallel()
 
@@ -101,7 +118,7 @@ func TestFakeMatchEventSubscription(t *testing.T) {
 		Clock:          clock,
 		Publisher:      publisher,
 		Retries:        retries,
-		PublishMessage: publisher.PublishMessage,
+		PublishMessage: publisher.Republish,
 		Stop: func(*testing.T) {
 			publisher.Stop()
 			retries.Stop()

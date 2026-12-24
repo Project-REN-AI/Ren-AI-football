@@ -13,7 +13,7 @@ import (
 // Access says who may call the API, so that another site open in the same
 // browser cannot. See ADR-0033.
 type Access struct {
-	// WebOrigin is the only origin a browser may call from.
+	// WebOrigin is the only origin a browser may call from, or empty for none.
 	WebOrigin string
 	// Hosts are the values of the Host header the service answers to.
 	Hosts []string
@@ -42,7 +42,7 @@ func (a Access) guard(problems problem.Writer, next http.Handler) http.Handler {
 			return
 		}
 
-		if len(origins) > 1 || origins[0] != a.WebOrigin {
+		if len(origins) > 1 || origins[0] == "" || origins[0] != a.WebOrigin {
 			problems.WriteInvalidRequest(w, r, problem.ParameterError("Origin", "Origin is not the one of the web"))
 
 			return

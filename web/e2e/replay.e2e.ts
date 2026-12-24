@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { REPLAY_ID } from "../src/testing/live-fixtures";
 import { LiveServer, type LiveStream } from "../src/testing/live-server";
 import { MATCH_ID, SYNTHETIC_MATCH, syntheticReplay } from "./live-stub/synthetic-match";
@@ -37,6 +37,88 @@ function recordAlerts(): void {
     if (alert !== null) document.documentElement.dataset["alerted"] = alert.textContent ?? "";
   }).observe(document, { childList: true, subtree: true });
 }
+
+function mark(page: Page, title: string): Locator {
+  return page
+    .getByRole("img", { name: "Campo" })
+    .locator("title", { hasText: new RegExp(`^${title}$`) })
+    .locator("..");
+}
+
+async function watchFromTheStart(page: Page): Promise<LiveStream> {
+  await page.goto(`/matches/${MATCH_ID}/replay#${REPLAY_ID}`);
+  const stream = await connection(1);
+  stream.send({ type: "SNAPSHOT", state: "PLAYING", scoreboard: { home: 0, away: 0 } });
+  return stream;
+}
+
+test(
+  "a fan sees on the pitch where the play happens and the players around it",
+  { tag: "@integration" },
+  async ({ page }) => {
+    const stream = await watchFromTheStart(page);
+    const pitch = page.getByRole("img", { name: "Campo" });
+
+    play(stream, 1, 5);
+    await expect(pitch).toHaveAccessibleDescription(
+      "Gol de Lia Duarte (Arsenal FC), no ataque, pelo centro " +
+        "Quadro 360: Arsenal FC com 3 jogadores e Chelsea FC com 2 jogadores na imagem",
+    );
+    await expect(mark(page, "Evento atual")).toHaveAttribute("transform", "translate(108 40)");
+    await expect(mark(page, "Goleiro do time Chelsea FC")).toHaveAttribute("transform", "translate(118 41)");
+    await expect(mark(page, "Jogador do time Arsenal FC")).toHaveCount(2);
+
+    play(stream, 6, 7);
+    await expect(mark(page, "Evento atual")).toHaveAttribute("transform", "translate(80 60)");
+    await expect(mark(page, "Jogador do time Chelsea FC")).toHaveAttribute("transform", "translate(90 46)");
+    await expect(mark(page, "Jogador do time Arsenal FC")).toHaveCount(2);
+    await expect(mark(page, "Goleiro do time Chelsea FC")).toHaveCount(0);
+  },
+);
+
+for (const { motion, animation } of [
+  { motion: "no-preference", animation: "mark-in" },
+  { motion: "reduce", animation: "none" },
+] as const) {
+  test(
+    `the mark of the current event enters with the animation ${animation} when the fan's motion is ${motion}`,
+    { tag: "@integration" },
+    async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion });
+      const stream = await watchFromTheStart(page);
+
+      play(stream, 1, 5);
+
+      await expect(mark(page, "Evento atual").locator("circle").last()).toHaveCSS("animation-name", animation);
+    },
+  );
+}
+
+test(
+  "the mark of the current event is whole from its first frame, however soon the next event comes",
+  { tag: "@integration" },
+  async ({ page }) => {
+    const stream = await watchFromTheStart(page);
+    play(stream, 1, 5);
+
+    const { opacity, scale } = await mark(page, "Evento atual")
+      .locator("circle")
+      .last()
+      .evaluate((ring: SVGElement) => {
+        ring.style.animation = "none";
+        const settled = ring.getBoundingClientRect().width;
+        ring.style.animation = "";
+        const [entrance] = ring.getAnimations();
+        if (entrance === undefined) throw new Error("no entrance");
+        entrance.pause();
+        entrance.currentTime = 0;
+        return { opacity: getComputedStyle(ring).opacity, scale: ring.getBoundingClientRect().width / settled };
+      });
+
+    expect(opacity).toBe("1");
+    expect(scale).toBeGreaterThan(1);
+  },
+);
 
 test(
   "a fan watches the Replay of a Match, loses the connection and goes on from where it was",

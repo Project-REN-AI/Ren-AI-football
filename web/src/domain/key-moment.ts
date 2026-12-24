@@ -58,13 +58,16 @@ const MISS_LABEL: Readonly<Record<Exclude<ShotOutcome, "GOAL">, string>> = {
   SAVED_TO_POST: "defendido na trave",
 };
 
-function who(event: { readonly player: EventPlayer; readonly team: Side }, teams: TeamNamesBySide): string {
+export function playerWithTeam(
+  event: { readonly player: EventPlayer; readonly team: Side },
+  teams: TeamNamesBySide,
+): string {
   return `${event.player.name} (${teams[event.team]})`;
 }
 
 function shotTitle(event: MatchEventOf<"SHOT">, teams: TeamNamesBySide): string {
   const { outcome, type } = event.shot;
-  const shooter = who(event, teams);
+  const shooter = playerWithTeam(event, teams);
   if (event.period === PENALTY_SHOOTOUT) {
     return `Pênalti ${outcome === "GOAL" ? "convertido" : "perdido"} por ${shooter}`;
   }
@@ -77,7 +80,7 @@ function cardTitle(
   event: MatchEventOf<"FOUL_COMMITTED" | "BAD_BEHAVIOUR">,
   teams: TeamNamesBySide,
 ) {
-  return card === undefined ? null : `${CARD_LABEL[card]} para ${who(event, teams)}`;
+  return card === undefined ? null : `${CARD_LABEL[card]} para ${playerWithTeam(event, teams)}`;
 }
 
 const TITLES: { readonly [Type in MatchEventType]?: Title<Type> } = {
@@ -86,7 +89,7 @@ const TITLES: { readonly [Type in MatchEventType]?: Title<Type> } = {
   BAD_BEHAVIOUR: (event, teams) => cardTitle(event.badBehaviour.card, event, teams),
   SUBSTITUTION: ({ player, substitution, team }, teams) =>
     `Substituição no ${teams[team]}: entra ${substitution.replacement.name}, sai ${player.name}`,
-  OWN_GOAL_AGAINST: (event, teams) => `Gol contra de ${who(event, teams)}`,
+  OWN_GOAL_AGAINST: (event, teams) => `Gol contra de ${playerWithTeam(event, teams)}`,
   PERIOD_START: ({ period }) => `Início ${OF_PERIOD[period]}`,
   PERIOD_END: ({ period }) => `Fim ${OF_PERIOD[period]}`,
 };

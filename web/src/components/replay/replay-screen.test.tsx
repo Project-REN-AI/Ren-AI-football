@@ -81,6 +81,10 @@ function announced(): (string | null)[] {
   return [...screen.getByRole("log", { name: "Momentos principais" }).children].map((line) => line.textContent);
 }
 
+function onThePitch(): string | null | undefined {
+  return within(screen.getByRole("region", { name: "Campo" })).getAllByRole("paragraph")[0]?.textContent;
+}
+
 function silenced(region: HTMLElement): boolean {
   return region.closest('[aria-live="off"]') !== null;
 }
@@ -147,6 +151,27 @@ describe("ReplayScreen, as the Replay plays", () => {
     expect(silenced(screen.getByRole("log", { name: "Momentos principais" }))).toBe(false);
     expect(timeline()).toHaveLength(2);
     expect(status("Placar")).toBe("Aurora 1 x 0 Boreal");
+  });
+
+  it("shows on the pitch the event of largest index, a pass included, and never announces it", async () => {
+    const opened = await openedStream();
+    live().answer(scoreboardAt(3), { index: 3, home: 1, away: 0 });
+    const before = onThePitch();
+
+    opened.send(eventMessage(goal(1), 1));
+    opened.send(eventMessage(pass(3), 1));
+    await waitFor(() => expect(onThePitch()).toBe("Passe de Nina Prado (Aurora), no meio-campo, pelo centro"));
+    opened.send(eventMessage(shot(2), 1));
+    opened.send(eventMessage(goal(1), 1));
+    opened.send({ type: "STATE", state: "PAUSED" });
+
+    expect(await screen.findByText("Pausado")).toBeDefined();
+    expect(before).toBe("Nenhum evento ainda.");
+    expect(onThePitch()).toBe("Passe de Nina Prado (Aurora), no meio-campo, pelo centro");
+    expect(announced()).toEqual([
+      "Gol de Lia Duarte (Aurora). 1º tempo, 00:01",
+      "Chute de Lia Duarte (Aurora), defendido. 1º tempo, 00:02",
+    ]);
   });
 
   it("shows what was played before without announcing it, page by page", async () => {

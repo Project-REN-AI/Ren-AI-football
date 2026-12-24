@@ -23,7 +23,7 @@ O torcedor parte das Competições, abre uma Competição, escolhe uma Temporada
 
 Preconditions: modo A de pé e `doctor` com 0 (os passos abaixo assumem os dados do stub).
 
-- **Jornada canônica.** Rode `scripts/control.sh e2e`. Saída `1 passed` para `catalog-navigation.e2e.ts`.
+- **Jornada canônica.** Rode `scripts/control.sh e2e`. `catalog-navigation.e2e.ts` passa.
 - **Jornada com evidência.** Rode `node scripts/journey.mjs http://127.0.0.1:3100 <dir>`. Cada linha `ok NN-<passo>`; ARIA e PNG por passo.
 - **Competições.** `navigation "Principal"` → link `Competições`. Heading nível 1 `Competições` e link `Premier League`.
 - **Temporada.** Link `Premier League` → link `2025/26`. Heading `Premier League 2025/26`, texto `Atualizado em 09/12/2026 00:12`, tabela `Partidas` com 3 linhas de dados, tabela `Times` com `Arsenal` e `Chelsea FC`.

@@ -12,72 +12,30 @@ import type {
   TeamSummary,
 } from "../domain/catalog";
 import type { PageRequest } from "../domain/pagination";
-import { parseProblem, type ProblemCode } from "../domain/problem";
+import type { ProblemCode } from "../domain/problem";
+import { type ApiResult, apiRequest } from "../http/api-request";
+import { ID } from "../http/contract-reader";
 import { logger } from "../observability/logger";
 import { CATALOG_BODIES } from "./catalog-body";
 
-/** Why a read of the catalog failed: the ProblemCode to show and, when the catalog answered, its trace id. */
-export interface CatalogFailure {
-  readonly code: ProblemCode;
-  readonly traceId?: string;
-}
-
-export type CatalogResult<T> =
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: CatalogFailure };
-
 /** The public read API of the catalog, as contracts/catalog/openapi.yaml describes it. */
 export interface CatalogClient {
-  listCompetitions(page: PageRequest): Promise<CatalogResult<Page<Competition>>>;
-  getCompetition(id: string): Promise<CatalogResult<Competition>>;
-  listCompetitionSeasons(id: string, page: PageRequest): Promise<CatalogResult<Page<Season>>>;
-  getSeason(id: string): Promise<CatalogResult<Season>>;
-  listSeasonMatches(id: string, page: PageRequest): Promise<CatalogResult<Page<Match>>>;
-  listSeasonTeams(id: string, page: PageRequest): Promise<CatalogResult<Page<TeamSummary>>>;
-  getTeam(id: string): Promise<CatalogResult<Team>>;
-  getMatch(id: string): Promise<CatalogResult<Match>>;
-  listTeamSquad(id: string, season: string, page: PageRequest): Promise<CatalogResult<Page<SquadMembership>>>;
-  getPlayer(id: string): Promise<CatalogResult<Player>>;
-  listPlayerSquads(id: string, page: PageRequest): Promise<CatalogResult<Page<PlayerSquadMembership>>>;
+  listCompetitions(page: PageRequest): Promise<ApiResult<Page<Competition>>>;
+  getCompetition(id: string): Promise<ApiResult<Competition>>;
+  listCompetitionSeasons(id: string, page: PageRequest): Promise<ApiResult<Page<Season>>>;
+  getSeason(id: string): Promise<ApiResult<Season>>;
+  listSeasonMatches(id: string, page: PageRequest): Promise<ApiResult<Page<Match>>>;
+  listSeasonTeams(id: string, page: PageRequest): Promise<ApiResult<Page<TeamSummary>>>;
+  getTeam(id: string): Promise<ApiResult<Team>>;
+  getMatch(id: string): Promise<ApiResult<Match>>;
+  listTeamSquad(id: string, season: string, page: PageRequest): Promise<ApiResult<Page<SquadMembership>>>;
+  getPlayer(id: string): Promise<ApiResult<Player>>;
+  listPlayerSquads(id: string, page: PageRequest): Promise<ApiResult<Page<PlayerSquadMembership>>>;
 }
 
 type Operation = keyof typeof CATALOG_BODIES;
 
 const DEFAULT_TIMEOUT_MILLISECONDS = 5000;
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const UNAVAILABLE: CatalogResult<never> = {
-  ok: false,
-  failure: { code: "common.dependency-unavailable" as ProblemCode },
-};
-const BROKEN: CatalogResult<never> = { ok: false, failure: { code: "common.internal-error" as ProblemCode } };
-
-interface Answer {
-  readonly ok: boolean;
-  readonly text: string;
-}
-
-async function answer(url: string, timeoutMilliseconds: number): Promise<Answer | null> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMilliseconds) });
-    return { ok: response.ok, text: await response.text() };
-  } catch {
-    return null;
-  }
-}
-
-function json(text: string): { readonly body: unknown } | null {
-  try {
-    return { body: JSON.parse(text) as unknown };
-  } catch {
-    return null;
-  }
-}
-
-function failure(text: string): CatalogResult<never> {
-  const decoded = json(text);
-  const parsed = decoded === null ? null : parseProblem(decoded.body);
-  if (parsed === null || !parsed.ok) return UNAVAILABLE;
-  return { ok: false, failure: { code: parsed.problem.code, traceId: parsed.problem.traceId } };
-}
 
 /**
  * A CatalogClient over HTTP at `baseUrl`. A Problem answer fails with its ProblemCode; no whole answer, headers and
@@ -94,23 +52,21 @@ export function httpCatalogClient(
     path: string,
     page?: PageRequest,
     filters: Readonly<Record<string, string>> = {},
-  ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
+  ): Promise<ApiResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
     const parameters = new URLSearchParams(filters);
     if (page !== undefined) {
       parameters.set("offset", String(page.offset));
       parameters.set("limit", String(page.limit));
     }
     const query = parameters.size === 0 ? "" : `?${parameters.toString()}`;
-    const received = await answer(`${baseUrl}${path}${query}`, timeoutMilliseconds);
-    if (received === null) return UNAVAILABLE;
-    if (!received.ok) return failure(received.text);
-    const decoded = json(received.text);
-    const value = decoded === null ? null : CATALOG_BODIES[operation](decoded.body);
-    if (value === null) {
-      logger.error("catalog response breaks the contract", { operation });
-      return BROKEN;
-    }
-    return { ok: true, value: value as NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>> };
+    return apiRequest(
+      `${baseUrl}${path}${query}`,
+      (body) => CATALOG_BODIES[operation](body) as ReturnType<(typeof CATALOG_BODIES)[O]>,
+      {
+        timeoutMilliseconds,
+        onContractBreak: () => logger.error("catalog response breaks the contract", { operation }),
+      },
+    );
   }
 
   function readOne<O extends Operation>(
@@ -120,7 +76,7 @@ export function httpCatalogClient(
     path: (id: string) => string,
     page?: PageRequest,
     filters?: Readonly<Record<string, string>>,
-  ): Promise<CatalogResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
+  ): Promise<ApiResult<NonNullable<ReturnType<(typeof CATALOG_BODIES)[O]>>>> {
     if (!ID.test(id)) return Promise.resolve({ ok: false, failure: { code: notFound as ProblemCode } });
     return read(operation, path(id), page, filters);
   }

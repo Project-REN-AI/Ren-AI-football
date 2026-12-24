@@ -209,6 +209,7 @@ services:
     mem_limit: 256m
     environment:
       CATALOG_API_URL: http://catalog:8080
+      LIVE_API_URL: http://localhost:8085
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

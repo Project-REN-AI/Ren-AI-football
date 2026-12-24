@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { catalogClient } from "../../../catalog/catalog";
-import { CatalogFailureAlert } from "../../../components/catalog/catalog-failure";
+import { FailureAlert } from "../../../components/ui/failure-alert";
 import {
   CatalogPage,
   CatalogSection,
@@ -70,7 +70,7 @@ async function Squad({
           {listingPager(page.number, squad.value.total, (target) => `/teams/${team}?season=${selected}&page=${target}`)}
         </>
       ) : (
-        <CatalogFailureAlert failure={squad.failure} />
+        <FailureAlert failure={squad.failure} />
       )}
     </CatalogSection>
   );
@@ -89,7 +89,7 @@ export default async function TeamPage({
   if (!team.ok) {
     return (
       <CatalogPage title="Time" trail={[COMPETITIONS_CRUMB]}>
-        <CatalogFailureAlert failure={team.failure} />
+        <FailureAlert failure={team.failure} />
       </CatalogPage>
     );
   }
@@ -106,7 +106,7 @@ export default async function TeamPage({
     <CatalogPage title={team.value.name.name} trail={[COMPETITIONS_CRUMB]}>
       <TeamNames team={team.value} />
       <CatalogSection title="Temporadas">
-        {unread === undefined || unread.ok ? null : <CatalogFailureAlert failure={unread.failure} />}
+        {unread === undefined || unread.ok ? null : <FailureAlert failure={unread.failure} />}
         <TeamSeasonList seasons={team.value.seasons} competitions={competitions} />
       </CatalogSection>
       {squad}

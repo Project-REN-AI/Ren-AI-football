@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Ajv2020 from "ajv/dist/2020";
+import Ajv2020 from "ajv/dist/2020.js";
 
-const CONTRACT_DIR = fileURLToPath(new URL("../../../contracts/problem/", import.meta.url));
+const CONTRACT_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../contracts/problem");
 
 /** Decoded bodies of contracts/problem/examples/<kind>, as [file name, body] pairs sorted by name. */
 export function problemExamples(kind: "valid" | "invalid"): [string, unknown][] {

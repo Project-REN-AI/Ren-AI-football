@@ -29,6 +29,12 @@ try {
   await step("season", () => h1("Premier League 2025/26"));
   await page.getByRole("table", { name: "Partidas" }).getByRole("link", { name: "15/08/2025 16:00" }).click();
   await step("match", () => h1("Partida"));
+  await page.getByRole("button", { name: "Assistir ao Replay" }).click();
+  const moments = page.getByRole("list", { name: "Linha do tempo" });
+  await step("replay-goal", () => moments.getByText("Gol de Lia Duarte (Arsenal FC)").waitFor());
+  await step("replay-completed", () => page.getByText("Concluído").waitFor());
+  await page.goBack();
+  await h1("Partida");
   await page.getByRole("link", { name: "Arsenal FC" }).click();
   await step("team", () => h1("Arsenal"));
   await page.getByRole("table", { name: "Elenco" }).getByRole("link", { name: "Bukayo Saka" }).click();

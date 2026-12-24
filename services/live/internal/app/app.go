@@ -33,6 +33,8 @@ const retryTopicPrefix = "live.match.events."
 type Service struct {
 	// Handler serves every route of the service, health probes included.
 	Handler http.Handler
+	// Management serves the commands of the maintainer.
+	Management http.Handler
 	// Logger writes the service's JSON log lines.
 	Logger *slog.Logger
 	// Shutdown ends the streams and stops the Replays and the storing of their events where they are, for the next run to resume, and then flushes and stops the telemetry; call it once, when done.
@@ -45,7 +47,7 @@ type Ports struct {
 	Matches      domain.MatchSource
 	Replays      domain.ReplayStore
 	Events       domain.MatchEventStore
-	Publisher    domain.MatchEventPublisher
+	Publisher    domain.MatchEventRepublisher
 	Subscription domain.MatchEventSubscription
 	Retries      domain.RetryQueue
 	DeadLetters  domain.DeadLetterQueue
@@ -109,9 +111,12 @@ func New(ctx context.Context, stdout io.Writer, ports Ports, settings Settings) 
 		domain.ReplayPlayer{Start: publishing.Start, Discard: publishing.Discard})
 	handler := httpapi.NewHandler(ports.Readiness, replays, streams.Serve, settings.Access, signals.Logger())
 
+	deadLetters := domain.NewDeadLetters(ports.DeadLetters, ports.Publisher, ports.Replays, ports.Events, ports.Clock)
+
 	return &Service{
-		Handler: signals.Instrument(handler, httpapi.HealthPaths()...),
-		Logger:  signals.Logger(),
+		Handler:    signals.Instrument(handler, httpapi.HealthPaths()...),
+		Management: signals.Instrument(httpapi.NewManagementHandler(deadLetters, signals.Logger())),
+		Logger:     signals.Logger(),
 		Shutdown: func(ctx context.Context) error {
 			return errors.Join(together(ctx, streams.Shutdown, publishing.Shutdown, storing.Shutdown), signals.Shutdown(ctx))
 		},

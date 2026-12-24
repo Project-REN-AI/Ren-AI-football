@@ -169,9 +169,7 @@ func (s *Subscription) process(ctx context.Context, stage domain.DeliveryStage, 
 	ctx, span := startProcessing(ctx, record)
 	defer func() { endSpan(span, err) }()
 
-	delivery := domain.Delivery{Message: domain.MatchEventMessage{
-		Key: string(record.Key), Index: headerCarrier{record: record}.Get(IndexHeader), Value: record.Value, PublishedAt: publishedAt(record),
-	}}
+	delivery := domain.Delivery{Message: messageOf(record)}
 	if stage != domain.FirstDelivery {
 		delivery.FailedAt = record.Timestamp.UTC()
 	}

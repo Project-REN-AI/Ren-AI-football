@@ -26,6 +26,10 @@ const (
 const (
 	topicPartitions        = 3
 	topicReplicationFactor = 1
+
+	failedMessageMaxBytes  = 2 << 20
+	failureHeadersMaxBytes = 1 << 10
+	matchEventMaxBytes     = failedMessageMaxBytes - failureHeadersMaxBytes
 )
 
 func topicOf(stage domain.DeliveryStage) string {
@@ -42,6 +46,7 @@ func matchEventsConfigs() map[string]*string {
 		"retention.ms":        new("86400000"),
 		"segment.ms":          new("3600000"),
 		"min.insync.replicas": new("1"),
+		"max.message.bytes":   new(strconv.Itoa(matchEventMaxBytes)),
 	}
 }
 

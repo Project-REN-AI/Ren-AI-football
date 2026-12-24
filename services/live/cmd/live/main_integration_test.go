@@ -30,6 +30,8 @@ const (
 	binaryPath = "/live"
 	httpPort   = "8080/tcp"
 
+	managementPort = "8081/tcp"
+
 	contractsDir   = "/contracts"
 	publicHost     = "localhost:8085"
 	cassandraAlias = "cassandra"
@@ -183,8 +185,8 @@ func runService(t *testing.T, networkName, binary string, environment map[string
 		testcontainers.WithEntrypoint(binaryPath),
 		testcontainers.WithEnv(environment),
 		network.WithNetworkName(nil, networkName),
-		testcontainers.WithExposedPorts(httpPort),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort(httpPort)))
+		testcontainers.WithExposedPorts(httpPort, managementPort),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort(httpPort), wait.ForListeningPort(managementPort)))
 	testcontainers.CleanupContainer(t, container)
 
 	if err != nil {

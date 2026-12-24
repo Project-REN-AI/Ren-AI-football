@@ -27,7 +27,7 @@ type scoreboardBody struct {
 }
 
 func (h replayRoutes) events(w http.ResponseWriter, r *http.Request) {
-	sent := query{values: r.URL.Query()}
+	sent := queryOf(r)
 	id := sent.replayID(r)
 	wanted := sent.eventRange()
 
@@ -54,7 +54,7 @@ func (h replayRoutes) events(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h replayRoutes) scoreboard(w http.ResponseWriter, r *http.Request) {
-	sent := query{values: r.URL.Query()}
+	sent := queryOf(r)
 	id := sent.replayID(r)
 	index := sent.required(indexParameter, maxIndex)
 

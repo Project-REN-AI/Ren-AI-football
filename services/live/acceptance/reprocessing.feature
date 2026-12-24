@@ -4,7 +4,7 @@ Feature: Reprocessing the dead letters
   sends those events through the service again, by a command on the management port, and is told what
   became of each one. Running the command again does no harm.
 
-  @pending @issue-358
+  @issue-358
   Scenario: brings the events of a Replay back, once
     Given a Match that ends 2-1 with an own goal of the away Team
     When a viewer asks for a Replay of the Match
@@ -17,7 +17,7 @@ Feature: Reprocessing the dead letters
     Then every event of the Replay was already stored
     And the Scoreboard at the last event is 2-1
 
-  @pending @issue-358
+  @issue-358
   Scenario: counts what cannot come back
     Given the maintainer reprocesses all the dead letters
     When an event of a Replay that no longer exists goes to the dead letters

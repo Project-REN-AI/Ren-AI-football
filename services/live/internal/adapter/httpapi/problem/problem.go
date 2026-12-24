@@ -45,10 +45,13 @@ var replayNotFound = entry{code: domain.ReplayNotFoundCode, status: http.StatusN
 
 var matchNotReplayable = entry{code: domain.MatchNotReplayableCode, status: http.StatusUnprocessableEntity, title: "Match Not Replayable"}
 
+var reprocessingInProgress = entry{code: domain.ReprocessingInProgressCode, status: http.StatusConflict, title: "Reprocessing In Progress"}
+
 var domainEntries = map[domain.ProblemCode]entry{
-	dependencyUnavailable.code: dependencyUnavailable,
-	replayNotFound.code:        replayNotFound,
-	matchNotReplayable.code:    matchNotReplayable,
+	dependencyUnavailable.code:  dependencyUnavailable,
+	replayNotFound.code:         replayNotFound,
+	matchNotReplayable.code:     matchNotReplayable,
+	reprocessingInProgress.code: reprocessingInProgress,
 }
 
 type body struct {

@@ -14,12 +14,7 @@ import (
 
 var errNoBootstrapServers = errors.New("no kafka bootstrap servers")
 
-const (
-	matchEventBatchMaxBytes = 1_000_012
-	failedMessageMaxBytes   = 2 << 20
-)
-
-// Publisher is a domain.MatchEventPublisher over the topic MatchEventsTopic,
+// Publisher is a domain.MatchEventRepublisher over the topic MatchEventsTopic,
 // which it creates on first use, so the service starts, and stays up, while the
 // broker is out. It is safe for concurrent use.
 type Publisher struct {
@@ -39,7 +34,7 @@ func NewPublisher(bootstrapServers ...string) (*Publisher, error) {
 		kgo.SeedBrokers(bootstrapServers...),
 		kgo.AllowIdempotentProduceCancellation(),
 		kgo.ProducerLinger(0),
-		kgo.ProducerBatchMaxBytesFn(batchMaxBytes),
+		kgo.ProducerBatchMaxBytes(failedMessageMaxBytes),
 		kgo.MetadataMinAge(topicLookupInterval),
 		kgo.WithLogger(defaultLogger{}),
 	)
@@ -48,14 +43,6 @@ func NewPublisher(bootstrapServers ...string) (*Publisher, error) {
 	}
 
 	return &Publisher{client: client, sender: newSender(client, MatchEventsTopic, matchEventsConfigs())}, nil
-}
-
-func batchMaxBytes(topic string) int32 {
-	if topic == MatchEventsTopic {
-		return matchEventBatchMaxBytes
-	}
-
-	return failedMessageMaxBytes
 }
 
 // Publish returns nil once every in-sync replica of the topic has event, whose
@@ -69,8 +56,15 @@ func (p *Publisher) Publish(ctx context.Context, event domain.MatchEvent) error 
 	return p.sender.send(ctx, record)
 }
 
-// Close releases the connections to the cluster, after which every Publish, and
-// every Send of the queues of p, fails.
+// Republish returns nil once every in-sync replica of the topic has a message
+// with the key, the index header and the value of message, dated now, which
+// carries the W3C trace context and no other header.
+func (p *Publisher) Republish(ctx context.Context, message domain.MatchEventMessage) error {
+	return p.sender.send(ctx, recordOf(message))
+}
+
+// Close releases the connections to the cluster, after which every Publish and
+// Republish, and every Send of the queues of p, fails.
 func (p *Publisher) Close() {
 	p.client.Close()
 }

@@ -102,7 +102,7 @@ func TestWhatBecameOfEachEventIsCountedInTheExportedMetrics(t *testing.T) {
 
 	publish(1, 2, 1)
 
-	if err := publisher.PublishMessage(t.Context(), domain.MatchEventMessage{Key: string(kept.ID)}); err != nil {
+	if err := publisher.Republish(t.Context(), domain.MatchEventMessage{Key: string(kept.ID)}); err != nil {
 		t.Fatal(err)
 	}
 

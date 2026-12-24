@@ -60,16 +60,7 @@ func TestNoEventIsLostWhileCassandraIsOutAndTheServiceStopsWithEverythingOut(t *
 
 	const replay domain.ReplayID = "7b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9"
 
-	kept := domain.Replay{
-		ID: replay, Match: linkedMatch, State: domain.ReplayCompleted, Speed: 1, ExpiresAt: time.Now().Add(time.Hour),
-		Reading: domain.MatchReading{
-			Versions:   domain.MatchVersions{Events: domain.RawRecordVersion{RawRecord: linkedMatch, Version: 1}},
-			References: domain.MatchReferences{HomeTeam: "1", AwayTeam: "2"},
-		},
-	}
-	if err := replayStore(t, database).Create(t.Context(), kept); err != nil {
-		t.Fatal(testsupport.WithCause(err))
-	}
+	keepReplay(t, database, replay)
 
 	events := []domain.MatchEvent{periodStart(replay, 1), goal(replay, 2), periodStart(replay, 3), periodStart(replay, 4), periodStart(replay, 5)}
 	publisher := publisherTo(t, address)

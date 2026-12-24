@@ -13,3 +13,13 @@ type MatchEventPublisher interface {
 	// event may have been published, and publishing it again is harmless.
 	Publish(ctx context.Context, event MatchEvent) error
 }
+
+// MatchEventRepublisher is a MatchEventPublisher that also hands to its consumers,
+// once more, a message published before.
+type MatchEventRepublisher interface {
+	MatchEventPublisher
+	// Republish does with the Key, the Index and the Value of message, as they are,
+	// what Publish does with an event. It ignores its PublishedAt: the message counts
+	// as published now.
+	Republish(ctx context.Context, message MatchEventMessage) error
+}

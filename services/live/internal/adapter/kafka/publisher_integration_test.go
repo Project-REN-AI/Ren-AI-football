@@ -25,6 +25,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 
+	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/clock"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/adapter/kafka"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/domain"
 	"github.com/Project-REN-AI/Ren-AI-football/services/live/internal/testsupport"
@@ -142,6 +143,16 @@ func TestPublisher(t *testing.T) {
 			Published: broker.events,
 			Stop:      broker.pause,
 			Start:     broker.unpause,
+		})
+	})
+
+	t.Run("is a MatchEventRepublisher", func(t *testing.T) {
+		testsupport.MatchEventRepublisherContract(t, testsupport.RepublisherOnBroker{
+			Republisher: publisher,
+			Clock:       clock.System{},
+			Messages:    broker.published,
+			Stop:        broker.pause,
+			Start:       broker.unpause,
 		})
 	})
 }
@@ -333,7 +344,7 @@ func (b *broker) expectTopic(t *testing.T, topic string) {
 		}
 	}
 
-	want := map[string]string{"cleanup.policy": "delete", "retention.ms": "86400000", "segment.ms": "3600000", "min.insync.replicas": "1"}
+	want := map[string]string{"cleanup.policy": "delete", "retention.ms": "86400000", "segment.ms": "3600000", "min.insync.replicas": "1", "max.message.bytes": "2096128"}
 	if topic != kafka.MatchEventsTopic {
 		want["retention.ms"], want["max.message.bytes"] = "604800000", "2097152"
 	}
@@ -403,6 +414,19 @@ func (b *broker) messages(t *testing.T, topic, key string) []*kgo.Record {
 	}
 
 	return messages
+}
+
+func (b *broker) published(t *testing.T, key string) []domain.MatchEventMessage {
+	t.Helper()
+
+	var published []domain.MatchEventMessage
+	for _, message := range b.messages(t, kafka.MatchEventsTopic, key) {
+		published = append(published, domain.MatchEventMessage{
+			Key: string(message.Key), Index: header(message, "index"), Value: message.Value, PublishedAt: message.Timestamp.UTC(),
+		})
+	}
+
+	return published
 }
 
 func (b *broker) indexes(t *testing.T, replay domain.ReplayID) []int {

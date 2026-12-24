@@ -17,5 +17,5 @@ COPY contracts/live/match-event.schema.json /contracts/live/
 COPY contracts/problem/schema.json /contracts/problem/
 ENV CONTRACTS_DIR=/contracts
 USER nobody
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/live"]

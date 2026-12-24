@@ -44,40 +44,46 @@ func (q *RetryQueue) Send(ctx context.Context, stage domain.DeliveryStage, faile
 	return q.senders[stage].send(ctx, failedRecord(failed))
 }
 
-// DeadLetterQueue is a domain.DeadLetterQueue over the topic DeadLettersTopic,
-// which it creates on first use. It is safe for concurrent use.
-type DeadLetterQueue struct {
-	sender *sender
-}
-
-// DeadLetterQueue returns a DeadLetterQueue on the connections of p, which Close
-// of p releases.
-func (p *Publisher) DeadLetterQueue() *DeadLetterQueue {
-	return &DeadLetterQueue{sender: newSender(p.client, DeadLettersTopic, failedMatchEventsConfigs())}
-}
-
-// Send returns nil once every in-sync replica of the topic has the message, which
-// carries the W3C trace context and is dated by its FailedAt.
-func (q *DeadLetterQueue) Send(ctx context.Context, failed domain.FailedMatchEvent) error {
-	return q.sender.send(ctx, failedRecord(failed))
-}
-
 func failedRecord(failed domain.FailedMatchEvent) *kgo.Record {
-	record := &kgo.Record{Value: failed.Message.Value, Timestamp: failed.FailedAt}
-	if failed.Message.Key != "" {
-		record.Key = []byte(failed.Message.Key)
-	}
-
-	if failed.Message.Index != "" {
-		record.Headers = append(record.Headers, kgo.RecordHeader{Key: IndexHeader, Value: []byte(failed.Message.Index)})
-	}
-
+	record := recordOf(failed.Message)
+	record.Timestamp = failed.FailedAt
 	record.Headers = append(record.Headers,
 		kgo.RecordHeader{Key: FailureCauseHeader, Value: []byte(failed.Cause)},
 		kgo.RecordHeader{Key: AttemptsHeader, Value: []byte(strconv.Itoa(failed.Attempts))},
 		kgo.RecordHeader{Key: PublishedAtHeader, Value: []byte(strconv.FormatInt(failed.Message.PublishedAt.UnixMilli(), 10))})
 
 	return record
+}
+
+func recordOf(message domain.MatchEventMessage) *kgo.Record {
+	record := &kgo.Record{Value: message.Value}
+	if message.Key != "" {
+		record.Key = []byte(message.Key)
+	}
+
+	if message.Index != "" {
+		record.Headers = []kgo.RecordHeader{{Key: IndexHeader, Value: []byte(message.Index)}}
+	}
+
+	return record
+}
+
+func failedMatchEventOf(record *kgo.Record) domain.FailedMatchEvent {
+	headers := headerCarrier{record: record}
+	attempts, _ := strconv.Atoi(headers.Get(AttemptsHeader))
+
+	return domain.FailedMatchEvent{
+		Message:  messageOf(record),
+		Cause:    domain.FailureCause(headers.Get(FailureCauseHeader)),
+		Attempts: attempts,
+		FailedAt: record.Timestamp.UTC(),
+	}
+}
+
+func messageOf(record *kgo.Record) domain.MatchEventMessage {
+	return domain.MatchEventMessage{
+		Key: string(record.Key), Index: headerCarrier{record: record}.Get(IndexHeader), Value: record.Value, PublishedAt: publishedAt(record),
+	}
 }
 
 func publishedAt(record *kgo.Record) time.Time {

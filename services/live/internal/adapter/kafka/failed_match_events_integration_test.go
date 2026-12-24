@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
 
@@ -115,24 +116,27 @@ func TestFailedMatchEvents(t *testing.T) {
 		}
 	})
 
-	t.Run("a message as large as the main topic takes without compression fits the dead letters", func(t *testing.T) {
-		const size = 1_040_000
+	t.Run("a message as large as the main topic takes without compression fits the dead letters and comes back", func(t *testing.T) {
+		const largest = 2<<20 - 1<<10
 
 		replay := replaysApart(t, 1)[0]
-		value := make([]byte, size)
+		value := randomBytes(t, largest-200)
 
-		random := testsupport.Rand(t)
-		for position := range value {
-			value[position] = byte(random.Uint32())
-		}
-
-		large, err := kgo.NewClient(kgo.SeedBrokers(broker.address), kgo.ProducerBatchMaxBytes(size+1000), kgo.ProducerBatchCompression(kgo.NoCompression()))
+		large, err := kgo.NewClient(kgo.SeedBrokers(broker.address), kgo.ProducerBatchMaxBytes(2*largest), kgo.ProducerBatchCompression(kgo.NoCompression()))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer large.Close()
 
-		if err := large.ProduceSync(t.Context(), &kgo.Record{Topic: kafka.MatchEventsTopic, Key: []byte(replay), Value: value}).FirstErr(); err != nil {
+		produce := func(value []byte) error {
+			return large.ProduceSync(t.Context(), &kgo.Record{Topic: kafka.MatchEventsTopic, Key: []byte(replay), Value: value}).FirstErr()
+		}
+
+		if err := produce(append(value, make([]byte, 200)...)); !errors.Is(err, kerr.MessageTooLarge) {
+			t.Fatalf("the main topic answers %v to a larger message, want %v", err, kerr.MessageTooLarge)
+		}
+
+		if err := produce(value); err != nil {
 			t.Fatal(err)
 		}
 
@@ -144,14 +148,67 @@ func TestFailedMatchEvents(t *testing.T) {
 			return testsupport.WithCause(deadLetters.Send(ctx, domain.NewFailedMatchEvent(delivery.Message, domain.FirstDelivery, domain.CauseOutsideSchema, time.Now())))
 		})
 
-		if got := broker.failed(t, kafka.DeadLettersTopic, string(replay)); len(got) != 1 || !bytes.Equal(got[0].Message.Value, value) {
-			t.Errorf("the dead letters have %d messages, want the large one as it was", len(got))
+		if err := deadLetters.Read(t.Context(), func(ctx context.Context, failed domain.FailedMatchEvent) error {
+			if failed.Message.Key != string(replay) {
+				return nil
+			}
+
+			return publisher.Republish(ctx, failed.Message)
+		}); err != nil {
+			t.Fatal(testsupport.WithCause(err))
 		}
 
-		for _, header := range broker.messages(t, kafka.DeadLettersTopic, string(replay))[0].Headers {
-			if header.Key == "index" {
-				t.Errorf("the message has the index %q, which it was published without", header.Value)
+		for _, topic := range []string{kafka.DeadLettersTopic, kafka.MatchEventsTopic} {
+			messages := broker.messages(t, topic, string(replay))
+			last := messages[len(messages)-1]
+
+			if !bytes.Equal(last.Value, value) || header(last, "index") != "" {
+				t.Errorf("%s has %d bytes with the index %q, want the large message as it was", topic, len(last.Value), header(last, "index"))
 			}
+		}
+
+		if messages := broker.messages(t, kafka.MatchEventsTopic, string(replay)); len(messages) != 2 {
+			t.Errorf("the main topic has the large message %d times, want it back once", len(messages))
+		}
+	})
+
+	t.Run("a message comes back with its index alone and in the trace of its first publication", func(t *testing.T) {
+		replay := replaysApart(t, 1)[0]
+
+		publishing, root := otel.Tracer("test").Start(t.Context(), "first publication")
+		defer root.End()
+
+		failed := domain.NewFailedMatchEvent(domain.MatchEventMessage{Key: string(replay), Index: "3", Value: []byte("{}"), PublishedAt: time.Now().Add(-time.Hour)},
+			domain.LastRetry, domain.CauseUnexpected, time.Now())
+		if err := deadLetters.Send(publishing, failed); err != nil {
+			t.Fatal(testsupport.WithCause(err))
+		}
+
+		commanding, command := otel.Tracer("test").Start(t.Context(), "command")
+		defer command.End()
+
+		if err := deadLetters.Read(commanding, func(ctx context.Context, read domain.FailedMatchEvent) error {
+			if read.Message.Key != string(replay) {
+				return nil
+			}
+
+			return publisher.Republish(ctx, read.Message)
+		}); err != nil {
+			t.Fatal(testsupport.WithCause(err))
+		}
+
+		messages := broker.messages(t, kafka.MatchEventsTopic, string(replay))
+		if len(messages) != 1 {
+			t.Fatalf("the main topic has %d messages, want the one republished", len(messages))
+		}
+
+		if headers := messages[0].Headers; len(headers) != 2 || header(messages[0], "index") != "3" ||
+			!strings.Contains(header(messages[0], "traceparent"), root.SpanContext().TraceID().String()) {
+			t.Errorf("headers = %v, want the index 3 and a traceparent in the trace %s", headers, root.SpanContext().TraceID())
+		}
+
+		if age := time.Since(messages[0].Timestamp); age > time.Minute {
+			t.Errorf("the message is dated %v ago, want now", age)
 		}
 	})
 
@@ -173,6 +230,17 @@ func TestFailedMatchEvents(t *testing.T) {
 			t.Error("the dead letters have no message, want the one sent")
 		}
 	})
+}
+
+func randomBytes(t *testing.T, size int) []byte {
+	t.Helper()
+
+	random, value := testsupport.Rand(t), make([]byte, size)
+	for position := range value {
+		value[position] = byte(random.Uint32())
+	}
+
+	return value
 }
 
 func settleOne(t *testing.T, subscription *kafka.Subscription, stage domain.DeliveryStage, replay domain.ReplayID, settle func(ctx context.Context, delivery domain.Delivery) error) {

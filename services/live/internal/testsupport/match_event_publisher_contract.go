@@ -86,3 +86,81 @@ func MatchEventPublisherContract(t *testing.T, on PublisherOnBroker) {
 		}
 	})
 }
+
+// RepublisherOnBroker is a domain.MatchEventRepublisher, the clock of its broker,
+// how a test reads the messages with one Key the broker keeps where the events go,
+// in order, and how it stops and starts the broker.
+type RepublisherOnBroker struct {
+	Republisher domain.MatchEventRepublisher
+	Clock       domain.Clock
+	Messages    func(t *testing.T, key string) []domain.MatchEventMessage
+	Stop        func(t *testing.T)
+	Start       func(t *testing.T)
+}
+
+// MatchEventRepublisherContract runs what a domain.MatchEventRepublisher adds to a
+// domain.MatchEventPublisher as subtests of t, one after the other, against the
+// same broker.
+func MatchEventRepublisherContract(t *testing.T, on RepublisherOnBroker) {
+	t.Helper()
+
+	const key = "republished, not the id of a Replay \xff"
+
+	republish := func(ctx context.Context, message domain.MatchEventMessage) error {
+		ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+		defer cancel()
+
+		return on.Republisher.Republish(ctx, message)
+	}
+
+	t.Run("republishes each message as it is, in order and dated now", func(t *testing.T) {
+		long := on.Clock.Now().Add(-time.Hour)
+		want := []domain.MatchEventMessage{
+			{Key: key, Index: "2", Value: []byte("{}"), PublishedAt: long},
+			{Key: key, Value: []byte{0xff, 0x00, '{'}},
+			{Key: key, Index: "one", Value: []byte("{}"), PublishedAt: long},
+			{Key: key, Index: "2", Value: []byte("{}"), PublishedAt: long},
+		}
+
+		earliest := on.Clock.Now().Truncate(time.Millisecond)
+
+		for _, message := range want {
+			if err := republish(t.Context(), message); err != nil {
+				t.Fatalf("Republish() = %v", WithCause(err))
+			}
+		}
+
+		latest := on.Clock.Now()
+
+		got := on.Messages(t, key)
+		for position := range got {
+			if at := got[position].PublishedAt; at.Before(earliest) || at.After(latest) {
+				t.Errorf("message %d is dated %v, want from %v to %v", position, at, earliest, latest)
+			}
+
+			got[position].PublishedAt = time.Time{}
+		}
+
+		for position := range want {
+			want[position].PublishedAt = time.Time{}
+		}
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("republished = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("does not republish while the broker is out, and does once it is back", func(t *testing.T) {
+		message := domain.MatchEventMessage{Key: "republished once the broker is back", Index: "1", Value: []byte("{}")}
+
+		on.Stop(t)
+		expectCode(t, republish(t.Context(), message), domain.DependencyUnavailableCode)
+		on.Start(t)
+
+		Eventually(t, recoveryDeadline, func(ctx context.Context) error { return republish(ctx, message) })
+
+		if got := on.Messages(t, message.Key); len(got) == 0 {
+			t.Error("the broker keeps no message, want the one republished")
+		}
+	})
+}

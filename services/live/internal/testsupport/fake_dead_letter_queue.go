@@ -24,5 +24,26 @@ func (q *FakeDeadLetterQueue) Send(ctx context.Context, failed domain.FailedMatc
 	return q.send(ctx, failed)
 }
 
+// Read hands to each what was sent before it was called.
+func (q *FakeDeadLetterQueue) Read(ctx context.Context, each func(ctx context.Context, failed domain.FailedMatchEvent) error) error {
+	kept := q.all()
+
+	if err := q.Check(ctx); err != nil {
+		return domain.DependencyUnavailable(err)
+	}
+
+	for _, failed := range kept {
+		if err := q.Check(ctx); err != nil {
+			return domain.DependencyUnavailable(err)
+		}
+
+		if err := each(ctx, failed); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // Sent returns what was sent, in order.
 func (q *FakeDeadLetterQueue) Sent() []domain.FailedMatchEvent { return q.all() }

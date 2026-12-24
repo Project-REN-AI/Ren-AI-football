@@ -181,6 +181,11 @@ ReprocessEvent(event) ==
     /\ reprocessing' = reprocessing \ {event}
     /\ UNCHANGED <<committed, step, deadLetters, rowVars, notified, disturbances>>
 
+AbortReprocessing ==
+    /\ reprocessing # {}
+    /\ reprocessing' = {}
+    /\ UNCHANGED <<topicVars, committed, step, deadLetters, rowVars, notified, disturbances>>
+
 -----------------------------------------------------------------------------
 
 Crash ==
@@ -206,6 +211,7 @@ Next ==
     \/ \E topic \in Topics : Consume(topic)
     \/ \E replays \in ReprocessingScopes : StartReprocessing(replays)
     \/ \E replay \in Replays : ExpireReplay(replay)
+    \/ AbortReprocessing
     \/ Crash
     \/ Idle
 
@@ -325,7 +331,7 @@ ReprocessingRepublishesOnlyWhatIsMissing ==
     [][\A event \in reprocessing \ reprocessing' :
         IF Stored(event) \/ Expired(event)
         THEN UNCHANGED topicVars
-        ELSE Republishes(event) \/ Crash]_vars
+        ELSE Republishes(event) \/ AbortReprocessing \/ Crash]_vars
 
 FailedMessageMovesToTheNextRetryTopic ==
     [][\A topic \in RetryTopics :

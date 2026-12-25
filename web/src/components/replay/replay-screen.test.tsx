@@ -27,6 +27,8 @@ const OTHER_REPLAY = "1f2e3d4c-5b6a-4798-8897-a6b5c4d3e2f1";
 
 const GAP = "Aviso de lacuna";
 const ONE_MISSING = "Falta 1 evento. O Placar e a linha do tempo podem estar incompletos.";
+const PITCH_NOTICE = "Aviso do campo";
+const PLAYERS_NEVER_SHOWN = "A posição dos jogadores não está disponível nesta Partida.";
 const TWO_MISSING = "Faltam 2 eventos. O Placar e a linha do tempo podem estar incompletos.";
 
 const live = useLiveServer();
@@ -47,8 +49,12 @@ function openReplay(hash = REPLAY_ID): { readonly unmount: () => void } {
   );
 }
 
-function answerReplay({ items = [], replay = REPLAY_ID }: { items?: unknown[]; replay?: string } = {}): void {
-  live().answer(`GET /replays/${replay}`, replayBody(MATCH, { id: replay }));
+function answerReplay({
+  items = [],
+  replay = REPLAY_ID,
+  overrides = {},
+}: { items?: unknown[]; replay?: string; overrides?: Readonly<Record<string, unknown>> } = {}): void {
+  live().answer(`GET /replays/${replay}`, replayBody(MATCH, { id: replay, ...overrides }));
   live().answer(historyFrom(1, replay), { items });
 }
 
@@ -299,6 +305,64 @@ describe("ReplayScreen, on a late event", () => {
     live().release(scoreboardAt(5), { index: 5, home: 1, away: 0 });
 
     await waitFor(() => expect(status("Placar")).toBe("Aurora 2 x 0 Boreal"));
+  });
+});
+
+describe("ReplayScreen, on the players of the Match", () => {
+  const FILE = { versions: { events: 1, freezeFrames: 1 } };
+
+  it("says they are never shown once the Replay is read, before its events, and keeps saying it", async () => {
+    answerReplay({ overrides: { ...FILE, hasFreezeFrames: false } });
+    live().hang(historyFrom(1));
+    openReplay();
+    const region = screen.getByRole("status", { name: PITCH_NOTICE });
+    const before = region.textContent;
+
+    await waitFor(() => expect(region.textContent).toBe(PLAYERS_NEVER_SHOWN));
+    const pitchThen = onThePitch();
+    await waitFor(() => expect(live().hanging).toBe(1));
+    live().release(historyFrom(1), { items: [pass(1), pass(2)] });
+    (await stream()).send(snapshot());
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 0 x 0 Boreal"));
+    const atTheLivePoint = status(PITCH_NOTICE);
+    live().answer(scoreboardAt(1), { index: 1, home: 0, away: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Evento anterior" }));
+    await waitFor(() => expect(status("Ponto exibido")).toBe("No passado"));
+
+    expect(before).toBe("");
+    expect(silenced(region)).toBe(false);
+    expect(pitchThen).toBe("Nenhum evento ainda.");
+    expect([atTheLivePoint, status(PITCH_NOTICE)]).toEqual([PLAYERS_NEVER_SHOWN, PLAYERS_NEVER_SHOWN]);
+    expect(screen.getByRole("status", { name: PITCH_NOTICE })).toBe(region);
+  });
+
+  it("keeps saying so once the Replay obeys a command", async () => {
+    const replay = { ...FILE, hasFreezeFrames: false };
+    answerReplay({ items: [pass(1)], overrides: replay });
+    live().answer(`POST /replays/${REPLAY_ID}/pause`, replayBody(MATCH, { ...replay, state: "PAUSED" }));
+    openReplay();
+    (await stream()).send(snapshot());
+    await waitFor(() => expect(screen.getByText("Em reprodução")).toBeDefined());
+
+    fireEvent.click(screen.getByRole("button", { name: "Pausar" }));
+
+    await waitFor(() => expect(screen.getByText("Pausado")).toBeDefined());
+    expect(status(PITCH_NOTICE)).toBe(PLAYERS_NEVER_SHOWN);
+  });
+
+  it.each([
+    ["only some events lack them", { ...FILE, hasFreezeFrames: true }],
+    ["live does not know", FILE],
+    ["the Match has no freeze frames", { versions: { events: 1 }, hasFreezeFrames: false }],
+  ])("says nothing when %s", async (_case, overrides) => {
+    answerReplay({ items: [pass(1)], overrides });
+    openReplay();
+
+    (await stream()).send(snapshot());
+
+    await waitFor(() => expect(status("Placar")).toBe("Aurora 0 x 0 Boreal"));
+    expect(onThePitch()).toBe("Passe de Nina Prado (Aurora), no meio-campo, pelo centro");
+    expect(status(PITCH_NOTICE)).toBe("");
   });
 });
 

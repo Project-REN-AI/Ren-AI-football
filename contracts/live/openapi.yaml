@@ -58,6 +58,7 @@ paths:
                     speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
+                    hasFreezeFrames: true
                     createdAt: "2026-12-23T18:30:00Z"
                     expiresAt: "2026-12-24T18:30:00Z"
         "400":
@@ -279,6 +280,7 @@ paths:
                     speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
+                    hasFreezeFrames: true
                     createdAt: "2026-12-23T18:30:00Z"
                     expiresAt: "2026-12-24T18:30:00Z"
         "400":
@@ -317,6 +319,7 @@ paths:
                     speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
+                    hasFreezeFrames: true
                     createdAt: "2026-12-23T18:30:00Z"
                     expiresAt: "2026-12-24T18:30:00Z"
         "400":
@@ -363,6 +366,7 @@ paths:
                     speed: 10
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
+                    hasFreezeFrames: true
                     createdAt: "2026-12-23T18:30:00Z"
                     expiresAt: "2026-12-24T18:30:00Z"
         "400":
@@ -400,6 +404,7 @@ paths:
                     speed: 1
                     totalEvents: 4407
                     versions: { events: 2, freezeFrames: 1 }
+                    hasFreezeFrames: true
                     createdAt: "2026-12-23T18:30:00Z"
                     expiresAt: "2026-12-24T18:30:00Z"
         "400":
@@ -643,6 +648,12 @@ components:
             freezeFrames:
               $ref: "#/components/schemas/RawRecordVersion"
               description: Absent when the ingestion has no freeze frames of the Match.
+        hasFreezeFrames:
+          type: boolean
+          description: >-
+            Whether any event of the Replay has a freezeFrame. True when at least one has; false when none has, whether
+            the ingestion has no freeze frames of the Match or has them and none is of an event; absent when it is not
+            known, in a Replay created before the service recorded it.
         createdAt:
           $ref: "#/components/schemas/Instant"
         expiresAt:

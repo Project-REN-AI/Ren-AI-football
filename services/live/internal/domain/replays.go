@@ -64,7 +64,7 @@ func (r *Replays) Create(ctx context.Context, match MatchID, speed Speed) (Repla
 		return Replay{}, err
 	}
 
-	replay := newReplay(id, match, reading, speed, len(events), r.clock.Now())
+	replay := newReplay(id, match, reading, speed, events, r.clock.Now())
 	if err := r.store.Create(ctx, replay); err != nil {
 		r.player.Discard(id)
 

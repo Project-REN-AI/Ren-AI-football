@@ -15,10 +15,12 @@ import (
 
 const (
 	insertReplay = `INSERT INTO live.replays (id, match, state, speed, position, total_events, events_raw_record, events_version,
-		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
+		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested,
+		has_freeze_frames)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) USING TTL ?`
 	selectReplay = `SELECT match, state, speed, position, total_events, events_raw_record, events_version,
-		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested FROM live.replays WHERE id = ?`
+		freeze_frames_raw_record, freeze_frames_version, home_team, away_team, players, created_at, expires_at, pause_requested,
+		has_freeze_frames FROM live.replays WHERE id = ?`
 	updateProgress  = `UPDATE live.replays USING TTL ? SET state = ?, position = ?, speed = ?, pause_requested = ? WHERE id = ?`
 	deleteReplay    = `DELETE FROM live.replays WHERE id = ?`
 	selectStandings = `SELECT id, state, expires_at FROM live.replays`
@@ -61,7 +63,7 @@ func (s *ReplayStore) Create(ctx context.Context, replay domain.Replay) error {
 		replay.Position, replay.TotalEvents,
 		replay.Reading.Versions.Events.RawRecord, replay.Reading.Versions.Events.Version, freezeFramesRecord, freezeFramesVersion,
 		replay.Reading.References.HomeTeam, replay.Reading.References.AwayTeam, convertValues[string](replay.Reading.References.Players),
-		replay.CreatedAt, replay.ExpiresAt, replay.PauseRequested, secondsUntil(replay.ExpiresAt, now)).ExecContext(ctx); err != nil {
+		replay.CreatedAt, replay.ExpiresAt, replay.PauseRequested, replay.HasFreezeFrames, secondsUntil(replay.ExpiresAt, now)).ExecContext(ctx); err != nil {
 		return domain.DependencyUnavailable(err)
 	}
 
@@ -87,10 +89,11 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		players                    map[string]string
 		createdAt, expiresAt       time.Time
 		pauseRequested             bool
+		hasFreezeFrames            *bool
 	)
 
 	err = session.Query(selectReplay, string(id)).ScanContext(ctx, &match, &state, &speed, &position, &totalEvents, &eventsRecord, &eventsVersion,
-		&freezeFramesRecord, &freezeFramesVersion, &homeTeam, &awayTeam, &players, &createdAt, &expiresAt, &pauseRequested)
+		&freezeFramesRecord, &freezeFramesVersion, &homeTeam, &awayTeam, &players, &createdAt, &expiresAt, &pauseRequested, &hasFreezeFrames)
 	if errors.Is(err, gocql.ErrNotFound) {
 		return domain.Replay{}, domain.ReplayNotFound(id)
 	}
@@ -113,7 +116,8 @@ func (s *ReplayStore) Get(ctx context.Context, id domain.ReplayID) (domain.Repla
 		CreatedAt: createdAt.UTC(),
 		ExpiresAt: expiresAt.UTC(),
 
-		PauseRequested: pauseRequested,
+		PauseRequested:  pauseRequested,
+		HasFreezeFrames: hasFreezeFrames,
 	}
 	if replay.Expired(s.clock.Now()) {
 		return domain.Replay{}, domain.ReplayNotFound(id)

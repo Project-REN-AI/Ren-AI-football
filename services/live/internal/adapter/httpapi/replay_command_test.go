@@ -265,7 +265,7 @@ func replayOf(t *testing.T, body map[string]any) domain.Replay {
 		Reading: domain.MatchReading{Versions: domain.MatchVersions{
 			Events: domain.RawRecordVersion{Version: 2}, FreezeFrames: &domain.RawRecordVersion{Version: 1},
 		}},
-		CreatedAt: instant("createdAt"), ExpiresAt: instant("expiresAt"),
+		CreatedAt: instant("createdAt"), ExpiresAt: instant("expiresAt"), HasFreezeFrames: new(true),
 	}
 }
 

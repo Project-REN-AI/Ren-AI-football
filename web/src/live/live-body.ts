@@ -348,7 +348,7 @@ const replay: Reader<Replay> = record(
     createdAt: instant,
     expiresAt: instant,
   },
-  {},
+  { hasFreezeFrames: boolean },
 );
 
 const replayability = record({ replayable: boolean }, {});

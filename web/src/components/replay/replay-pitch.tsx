@@ -5,6 +5,7 @@ import { describeEvent, describeFreezeFrame } from "../../domain/event-descripti
 import type { TeamNamesBySide } from "../../domain/key-moment";
 import type { FreezeFrame, MatchEvent, Side } from "../../domain/match-event";
 import { PITCH, type PitchPoint, sideOf, toPitchPoint } from "../../domain/pitch";
+import { StatusBadge } from "../ui/badge";
 
 const MARGIN = 5;
 const VIEW_BOX = [-MARGIN, -MARGIN, PITCH.length + 2 * MARGIN, PITCH.width + 2 * MARGIN].join(" ");
@@ -22,19 +23,27 @@ const LOOK: Readonly<Record<Side, { readonly solid: string; readonly hollow: str
 interface ReplayPitchProps {
   readonly events: readonly MatchEvent[];
   readonly teams: TeamNamesBySide;
+  readonly playersNeverShown: boolean;
 }
 
 /**
  * The pitch with `events`, in ascending order: the last one is the current, with its freeze frame when it has one, and
  * the others are where the play came from. The text of the current event describes the drawing.
  */
-export function ReplayPitch({ events, teams }: ReplayPitchProps) {
+export function ReplayPitch({ events, teams, playersNeverShown }: ReplayPitchProps) {
   const descriptionId = useId();
   const current = events.at(-1);
   const frame = current?.freezeFrame;
   return (
     <section aria-label="Campo" className="grid gap-3">
       <h2 className="font-display text-xl font-bold">Campo</h2>
+      <output aria-label="Aviso do campo">
+        {playersNeverShown ? (
+          <StatusBadge status="info" className="text-sm">
+            A posição dos jogadores não está disponível nesta Partida.
+          </StatusBadge>
+        ) : null}
+      </output>
       <svg role="img" aria-label="Campo" aria-describedby={descriptionId} viewBox={VIEW_BOX} className="max-w-3xl">
         <PitchLines />
         {events.slice(0, -1).map((event) => (

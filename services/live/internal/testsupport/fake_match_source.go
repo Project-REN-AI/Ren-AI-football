@@ -15,8 +15,8 @@ import (
 type ingestedVersion struct {
 	outsideSchema  bool
 	untranslatable bool
-	unmatched      bool
 	events         []EventTime
+	framedEvent    int
 }
 
 // EventTime is when in the Match an event happened, and which Team scored by it, if
@@ -74,15 +74,15 @@ func (s *FakeMatchSource) IngestEventsAt(_ *testing.T, match domain.MatchID, tim
 }
 
 // IngestFreezeFrames ingests a new version of the freeze frames of match, with
-// one of its first event.
-func (s *FakeMatchSource) IngestFreezeFrames(_ *testing.T, match domain.MatchID) {
-	s.change(match, func(m *fakeMatch) { m.freezeFrames = append(m.freezeFrames, ingestedVersion{}) })
+// one alone, of its event of index.
+func (s *FakeMatchSource) IngestFreezeFrames(_ *testing.T, match domain.MatchID, index int) {
+	s.change(match, func(m *fakeMatch) { m.freezeFrames = append(m.freezeFrames, ingestedVersion{framedEvent: index}) })
 }
 
 // IngestFreezeFramesOfNoEvent ingests a new version of the freeze frames of match
 // with none of its events.
 func (s *FakeMatchSource) IngestFreezeFramesOfNoEvent(_ *testing.T, match domain.MatchID) {
-	s.change(match, func(m *fakeMatch) { m.freezeFrames = append(m.freezeFrames, ingestedVersion{unmatched: true}) })
+	s.change(match, func(m *fakeMatch) { m.freezeFrames = append(m.freezeFrames, ingestedVersion{}) })
 }
 
 // IngestEventsOutsideSchema ingests a new version of the events of match that
@@ -208,8 +208,8 @@ func (s *FakeMatchSource) MatchEvents(ctx context.Context, replay domain.ReplayI
 
 	events[0].Player = &domain.Player{ID: reading.References.Players[firstPlayer], Name: "Ana Alves"}
 
-	if reading.Versions.FreezeFrames != nil && !frames.unmatched {
-		events[0].FreezeFrame = &domain.FreezeFrame{VisibleArea: []domain.Location{}, Players: []domain.FramedPlayer{}}
+	if framed := frames.framedEvent; framed > 0 && framed <= len(events) {
+		events[framed-1].FreezeFrame = &domain.FreezeFrame{VisibleArea: []domain.Location{}, Players: []domain.FramedPlayer{}}
 	}
 
 	return events, nil

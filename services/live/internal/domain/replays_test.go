@@ -23,7 +23,7 @@ func TestCreateKeepsAReplayOfTheLatestReadingForOneDay(t *testing.T) {
 	replays, matches, store := newReplays()
 	matches.Link(t, match, player)
 	matches.IngestEvents(t, match, 3)
-	matches.IngestFreezeFrames(t, match)
+	matches.IngestFreezeFrames(t, match, 3)
 
 	reading, err := matches.LatestReading(t.Context(), match)
 	if err != nil {
@@ -40,6 +40,8 @@ func TestCreateKeepsAReplayOfTheLatestReadingForOneDay(t *testing.T) {
 		Reading:     reading,
 		CreatedAt:   createdAt,
 		ExpiresAt:   createdAt.Add(24 * time.Hour),
+
+		HasFreezeFrames: new(true),
 	}
 
 	if got, err := replays.Create(t.Context(), match, 10); err != nil || !reflect.DeepEqual(got, want) {

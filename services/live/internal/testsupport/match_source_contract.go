@@ -14,7 +14,7 @@ import (
 type MatchSourceFixture interface {
 	Link(t *testing.T, match domain.MatchID, player domain.PlayerID)
 	IngestEvents(t *testing.T, match domain.MatchID, count int)
-	IngestFreezeFrames(t *testing.T, match domain.MatchID)
+	IngestFreezeFrames(t *testing.T, match domain.MatchID, index int)
 	IngestFreezeFramesOfNoEvent(t *testing.T, match domain.MatchID)
 	IngestEventsOutsideSchema(t *testing.T, match domain.MatchID)
 	IngestUnknownEventType(t *testing.T, match domain.MatchID)
@@ -62,15 +62,15 @@ func MatchSourceContract(t *testing.T, source domain.MatchSource, fixture MatchS
 
 		fixture.Link(t, match, knownPlayer)
 		fixture.IngestEvents(t, match, 2)
-		fixture.IngestFreezeFrames(t, match)
+		fixture.IngestFreezeFrames(t, match, 2)
 
 		reading := latestReading(t, source, match)
 		if reading.Versions.FreezeFrames == nil || reading.Versions.FreezeFrames.Version != 1 {
 			t.Fatalf("LatestReading() = %+v, want version 1 of the freeze frames", reading)
 		}
 
-		if events := matchEvents(t, source, reading); events[0].FreezeFrame == nil || events[1].FreezeFrame != nil {
-			t.Errorf("MatchEvents() = %+v, want a freeze frame only in the first event", events)
+		if events := matchEvents(t, source, reading); events[0].FreezeFrame != nil || events[1].FreezeFrame == nil {
+			t.Errorf("MatchEvents() = %+v, want a freeze frame only in the second event", events)
 		}
 	})
 
@@ -84,7 +84,7 @@ func MatchSourceContract(t *testing.T, source domain.MatchSource, fixture MatchS
 		before := matchEvents(t, source, first)
 
 		fixture.IngestEvents(t, match, 5)
-		fixture.IngestFreezeFrames(t, match)
+		fixture.IngestFreezeFrames(t, match, 1)
 
 		if after := matchEvents(t, source, first); !reflect.DeepEqual(after, before) {
 			t.Errorf("MatchEvents() of the first version = %+v, want still %+v", after, before)
@@ -153,7 +153,7 @@ func MatchSourceContract(t *testing.T, source domain.MatchSource, fixture MatchS
 		_, err := source.MatchEvents(t.Context(), contractReplay, latestReading(t, source, match))
 		expectCode(t, err, domain.MatchNotReplayableCode)
 
-		fixture.IngestFreezeFrames(t, match)
+		fixture.IngestFreezeFrames(t, match, 1)
 
 		_, err = source.MatchEvents(t.Context(), contractReplay, latestReading(t, source, match))
 		expectCode(t, err, domain.MatchNotReplayableCode)
@@ -164,7 +164,7 @@ func MatchSourceContract(t *testing.T, source domain.MatchSource, fixture MatchS
 
 		fixture.Link(t, match, knownPlayer)
 		fixture.IngestEvents(t, match, 1)
-		fixture.IngestFreezeFrames(t, match)
+		fixture.IngestFreezeFrames(t, match, 1)
 
 		withoutEvents, withoutFreezeFrames := latestReading(t, source, match), latestReading(t, source, match)
 		withoutEvents.Versions.Events.Version++

@@ -31,7 +31,7 @@ function read(body: unknown): MatchEvent {
 }
 
 function drawn(...bodies: unknown[]): void {
-  render(<ReplayPitch events={bodies.map(read)} teams={TEAMS} />);
+  render(<ReplayPitch events={bodies.map(read)} teams={TEAMS} playersNeverShown={false} />);
 }
 
 function pitch(): HTMLElement {
@@ -206,6 +206,25 @@ describe("ReplayPitch, on the freeze frame", () => {
 
     expect(marks("Área visível")).toEqual([]);
     expect(points("Jogador do time Aurora")).toEqual(["translate(90 20)"]);
+  });
+});
+
+describe("ReplayPitch, when no event ever shows the players", () => {
+  it("says so in a live region that was there before, with or without events", () => {
+    const { rerender } = render(<ReplayPitch events={[]} teams={TEAMS} playersNeverShown={false} />);
+    const region = within(screen.getByRole("region", { name: "Campo" })).getByRole("status", {
+      name: "Aviso do campo",
+    });
+    const before = region.textContent;
+
+    rerender(<ReplayPitch events={[]} teams={TEAMS} playersNeverShown />);
+    const withoutEvents = region.textContent;
+    rerender(<ReplayPitch events={[read(pass(1))]} teams={TEAMS} playersNeverShown />);
+
+    expect(before).toBe("");
+    expect(withoutEvents).toBe("A posição dos jogadores não está disponível nesta Partida.");
+    expect(region.textContent).toBe(withoutEvents);
+    expect(screen.getByRole("status", { name: "Aviso do campo" })).toBe(region);
   });
 });
 

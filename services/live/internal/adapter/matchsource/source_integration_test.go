@@ -132,10 +132,10 @@ func (f *wireMockFixture) IngestEvents(t *testing.T, match domain.MatchID, count
 	f.ingest(t, match, "events", "["+strings.Join(events, ",")+"]", true)
 }
 
-func (f *wireMockFixture) IngestFreezeFrames(t *testing.T, match domain.MatchID) {
+func (f *wireMockFixture) IngestFreezeFrames(t *testing.T, match domain.MatchID, index int) {
 	t.Helper()
 
-	f.ingest(t, match, "three-sixty", `[{"event_uuid": "00000000-0000-4000-8000-000000000001", "visible_area": [], "freeze_frame": []}]`, true)
+	f.ingest(t, match, "three-sixty", fmt.Sprintf(`[{"event_uuid": "00000000-0000-4000-8000-%012d", "visible_area": [], "freeze_frame": []}]`, index), true)
 }
 
 func (f *wireMockFixture) IngestFreezeFramesOfNoEvent(t *testing.T, match domain.MatchID) {

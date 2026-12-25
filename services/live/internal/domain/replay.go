@@ -2,7 +2,10 @@
 
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const replayLifetime = 24 * time.Hour
 
@@ -48,6 +51,8 @@ func ReplayStates() []ReplayState {
 // created with. Position is how many of its events were published, which is also
 // the index of the last one. PauseRequested is true only while the Replay is
 // paused because its viewer asked, a pause that only a ReplayCommand undoes.
+// HasFreezeFrames tells whether any of its events has a FreezeFrame, and is nil when
+// that is not known, in a Replay created before it was recorded.
 type Replay struct {
 	ID          ReplayID
 	Match       MatchID
@@ -59,21 +64,25 @@ type Replay struct {
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
 
-	PauseRequested bool
+	PauseRequested  bool
+	HasFreezeFrames *bool
 }
 
-func newReplay(id ReplayID, match MatchID, reading MatchReading, speed Speed, totalEvents int, now time.Time) Replay {
+func newReplay(id ReplayID, match MatchID, reading MatchReading, speed Speed, events []MatchEvent, now time.Time) Replay {
 	createdAt := now.Truncate(time.Millisecond)
+	hasFreezeFrames := slices.ContainsFunc(events, func(event MatchEvent) bool { return event.FreezeFrame != nil })
 
 	return Replay{
 		ID:          id,
 		Match:       match,
 		State:       ReplayPaused,
 		Speed:       speed,
-		TotalEvents: totalEvents,
+		TotalEvents: len(events),
 		Reading:     reading,
 		CreatedAt:   createdAt,
 		ExpiresAt:   createdAt.Add(replayLifetime),
+
+		HasFreezeFrames: &hasFreezeFrames,
 	}
 }
 

@@ -23,6 +23,14 @@ export interface Replay {
   readonly match: string;
   readonly state: ReplayState;
   readonly speed: ReplaySpeed;
+  readonly versions: { readonly events: number; readonly freezeFrames?: number };
+  /** Whether any event has a freeze frame; absent when `live` does not know. */
+  readonly hasFreezeFrames?: boolean;
+}
+
+/** Whether the Match has freeze frames and none of them is of an event, so that no event ever shows the players. */
+export function playersNeverShown({ hasFreezeFrames, versions }: Replay): boolean {
+  return versions.freezeFrames !== undefined && hasFreezeFrames === false;
 }
 
 /** A point of the clock of the Match. */

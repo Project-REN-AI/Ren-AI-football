@@ -65,14 +65,16 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 		}
 		without := replayExpiringAfter(24*time.Hour, nil)
 		without.State, without.PauseRequested = domain.ReplayPaused, true
+		with.HasFreezeFrames, without.HasFreezeFrames = new(true), new(false)
+		unknown := replayExpiringAfter(time.Hour, with.Reading.Versions.FreezeFrames)
 
-		for _, replay := range []domain.Replay{with, without} {
+		for _, replay := range []domain.Replay{with, without, unknown} {
 			if err := on.Store.Create(t.Context(), replay); err != nil {
 				t.Fatalf("Create() = %v", WithCause(err))
 			}
 		}
 
-		for _, want := range []domain.Replay{with, without} {
+		for _, want := range []domain.Replay{with, without, unknown} {
 			if got, err := on.Store.Get(t.Context(), want.ID); err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("Get() = %+v, %v, want %+v", got, WithCause(err), want)
 			}
@@ -121,25 +123,28 @@ func ReplayStoreContract(t *testing.T, on ReplayStoreOnClock) {
 	})
 
 	t.Run("saves how far a Replay got and changes nothing else of it", func(t *testing.T) {
-		want := replayExpiringAfter(time.Hour, nil)
-		if err := on.Store.Create(t.Context(), want); err != nil {
-			t.Fatalf("Create() = %v", WithCause(err))
-		}
-
-		for _, progress := range []domain.Replay{
-			{ID: want.ID, State: domain.ReplayPlaying, Position: 1, Speed: 30, ExpiresAt: want.ExpiresAt},
-			{ID: want.ID, State: domain.ReplayPlaying, Position: 2, Speed: 2, ExpiresAt: want.ExpiresAt},
-			{ID: want.ID, State: domain.ReplayPaused, Position: 2, Speed: 2, PauseRequested: true, ExpiresAt: want.ExpiresAt},
-			{ID: want.ID, State: domain.ReplayPaused, Position: 2, Speed: 5, ExpiresAt: want.ExpiresAt},
-			{ID: want.ID, State: domain.ReplayCompleted, Position: 4407, Speed: 5, ExpiresAt: want.ExpiresAt},
-		} {
-			if err := on.Store.SaveProgress(t.Context(), progress); err != nil {
-				t.Fatalf("SaveProgress() = %v", WithCause(err))
+		for _, hasFreezeFrames := range []*bool{nil, new(true), new(false)} {
+			want := replayExpiringAfter(time.Hour, nil)
+			want.HasFreezeFrames = hasFreezeFrames
+			if err := on.Store.Create(t.Context(), want); err != nil {
+				t.Fatalf("Create() = %v", WithCause(err))
 			}
 
-			want.State, want.Position, want.Speed, want.PauseRequested = progress.State, progress.Position, progress.Speed, progress.PauseRequested
-			if got, err := on.Store.Get(t.Context(), want.ID); err != nil || !reflect.DeepEqual(got, want) {
-				t.Errorf("Get() = %+v, %v, want %+v", got, WithCause(err), want)
+			for _, progress := range []domain.Replay{
+				{ID: want.ID, State: domain.ReplayPlaying, Position: 1, Speed: 30, ExpiresAt: want.ExpiresAt},
+				{ID: want.ID, State: domain.ReplayPlaying, Position: 2, Speed: 2, ExpiresAt: want.ExpiresAt},
+				{ID: want.ID, State: domain.ReplayPaused, Position: 2, Speed: 2, PauseRequested: true, ExpiresAt: want.ExpiresAt},
+				{ID: want.ID, State: domain.ReplayPaused, Position: 2, Speed: 5, ExpiresAt: want.ExpiresAt},
+				{ID: want.ID, State: domain.ReplayCompleted, Position: 4407, Speed: 5, ExpiresAt: want.ExpiresAt},
+			} {
+				if err := on.Store.SaveProgress(t.Context(), progress); err != nil {
+					t.Fatalf("SaveProgress() = %v", WithCause(err))
+				}
+
+				want.State, want.Position, want.Speed, want.PauseRequested = progress.State, progress.Position, progress.Speed, progress.PauseRequested
+				if got, err := on.Store.Get(t.Context(), want.ID); err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("Get() = %+v, %v, want %+v", got, WithCause(err), want)
+				}
 			}
 		}
 	})

@@ -136,11 +136,14 @@ func TestSession(t *testing.T) {
 		}
 	})
 
-	t.Run("reads a Replay kept before Replays had a speed and a requested pause", func(t *testing.T) {
+	t.Run("reads a Replay kept before Replays had a speed, a requested pause and whether they have freeze frames", func(t *testing.T) {
 		const old domain.ReplayID = "9d3e4f50-6172-4839-84b5-c6d7e8f90a1b"
 
-		insert := `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version, created_at, expires_at)
-			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PAUSED', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1, toTimestamp(now()), '2999-01-01')`
+		expiresAt := time.Now().UTC().Truncate(time.Millisecond).Add(time.Hour)
+		insert := `INSERT INTO live.replays (id, match, state, total_events, events_raw_record, events_version,
+			freeze_frames_raw_record, freeze_frames_version, created_at, expires_at)
+			VALUES (` + string(old) + `, 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, 'PAUSED', 3, 2f8c1a4e-6b3d-5e7f-9a1b-3c5d7e9f1a2b, 1,
+			3a9d2b5f-7c4e-5f80-8b2c-4d6e8f0a2b3c, 1, toTimestamp(now()), '` + expiresAt.Format("2006-01-02T15:04:05.000Z0700") + `')`
 		if code, output, err := container.Exec(t.Context(), []string{"cqlsh", "-e", insert}); err != nil || code != 0 {
 			t.Fatalf("insert the old Replay: %d %v %v", code, output, testsupport.WithCause(err))
 		}
@@ -152,8 +155,20 @@ func TestSession(t *testing.T) {
 			t.Errorf("Get() = %+v, %v, want it at the position 0 and the speed %d, paused by absence", got, testsupport.WithCause(err), domain.RealTime)
 		}
 
+		if got.Reading.Versions.FreezeFrames == nil || got.HasFreezeFrames != nil {
+			t.Errorf("Get() = %+v, want freeze frames and nothing told of whether an event has one", got)
+		}
+
+		if err := store.SaveProgress(t.Context(), got); err != nil {
+			t.Fatalf("SaveProgress() = %v", testsupport.WithCause(err))
+		}
+
+		if saved, err := store.Get(t.Context(), old); err != nil || !reflect.DeepEqual(saved, got) {
+			t.Errorf("Get() once its progress was saved = %+v, %v, want %+v", saved, testsupport.WithCause(err), got)
+		}
+
 		standings, err := store.Standings(t.Context())
-		want := domain.ReplayStanding{ID: old, State: domain.ReplayPaused, ExpiresAt: time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)}
+		want := domain.ReplayStanding{ID: old, State: domain.ReplayPaused, ExpiresAt: expiresAt}
 
 		if err != nil || !slices.Contains(standings, want) {
 			t.Errorf("Standings() = %v, %v, want %v among them", standings, testsupport.WithCause(err), want)

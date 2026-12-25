@@ -6,6 +6,7 @@ import type { MatchEvent } from "../domain/match-event";
 import type { ProblemCode } from "../domain/problem";
 import {
   isOver,
+  playersNeverShown,
   type Replay,
   type ReplayPoint,
   ReplayRecord,
@@ -43,6 +44,8 @@ export interface ReplayView extends ReplayPoint {
   readonly state: ReplayState | null;
   readonly speed: ReplaySpeed | null;
   readonly scoreboard: Scoreboard | null;
+  /** Whether no event of the Replay shows the players although the Match has freeze frames. */
+  readonly playersNeverShown: boolean;
   /**
    * How many events of the whole Replay are missing. While it is not 0, the Scoreboard and the moments of any point, past
    * ones included, may be incomplete. It only falls once the Scoreboard shown counts the late events.
@@ -65,6 +68,7 @@ export const EMPTY_REPLAY_VIEW: ReplayView = {
   state: null,
   speed: null,
   scoreboard: null,
+  playersNeverShown: false,
   missingEvents: 0,
   clock: null,
   latestEvents: [],
@@ -109,7 +113,7 @@ export interface ReplaySessionOptions {
 type Ending = ApiFailure | "retry";
 type Known = Pick<
   ReplayView,
-  "connection" | "state" | "speed" | "scoreboard" | "missingEvents" | "command" | "failure"
+  "connection" | "state" | "speed" | "scoreboard" | "playersNeverShown" | "missingEvents" | "command" | "failure"
 >;
 
 interface PastPoint extends ReplayPoint {
@@ -252,8 +256,14 @@ class ReplaySession implements ReplayControls {
     }
   }
 
-  #learn({ speed, state }: Replay, statesTold: number, change: Partial<Known> = {}): void {
-    this.#publish({ ...change, speed, ...(statesTold === this.#statesTold ? { state } : {}) });
+  #learn(replay: Replay, statesTold: number, change: Partial<Known> = {}): void {
+    const { speed, state } = replay;
+    this.#publish({
+      ...change,
+      speed,
+      playersNeverShown: playersNeverShown(replay),
+      ...(statesTold === this.#statesTold ? { state } : {}),
+    });
   }
 
   async #untilAnswered<T extends object>(

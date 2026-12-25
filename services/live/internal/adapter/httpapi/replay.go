@@ -35,14 +35,15 @@ const (
 var errNotJSON = errors.New("the body is not a JSON object")
 
 type replayBody struct {
-	ID          domain.ReplayID    `json:"id"`
-	Match       domain.MatchID     `json:"match"`
-	State       domain.ReplayState `json:"state"`
-	Speed       domain.Speed       `json:"speed"`
-	TotalEvents int                `json:"totalEvents"`
-	Versions    versionsBody       `json:"versions"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	ExpiresAt   time.Time          `json:"expiresAt"`
+	ID              domain.ReplayID    `json:"id"`
+	Match           domain.MatchID     `json:"match"`
+	State           domain.ReplayState `json:"state"`
+	Speed           domain.Speed       `json:"speed"`
+	TotalEvents     int                `json:"totalEvents"`
+	Versions        versionsBody       `json:"versions"`
+	HasFreezeFrames *bool              `json:"hasFreezeFrames,omitzero"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	ExpiresAt       time.Time          `json:"expiresAt"`
 }
 
 type versionsBody struct {
@@ -131,14 +132,15 @@ func bodyOf(replay domain.Replay) replayBody {
 	}
 
 	return replayBody{
-		ID:          replay.ID,
-		Match:       replay.Match,
-		State:       replay.State,
-		Speed:       replay.Speed,
-		TotalEvents: replay.TotalEvents,
-		Versions:    versions,
-		CreatedAt:   replay.CreatedAt,
-		ExpiresAt:   replay.ExpiresAt,
+		ID:              replay.ID,
+		Match:           replay.Match,
+		State:           replay.State,
+		Speed:           replay.Speed,
+		TotalEvents:     replay.TotalEvents,
+		Versions:        versions,
+		HasFreezeFrames: replay.HasFreezeFrames,
+		CreatedAt:       replay.CreatedAt,
+		ExpiresAt:       replay.ExpiresAt,
 	}
 }
 

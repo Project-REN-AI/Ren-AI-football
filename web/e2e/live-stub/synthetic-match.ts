@@ -88,5 +88,10 @@ export const SYNTHETIC_MATCH: readonly PlayedEvent[] = SCRIPT.map(([build, overr
 
 /** The Replay of the synthetic Match in contracts/live. */
 export function syntheticReplay(state: "PAUSED" | "PLAYING") {
-  return replayBody(MATCH_ID, { state, totalEvents: SYNTHETIC_MATCH.length });
+  return replayBody(MATCH_ID, {
+    state,
+    totalEvents: SYNTHETIC_MATCH.length,
+    versions: { events: 1, freezeFrames: 1 },
+    hasFreezeFrames: true,
+  });
 }

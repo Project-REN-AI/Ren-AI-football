@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,19 +94,20 @@ func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
 
 	world := worldWithLinkedMatch(t)
 	world.matches.IngestEvents(t, linkedMatch, 9)
-	world.matches.IngestFreezeFrames(t, linkedMatch)
+	world.matches.IngestFreezeFrames(t, linkedMatch, 1)
 
 	got := post(t, world, linkedBody)
 
 	want := map[string]any{
-		"id":          "00000000-0000-4000-8000-000000000001",
-		"match":       string(linkedMatch),
-		"state":       "PAUSED",
-		"speed":       1.0,
-		"totalEvents": 9.0,
-		"versions":    map[string]any{"events": 2.0, "freezeFrames": 1.0},
-		"createdAt":   "2026-12-23T18:30:00.123Z",
-		"expiresAt":   "2026-12-24T18:30:00.123Z",
+		"id":              "00000000-0000-4000-8000-000000000001",
+		"match":           string(linkedMatch),
+		"state":           "PAUSED",
+		"speed":           1.0,
+		"totalEvents":     9.0,
+		"versions":        map[string]any{"events": 2.0, "freezeFrames": 1.0},
+		"hasFreezeFrames": true,
+		"createdAt":       "2026-12-23T18:30:00.123Z",
+		"expiresAt":       "2026-12-24T18:30:00.123Z",
 	}
 	assertJSON(t, got, http.StatusCreated, "Replay", want)
 
@@ -114,6 +116,59 @@ func TestCreatesAReplayOfTheLatestVersions(t *testing.T) {
 	}
 
 	assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", want)
+}
+
+func TestAReplayTellsWhetherAnyOfItsEventsHasAFreezeFrame(t *testing.T) {
+	t.Parallel()
+
+	noFrame := func(*testing.T, *world) {}
+	frameOf := func(index int) func(*testing.T, *world) {
+		return func(t *testing.T, w *world) { t.Helper(); w.matches.IngestFreezeFrames(t, linkedMatch, index) }
+	}
+	frameOfNoEvent := func(t *testing.T, w *world) { t.Helper(); w.matches.IngestFreezeFramesOfNoEvent(t, linkedMatch) }
+
+	for name, tt := range map[string]struct {
+		events   int
+		ingest   func(*testing.T, *world)
+		has      bool
+		versions map[string]any
+	}{
+		"of its only event":             {1, frameOf(1), true, map[string]any{"events": 1.0, "freezeFrames": 1.0}},
+		"of the first event among many": {7, frameOf(1), true, map[string]any{"events": 1.0, "freezeFrames": 1.0}},
+		"of an event in the middle":     {7, frameOf(4), true, map[string]any{"events": 1.0, "freezeFrames": 1.0}},
+		"of the last event among many":  {7, frameOf(7), true, map[string]any{"events": 1.0, "freezeFrames": 1.0}},
+		"of no event":                   {7, frameOfNoEvent, false, map[string]any{"events": 1.0, "freezeFrames": 1.0}},
+		"never ingested":                {7, noFrame, false, map[string]any{"events": 1.0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			world := newWorld()
+			world.matches.Link(t, linkedMatch, knownPlayer)
+			world.matches.IngestEvents(t, linkedMatch, tt.events)
+			tt.ingest(t, world)
+
+			created := post(t, world, linkedBody)
+
+			want := maps.Clone(created.problem)
+			want["hasFreezeFrames"], want["versions"] = tt.has, tt.versions
+
+			assertJSON(t, created, http.StatusCreated, "Replay", want)
+			assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", want)
+		})
+	}
+}
+
+func TestAReplayKeptWithoutKnowingOfItsFreezeFramesDoesNotTell(t *testing.T) {
+	t.Parallel()
+
+	want := documented(t, "/replays/{id}/pause", "200", "application/json", "obeyed")
+	delete(want, "hasFreezeFrames")
+
+	old := replayOf(t, want)
+	old.State, old.HasFreezeFrames = domain.ReplayPaused, nil
+
+	assertJSON(t, get(t, keeping(t, old), documentedPath), http.StatusOK, "Replay", want)
 }
 
 func TestCreatesAReplayAtEachSpeed(t *testing.T) {
@@ -145,7 +200,7 @@ func TestANewVersionDoesNotChangeAReplay(t *testing.T) {
 	created := post(t, world, linkedBody)
 
 	world.matches.IngestEvents(t, linkedMatch, 9)
-	world.matches.IngestFreezeFrames(t, linkedMatch)
+	world.matches.IngestFreezeFrames(t, linkedMatch, 1)
 
 	assertJSON(t, get(t, world, firstReplay), http.StatusOK, "Replay", created.problem)
 

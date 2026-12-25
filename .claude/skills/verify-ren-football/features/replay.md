@@ -8,6 +8,7 @@ O torcedor abre a página de uma Partida que pode ser reproduzida, clica em "Ass
 - `replay-scoreboard` mostra o Placar com os nomes dos Times, e a Disputa de Pênaltis à parte, só quando ela existe.
 - `replay-clock` mostra minuto, segundo e período do evento mais adiantado.
 - `replay-pitch` mostra no campo o evento atual, os até 5 anteriores e, quando o evento tem Quadro 360, os jogadores e a área visível, com a descrição em texto. O mandante ataca sempre para a direita e o visitante, para a esquerda.
+- `replay-pitch-notice` mostra "A posição dos jogadores não está disponível nesta Partida." em `status "Aviso do campo"`, antes do primeiro evento, quando a Partida tem o arquivo do Quadro 360 e nenhum quadro casa com um evento. A Partida do stub tem quadros, então nela o aviso fica vazio.
 - `replay-timeline` lista gols, chutes, cartões, substituições e períodos, do mais novo ao mais antigo.
 - `replay-reconnect` mostra "Reconectando…" na queda, volta sozinho e não repete nada.
 - `replay-announcements` anuncia cada momento novo uma vez em região viva; passe, condução e o que já tinha passado, não.

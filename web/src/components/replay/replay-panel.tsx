@@ -87,7 +87,7 @@ export function ReplayPanel({ view, controls, teams }: ReplayPanelProps) {
         <ReplayCommands view={view} controls={controls} />
         <ReplayPointPicker view={view} controls={controls} />
       </div>
-      <ReplayPitch events={latestEvents} teams={teams} />
+      <ReplayPitch events={latestEvents} teams={teams} playersNeverShown={view.playersNeverShown} />
       <section aria-label="Linha do tempo" className="grid gap-3">
         <h2 className="font-display text-xl font-bold">Linha do tempo</h2>
         {moments.length === 0 ? (

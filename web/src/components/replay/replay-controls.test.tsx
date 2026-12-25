@@ -86,6 +86,32 @@ function click(name: string): void {
   fireEvent.click(button(name));
 }
 
+function order(name: string): void {
+  click(name);
+  if (name === "Encerrar") click("Encerrar Replay");
+}
+
+function confirmation(): HTMLElement | null {
+  return screen.queryByRole("alertdialog", {
+    name: "Encerrar o Replay?",
+    description: "O Replay termina e não pode ser retomado.",
+  });
+}
+
+function askToEnd(): void {
+  click("Encerrar");
+  expect(confirmation()).not.toBeNull();
+}
+
+function statusBehind(name: string): string | null {
+  return screen.getByRole("status", { name, hidden: true }).textContent;
+}
+
+async function closedOnTheTrigger(): Promise<void> {
+  await waitFor(() => expect(confirmation()).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(button("Encerrar")));
+}
+
 function available(name: string): boolean {
   return button(name).getAttribute("aria-disabled") === "false";
 }
@@ -163,7 +189,7 @@ describe("ReplayScreen, to command the Replay", () => {
   it("ends the Replay for good", async () => {
     const opened = await watchingPlayed();
 
-    click("Encerrar");
+    order("Encerrar");
     expect(await screen.findByText("Encerrado")).toBeDefined();
     opened.send({ type: "STATE", state: "PLAYING" });
     opened.send(eventMessage(pass(5), 1));
@@ -218,6 +244,188 @@ describe("ReplayScreen, to command the Replay", () => {
   });
 });
 
+describe("ReplayScreen, asked to end the Replay", () => {
+  it("ends it only once confirmed", async () => {
+    await watching();
+
+    askToEnd();
+    const whileAsked = [live().hosted(REPLAY_ID).state, document.activeElement];
+    const cancel = button("Cancelar");
+    click("Encerrar Replay");
+
+    expect(await screen.findByText("Encerrado")).toBeDefined();
+    expect(whileAsked).toEqual(["PLAYING", cancel]);
+    expect(live().hosted(REPLAY_ID).state).toBe("ENDED");
+    await closedOnTheTrigger();
+  });
+
+  it.each([
+    ["cancel", () => click("Cancelar")],
+    ["Esc", () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })],
+  ])("changes nothing on %s", async (_which, giveUp) => {
+    await watching();
+    askToEnd();
+
+    giveUp();
+
+    await closedOnTheTrigger();
+    click("Pausar");
+    expect(await screen.findByText("Pausado")).toBeDefined();
+    expect(live().hosted(REPLAY_ID).state).toBe("PAUSED");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes on meanwhile, announces each new moment and leaves the focus where it is", async () => {
+    const opened = await watchingPlayed();
+    askToEnd();
+    const chosen = button("Encerrar Replay");
+    chosen.focus();
+    const before = announced();
+
+    opened.send(eventMessage(goal(5, { minute: 30, second: 0 }), 2));
+
+    await waitFor(() => expect(statusBehind("Placar")).toBe("Aurora 2 x 0 Boreal"));
+    expect(announced()).toEqual([...before, "Gol de Lia Duarte (Aurora). 1º tempo, 30:00"]);
+    expect(confirmation()).not.toBeNull();
+    expect(document.activeElement).toBe(chosen);
+  });
+
+  it.each([
+    ["it finishes", (opened: LiveStream) => opened.send({ type: "STATE", state: "COMPLETED" }), "Concluído"],
+    ["it is ended elsewhere", (opened: LiveStream) => opened.send({ type: "STATE", state: "ENDED" }), "Encerrado"],
+    ["it expires", (opened: LiveStream) => opened.close(1000), NOT_FOUND],
+  ])("closes by itself, and sends nothing, when %s", async (_which, finish, shown) => {
+    const opened = await watching();
+    askToEnd();
+
+    finish(opened);
+
+    await closedOnTheTrigger();
+    expect(screen.getByText(shown)).toBeDefined();
+    expect(available("Encerrar")).toBe(false);
+    expect(live().hosted(REPLAY_ID).state).toBe("PLAYING");
+  });
+
+  it("closes by itself when the reading after a command that failed says that it is over", async () => {
+    await watching();
+    live().fail(PAUSE, 503, "common.dependency-unavailable");
+    click("Pausar");
+    await waitFor(() => expect(timer.pending).toBe(1));
+    askToEnd();
+
+    live().host(replayBody(MATCH, { state: "COMPLETED" }));
+    act(() => timer.advance(1000));
+
+    await closedOnTheTrigger();
+    expect(screen.getByText("Concluído")).toBeDefined();
+  });
+
+  it("does not ask while a command waits for its answer, nor by itself after it", async () => {
+    await watching();
+    live().hang(PAUSE);
+    click("Pausar");
+    await waitFor(() => expect(live().hanging).toBe(1));
+
+    click("Encerrar");
+    const whilePending = confirmation();
+    live().release(PAUSE, replayBody(MATCH, { state: "PAUSED" }));
+    await waitFor(() => expect(available("Encerrar")).toBe(true));
+
+    expect([whilePending, confirmation()]).toEqual([null, null]);
+    askToEnd();
+  });
+
+  it("does not ask once it is over", async () => {
+    const opened = await watching();
+    opened.send({ type: "STATE", state: "COMPLETED" });
+    await screen.findByText("Concluído");
+
+    click("Encerrar");
+
+    expect(confirmation()).toBeNull();
+  });
+
+  it("sends one command on a double click", async () => {
+    await watching();
+    live().hang(END);
+    askToEnd();
+    const confirm = button("Encerrar Replay");
+
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(live().hanging).toBe(1));
+    live().release(END, replayBody(MATCH, { state: "ENDED" }));
+
+    expect(await screen.findByText("Encerrado")).toBeDefined();
+    expect(live().hanging).toBe(0);
+  });
+
+  it("is confirmed by a pointer only once there was time to read it", async () => {
+    await watching();
+    askToEnd();
+    const confirm = button("Encerrar Replay");
+
+    fireEvent.click(confirm, { detail: 1 });
+    fireEvent.click(confirm, { detail: 2 });
+    const atOnce = confirmation();
+    await waitFor(
+      () => {
+        fireEvent.click(confirm, { detail: 1 });
+        expect(confirmation()).toBeNull();
+      },
+      { timeout: 5000 },
+    );
+
+    expect(atOnce).not.toBeNull();
+    expect(await screen.findByText("Encerrado")).toBeDefined();
+    expect(live().hosted(REPLAY_ID).state).toBe("ENDED");
+  });
+
+  it("stays when the connection drops and still ends it", async () => {
+    const opened = await watching();
+    askToEnd();
+
+    opened.drop();
+    await waitFor(() => expect(statusBehind("Conexão")).toBe("Reconectando…"));
+    expect(confirmation()).not.toBeNull();
+    click("Encerrar Replay");
+
+    expect(await screen.findByText("Encerrado")).toBeDefined();
+    expect(live().hosted(REPLAY_ID).state).toBe("ENDED");
+  });
+
+  it("can be asked again after a failure, and closes on the late effect of the first command", async () => {
+    const opened = await watching();
+    live().fail(END, 503, "common.dependency-unavailable");
+    askToEnd();
+    click("Encerrar Replay");
+    const alert = await within(screen.getByRole("group", { name: "Controles do Replay" })).findByRole("alert");
+    expect(alert.textContent).toContain(UNAVAILABLE);
+    await waitFor(() => expect(available("Encerrar")).toBe(true));
+
+    askToEnd();
+    opened.send({ type: "STATE", state: "ENDED" });
+
+    await closedOnTheTrigger();
+    expect(screen.getByText("Encerrado")).toBeDefined();
+  });
+
+  it("says that it was already over when confirmed too late", async () => {
+    await watching();
+    askToEnd();
+    live().host(replayBody(MATCH, { state: "COMPLETED" }));
+
+    click("Encerrar Replay");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Esse Replay já terminou. Crie outro para assistir de novo.");
+    expect(await screen.findByText("Concluído")).toBeDefined();
+    await closedOnTheTrigger();
+  });
+});
+
 describe("ReplayScreen, when a command fails", () => {
   it("says that the Replay is over, among its controls, and shows its state", async () => {
     await watching();
@@ -269,7 +477,7 @@ describe("ReplayScreen, when a command fails", () => {
     for (const command of [SPEED, PAUSE, END]) live().fail(command, 503, "common.dependency-unavailable");
     for (const name of ["30x", ...others]) {
       await waitFor(() => expect(available(name)).toBe(true));
-      click(name);
+      order(name);
       await waitFor(() => expect(timer.pending).toBe(1));
     }
     for (const delay of [1000, 2000, 5000, 10_000]) {
@@ -318,7 +526,7 @@ describe("ReplayScreen, when a command fails", () => {
   ])("shows the late effect of %s once the Replay tells it", async (name, command, before, after, label) => {
     const opened = await watching({ state: before });
     live().fail(`POST /replays/${REPLAY_ID}/${command}`, 503, "common.dependency-unavailable");
-    click(name);
+    order(name);
     await screen.findByRole("alert");
     await waitFor(() => expect(available(name)).toBe(true));
 
@@ -789,8 +997,26 @@ describe("ReplayScreen, only with the keyboard", () => {
 
     const end = await reach("Encerrar");
     await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(button("Cancelar"));
+    await user.tab();
+    const inOrder = [document.activeElement];
+    await user.tab();
+    inOrder.push(document.activeElement);
+    await user.tab({ shift: true });
+    inOrder.push(document.activeElement);
+    expect(inOrder).toEqual([button("Encerrar Replay"), button("Cancelar"), button("Encerrar Replay")]);
+    await user.keyboard("{Escape}");
+    await closedOnTheTrigger();
+    expect(available("Encerrar")).toBe(true);
+
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(button("Cancelar"));
+    await user.tab();
+    await user.keyboard("{Enter}");
     await screen.findByText("Encerrado");
+    await closedOnTheTrigger();
     expect(available("Encerrar")).toBe(false);
-    expect(document.activeElement).toBe(end);
+    expect(button("Encerrar")).toBe(end);
+    expect(live().hosted(REPLAY_ID).state).toBe("ENDED");
   });
 });

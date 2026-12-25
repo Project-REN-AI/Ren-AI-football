@@ -53,6 +53,11 @@ try {
     await point.getByText("Ao vivo").waitFor();
     await scoreboard.getByText("Arsenal FC 1 x 0 Chelsea FC").waitFor();
   });
+  await replay("Encerrar").click();
+  const confirmation = page.getByRole("alertdialog", { name: "Encerrar o Replay?" });
+  await step("replay-end-asked", () => confirmation.getByText("O Replay termina e não pode ser retomado.").waitFor());
+  await replay("Cancelar").click();
+  await confirmation.waitFor({ state: "hidden" });
   await replay("Retomar").click();
   await step("replay-completed", () => page.getByText("Concluído").waitFor());
   await page.goBack();

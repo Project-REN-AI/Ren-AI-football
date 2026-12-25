@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { formatMatchTime, PERIOD_LABEL } from "../../domain/key-moment";
 import { isOver, REPLAY_SPEEDS } from "../../domain/replay";
 import type { ReplayControls, ReplayView } from "../../live/replay-session";
 import { Button, DestructiveButton } from "../ui/button";
+import { ConfirmationDialog } from "../ui/confirmation-dialog";
 import { FailureAlert } from "../ui/failure-alert";
 
 interface ReplayControlsProps {
@@ -18,8 +19,29 @@ function whenAvailable(available: boolean, act: () => void): ComponentProps<"but
 
 const ROW = "flex min-w-0 flex-wrap items-center gap-2";
 
+interface EndCommandProps extends ReplayControlsProps {
+  readonly available: boolean;
+}
+
+function EndCommand({ view, controls, available }: EndCommandProps) {
+  const [asked, setAsked] = useState(false);
+  return (
+    <ConfirmationDialog
+      open={asked && goesOn(view)}
+      onOpenChange={(open) => setAsked(open && available)}
+      title="Encerrar o Replay?"
+      description="O Replay termina e não pode ser retomado."
+      confirm="Encerrar Replay"
+      onConfirm={() => controls.command({ type: "end" })}
+    >
+      <DestructiveButton aria-disabled={!available}>Encerrar</DestructiveButton>
+    </ConfirmationDialog>
+  );
+}
+
 /**
- * The commands of a Replay. One that is not available stays in its place and keeps the focus, but does nothing.
+ * The commands of a Replay. One that is not available stays in its place and keeps the focus, but does nothing. Ending
+ * it, which cannot be undone, asks for confirmation first.
  */
 export function ReplayCommands({ view, controls }: ReplayControlsProps) {
   const { command, speed, state } = view;
@@ -43,9 +65,7 @@ export function ReplayCommands({ view, controls }: ReplayControlsProps) {
             </Button>
           ))}
         </fieldset>
-        <DestructiveButton {...whenAvailable(available, () => controls.command({ type: "end" }))}>
-          Encerrar
-        </DestructiveButton>
+        <EndCommand view={view} controls={controls} available={available} />
       </div>
       {command.failure === null ? null : <FailureAlert failure={command.failure} />}
     </fieldset>

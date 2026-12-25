@@ -226,11 +226,57 @@ test(
       await page.keyboard.press("Shift+Tab");
       await expect(button("Encerrar")).toBeFocused({ timeout: 50 });
     }).toPass({ intervals: [0], timeout: 10_000 });
+    const confirmation = page.getByRole("alertdialog", { name: "Encerrar o Replay?" });
     await page.keyboard.press("Enter");
+    await expect(confirmation).toHaveAccessibleDescription("O Replay termina e não pode ser retomado.");
+    await expect(button("Cancelar")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toBeHidden();
+    await expect(button("Encerrar")).toBeFocused();
+    expect(live.hosted(REPLAY_ID)).toMatchObject({ state: "PAUSED" });
+    await page.keyboard.press("Enter");
+    await expect(button("Cancelar")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(button("Encerrar Replay")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(confirmation).toBeHidden();
     await expect(page.getByText("Encerrado")).toBeVisible();
     await expect(button("Encerrar")).toBeFocused();
     await expect(button("Ir para o fim")).toBeVisible();
     expect(live.hosted(REPLAY_ID)).toMatchObject({ state: "ENDED", speed: 10 });
+  },
+);
+
+test(
+  "clicking Encerrar twice, even with the pointer moving, only asks when the button that confirms opens under it",
+  { tag: "@integration" },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 568 });
+    await watchFromTheStart(page);
+    const end = page.getByRole("button", { name: "Encerrar", exact: true });
+    const confirm = page.getByRole("button", { name: "Encerrar Replay" });
+    await expect(end).toHaveAttribute("aria-disabled", "false");
+    const pointed = await end.boundingBox();
+    if (pointed === null) throw new Error("no button to point at");
+    const [x, y] = [pointed.x + pointed.width / 2, pointed.y + pointed.height / 2];
+
+    await page.mouse.click(x, y);
+    await page.mouse.click(x + 4, y);
+
+    await expect(confirm).toBeVisible();
+    const underneath = await confirm.evaluate(
+      (button, [left, top]) => button.contains(document.elementFromPoint(left, top)),
+      [x, y] as const,
+    );
+    expect(underneath).toBe(true);
+    await expect(page.getByText("Em reprodução")).toBeVisible();
+    expect(live.hosted(REPLAY_ID).state).toBe("PLAYING");
+
+    await expect(async () => {
+      await page.mouse.click(x, y);
+      await expect(confirm).toBeHidden({ timeout: 50 });
+    }).toPass({ timeout: 10_000 });
+    await expect(page.getByText("Encerrado")).toBeVisible();
   },
 );
 

@@ -96,7 +96,7 @@ export function ReplayPanel({ view, controls, teams }: ReplayPanelProps) {
           <Timeline label="Linha do tempo" events={moments} />
         )}
       </section>
-      <div role="log" aria-label="Momentos principais" className="sr-only">
+      <div role="log" aria-live="polite" aria-label="Momentos principais" className="sr-only">
         {announcements.map(({ key, title, when }) => (
           <p key={key}>{`${title}. ${when}`}</p>
         ))}
